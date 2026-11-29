@@ -77,8 +77,8 @@ def _apt_files(dump=None):
 
     return {
         "etc/os-release": 'PRETTY_NAME="Ubuntu 24.04.3 LTS"\nNAME="Ubuntu"\n',
-        "var/log/apt/history.log": (FIXTURES / "apt_history.log").read_text(),
-        "var/log/apt/history.log.1.gz": gzip.compress((FIXTURES / "apt_history_rotated.log").read_bytes()),
+        "var/log/apt/history.log": (FIXTURES / "apt_history.txt").read_text(),
+        "var/log/apt/history.log.1.gz": gzip.compress((FIXTURES / "apt_history_rotated.txt").read_bytes()),
         "var/run/reboot-required": "*** System restart required ***\n",
         "var/run/reboot-required.pkgs": 'linux-image-6.8.0-41-generic\nweird"name\\with\tstuff\nlinux-image-6.8.0-41-generic\n',
         "var/lib/apt/lists/partial": None,
