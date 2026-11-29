@@ -303,6 +303,17 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             self.log_error("overview: history failed: %r", error)
             return {}
 
+    def _updates(self):
+        """The Hosts page's Updates rows, or None when update status is off or can't be read (optional data)."""
+
+        try:
+            from lanxang.updates import overview
+            settings = load_config()
+            return overview(settings, utcnow()) if settings.updates.enabled else None
+        except Exception as error:
+            self.log_error("overview: updates failed: %r", error)
+            return None
+
     def _home_data(self, query, brief=True):
         """
         render_home_page()'s arguments, plus "seen": the lanxang-seen cookie value to write back. Each source is
@@ -459,7 +470,8 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             home = self._home_data(query, brief=False)
             body = render_overview_page(query.latest_environment(), query.latest_analysis(),
                                         render_hosts_summary(home["hosts"], home["storage"], home["topology"],
-                                                             self._host_history(query, home["topology"])))
+                                                             self._host_history(query, home["topology"]),
+                                                             self._updates()))
         elif path == "/access":
             from datetime import timedelta
             settings = load_config()

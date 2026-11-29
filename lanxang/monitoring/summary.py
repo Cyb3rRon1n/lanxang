@@ -213,9 +213,12 @@ def build_daily(settings, now, sources, last_quiet):
         lines += [f"Gone quiet: {d['name']}" for d in devices if d["id"] in set(quiet) - set(last_quiet)]
 
     if not lines:
-        return None, quiet
+        return None, quiet                                   # waiting updates alone don't make a summary
     if len(lines) > DAILY_LINES:
         lines = lines[:DAILY_LINES - 1] + [f"... and {len(lines) - DAILY_LINES + 1} more on the Activity page"]
+    updates = safely(sources["updates"]) if "updates" in sources else None
+    if updates:
+        lines.append(updates)
     span = f"{stamp(since, display)} – {stamp(now, display)}"
     return f"**📋 Lanxang: yesterday**\n{span}\n" + "\n".join(f"• {line}" for line in lines), quiet
 
@@ -232,7 +235,16 @@ def _daily_sources():
     return {"alerts": lambda at, days: AlertStore().listing(at, days), "devices": InventoryStore().devices,
             "changes": lambda since: [(at, kind, payload) for kind in changes_feed.CHANGE_EVENTS
                                       for at, payload in query.events_since([kind], since)],
-            "routes": PostureStore().routes_at}
+            "routes": PostureStore().routes_at, "updates": _updates_line}
+
+
+def _updates_line():
+
+    from lanxang.clock import utcnow
+    from lanxang.config import load_config
+    from lanxang.updates import overview, summary_line
+
+    return summary_line(overview(load_config(), utcnow()))
 
 
 def run_daily(settings, store, now, *, send=None, sources=None):

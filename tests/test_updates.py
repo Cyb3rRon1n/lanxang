@@ -1,0 +1,509 @@
+"""Update status: the remote script (run for real against fixture files and stand-in commands), the parser, the
+SSH and Home Assistant sources, the store, the alerts, the Hosts page section, the Setup card and the chat tool."""
+
+import gzip
+import json
+import os
+import shutil
+import subprocess
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from lanxang.alerts import AlertStore
+from lanxang.config.models import HomeAssistantConfig, LanxangConfig, UpdateHost, UpdatesConfig
+from lanxang.updates import UpdateStore, alert, overview, run, summary_line
+from lanxang.updates.collect import UpdateError, authorized_keys_line, check_homeassistant, check_ssh, parse
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "tools" / "lanxang-update-status"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "updates"
+TOOLS = ("cat", "cut", "grep", "sed", "awk", "sort", "date", "stat", "head", "tail", "tr", "gzip", "timeout")
+NOW = datetime(2026, 11, 20, 12, 0)
+
+pytestmark = pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
+
+
+# --- the script, against fixtures
+
+
+def _stub(folder, name, body):
+
+    path = folder / name
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+
+
+def _script(tmp_path, files=None, stubs=None):
+    """Runs tools/lanxang-update-status with every path under tmp_path/root and only the given commands on PATH."""
+
+    root, bin_ = tmp_path / "root", tmp_path / "bin"
+    bin_.mkdir()
+    for tool in TOOLS:
+        if shutil.which(tool):
+            (bin_ / tool).symlink_to(shutil.which(tool))
+    _stub(bin_, "uname", "echo 6.8.0-40-generic")
+    for name, body in (stubs or {}).items():
+        _stub(bin_, name, body)
+    for name, content in (files or {}).items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if content is None:
+            path.mkdir(exist_ok=True)
+        elif isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content)
+    root.mkdir(exist_ok=True)
+    result = subprocess.run(["sh", str(SCRIPT)], capture_output=True, text=True, timeout=60,
+                            env={"LANXANG_TEST_ROOT": str(root), "LANXANG_TEST_BIN": str(bin_), "HOME": str(tmp_path),
+                                 "TZ": "UTC"})
+    assert result.returncode == 0, result.stderr
+
+    return json.loads(result.stdout)                   # valid JSON or the test fails here
+
+
+APT_STUBS = {
+    "apt-get": "exit 0", "dpkg": "exit 0", "unattended-upgrade": "exit 0",
+    "apt": f"cat {FIXTURES / 'apt_upgradable.txt'}",
+    "apt-config": 'if [ "$2" = APT::Periodic::Unattended-Upgrade ]; then head -n 1 "$CONFIG"; '
+                  'else tail -n +2 "$CONFIG"; fi',
+}
+
+
+def _apt_files(dump=None):
+
+    return {
+        "etc/os-release": 'PRETTY_NAME="Ubuntu 24.04.3 LTS"\nNAME="Ubuntu"\n',
+        "var/log/apt/history.log": (FIXTURES / "apt_history.log").read_text(),
+        "var/log/apt/history.log.1.gz": gzip.compress((FIXTURES / "apt_history_rotated.log").read_bytes()),
+        "var/run/reboot-required": "*** System restart required ***\n",
+        "var/run/reboot-required.pkgs": 'linux-image-6.8.0-41-generic\nweird"name\\with\tstuff\nlinux-image-6.8.0-41-generic\n',
+        "var/lib/apt/lists/partial": None,
+        "boot/vmlinuz-6.8.0-40-generic": "", "boot/vmlinuz-6.8.0-41-generic": "",
+        "config.txt": dump or (FIXTURES / "apt_config_dump.txt").read_text(),
+    }
+
+
+def _apt_stubs(tmp_path):
+
+    return {**APT_STUBS, "apt-config": APT_STUBS["apt-config"].replace("$CONFIG", str(tmp_path / "root" / "config.txt"))}
+
+
+def test_script_apt_pending_security_history_and_reboot_files(tmp_path):
+
+    out = _script(tmp_path, _apt_files(), _apt_stubs(tmp_path))
+
+    assert out["os"] == "Ubuntu 24.04.3 LTS" and out["package_manager"] == "apt"
+    assert out["pending"] == 4 and out["security"] == 2                    # the -security pocket only
+    assert out["last_upgrade"] == "2026-11-18T09:30:01Z"                   # newest install/upgrade, not the removal
+    assert out["reboot_required"] is True
+    assert out["reboot_packages"] == ["linux-image-6.8.0-41-generic", 'weird"name\\withstuff']   # escaped, deduplicated
+    assert out["auto_updates"] == "security"                               # no -updates origin allowed
+    assert out["cache_age_hours"] == 0
+    assert out["running_kernel"] == "6.8.0-40-generic" and out["newest_kernel"] == "6.8.0-41-generic"
+
+
+def test_script_apt_full_auto_updates_and_no_cache(tmp_path):
+
+    dump = (FIXTURES / "apt_config_dump.txt").read_text() + \
+        'Unattended-Upgrade::Allowed-Origins:: "${distro_id}:${distro_codename}-updates";\n'
+    files = _apt_files(dump)
+    del files["var/lib/apt/lists/partial"], files["var/run/reboot-required"]
+
+    out = _script(tmp_path, files, _apt_stubs(tmp_path))
+
+    assert out["auto_updates"] == "full"
+    assert out["pending"] is None and out["security"] is None and out["cache_age_hours"] is None   # no lists yet
+    assert out["reboot_required"] is True and out["reboot_packages"] == ["kernel"]   # a newer kernel than running
+
+
+def test_script_dnf(tmp_path):
+
+    now = int(time.time())
+    stubs = {
+        "dnf": f'case "$*" in *check-update*) cat {FIXTURES / "dnf_check_update.txt"}; exit 100 ;; '
+               f'*updateinfo*) cat {FIXTURES / "dnf_updateinfo.txt"} ;; esac',
+        "rpm": f'case "$1" in -qa) printf "1700000000\\n1763380800\\n1600000000\\n" ;; '
+               f'-q) echo "kernel-core 1000"; echo "glibc {now - 10}"; echo "package systemd is not installed" ;; esac',
+    }
+    files = {
+        "etc/os-release": 'PRETTY_NAME="Fedora Linux 44 (Workstation Edition)"\n',
+        "proc/uptime": "100.25 300.00\n",
+        "var/cache/libdnf5/updates-0123/repodata/repomd.xml": "<repomd/>",
+        "etc/systemd/system/timers.target.wants/dnf5-automatic.timer": "",
+        "usr/share/dnf5/dnf5-plugins/automatic.conf": "[commands]\napply_updates = no\n",
+        "etc/dnf/dnf5-plugins/automatic.conf": "[commands]\napply_updates = yes\nupgrade_type = security\n",
+    }
+
+    out = _script(tmp_path, files, stubs)
+
+    assert out["package_manager"] == "dnf" and out["os"].startswith("Fedora")
+    assert out["pending"] == 5 and out["security"] == 3
+    assert out["last_upgrade"] == datetime.fromtimestamp(1763380800, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert out["reboot_required"] is True and out["reboot_packages"] == ["glibc"]     # installed after boot
+    assert out["auto_updates"] == "security"                               # the machine's own file wins
+    assert out["cache_age_hours"] == 0
+
+
+def test_script_unsupported(tmp_path):
+
+    out = _script(tmp_path, {"etc/os-release": 'PRETTY_NAME="Alpine Linux v3.20"\n'})
+
+    assert out["package_manager"] == "unsupported" and out["os"] == "Alpine Linux v3.20"
+    assert out["pending"] is None and out["reboot_required"] is None and out["auto_updates"] is None
+
+
+# --- the parser and the sources
+
+
+def test_parse_checks_every_field():
+
+    payload = parse(json.dumps({"os": "Debian GNU/Linux 12", "package_manager": "apt", "pending": 3, "security": -1,
+                                "last_upgrade": "2026-11-18T09:30:01Z", "reboot_required": "yes",
+                                "reboot_packages": ["a", 5, None, "x" * 500], "auto_updates": "sometimes",
+                                "cache_age_hours": 7, "running_kernel": "6.1.0-27-amd64", "newest_kernel": None}))
+
+    assert payload["pending"] == 3 and payload["security"] is None
+    assert payload["last_upgrade"] == "2026-11-18T09:30:01"                # naive UTC, like every stored time
+    assert payload["reboot_required"] is None and payload["auto_updates"] is None
+    assert payload["reboot_packages"] == ["a", "5", "x" * 80]
+    assert parse('{"package_manager": "pacman"}')["package_manager"] == "unsupported"
+
+
+@pytest.mark.parametrize("garbage", ["", "Permission denied", "[1, 2]", '{"os": "Debian"}', "{broken"])
+def test_parse_refuses_garbage(garbage):
+
+    with pytest.raises(UpdateError):
+        parse(garbage)
+
+
+def test_check_ssh_uses_batch_mode_and_the_pinned_script(isolated_cwd, monkeypatch):
+
+    import lanxang.updates.collect as collect
+
+    monkeypatch.setattr(collect, "get_client", lambda: "/usr/bin/ssh")
+    monkeypatch.setattr(collect, "ensure_key", lambda path=None: None)
+    calls = []
+
+    def fake(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout='{"package_manager": "apt", "pending": 2}', stderr="")
+
+    payload, error = check_ssh(UpdateHost(name="media", host="192.0.2.10"), run=fake)
+
+    assert error is None and payload["pending"] == 2
+    args = calls[0]
+    assert "BatchMode=yes" in args and "StrictHostKeyChecking=accept-new" in args
+    assert args[-2:] == ["lanxang-updates@192.0.2.10", "/usr/local/bin/lanxang-update-status"]
+    assert args[args.index("-i") + 1] == "inventory/updates_ed25519"        # Lanxang's own key by default
+
+    def refused(args, **kwargs):
+        return subprocess.CompletedProcess(args, 255, stdout="", stderr="lanxang-updates@192.0.2.10: Permission denied (publickey).")
+
+    def slow(args, **kwargs):
+        raise subprocess.TimeoutExpired(args, 90)
+
+    assert check_ssh(UpdateHost(name="media", host="192.0.2.10"), run=refused) == \
+        (None, "lanxang-updates@192.0.2.10: Permission denied (publickey).")
+    assert check_ssh(UpdateHost(name="media", host="192.0.2.10"), run=slow)[1] == "no answer within 90 s"
+
+
+def test_check_homeassistant_lists_each_update_by_name():
+
+    from lanxang.monitoring.homeassistant import HomeAssistantError, summarize
+
+    states = json.loads((FIXTURES / "ha_states.json").read_text())
+    config = HomeAssistantConfig(enabled=True, url="http://192.0.2.30:8123")
+
+    payload, error = check_homeassistant(config, fetch=lambda c: {"version": "2026.11.3",
+                                                                   **summarize(states, {}, c, NOW)})
+
+    assert error is None and payload["os"] == "Home Assistant 2026.11.3" and payload["pending"] == 2
+    assert payload["updates"] == [{"title": "Home Assistant Core", "installed": "2026.11.3", "latest": "2026.11.4"},
+                                  {"title": "Example add-on", "installed": "1.2.0", "latest": "1.3.0"}]
+
+    def down(c):
+        raise HomeAssistantError("No answer from http://192.0.2.30:8123: ConnectTimeout")
+
+    assert check_homeassistant(config, fetch=down) == (None, "No answer from http://192.0.2.30:8123: ConnectTimeout")
+
+
+def test_config_defaults():
+
+    config = LanxangConfig().updates
+
+    assert config == UpdatesConfig()
+    assert (config.enabled, config.interval_hours, config.security_days, config.stale_days, config.reboot_days) == \
+        (False, 6, 3, 14, 7)
+    host = UpdateHost(name="media", host="192.0.2.10")
+    assert (host.user, host.port, host.identity_file) == ("lanxang-updates", 22, "")
+
+
+# --- store, timing and alerts
+
+
+def _settings(**updates):
+
+    settings = LanxangConfig()
+    settings.updates = UpdatesConfig(enabled=True, hosts=[UpdateHost(name="media", host="192.0.2.10")], **updates)
+    return settings
+
+
+def _payload(**fields):
+
+    return {"os": "Ubuntu 26.04 LTS", "package_manager": "apt", "pending": 0, "security": 0,
+            "last_upgrade": (NOW - timedelta(days=1)).isoformat(), "reboot_required": False, "reboot_packages": [],
+            "auto_updates": "full", "cache_age_hours": 5, "running_kernel": "7.0.0-10-generic",
+            "newest_kernel": "7.0.0-10-generic", **fields}
+
+
+def test_checks_at_most_every_interval(isolated_cwd, temp_db):
+
+    calls = []
+
+    def ssh(host):
+        calls.append(host.name)
+        return _payload(), None
+
+    settings = _settings()
+    run(settings, NOW, ssh=ssh, send=lambda text: None)
+    run(settings, NOW + timedelta(hours=5), ssh=ssh, send=lambda text: None)
+    assert calls == ["media"]
+    run(settings, NOW + timedelta(hours=6), ssh=ssh, send=lambda text: None)
+    run(settings, NOW + timedelta(hours=7), force=True, ssh=ssh, send=lambda text: None)
+    assert calls == ["media"] * 3
+
+    settings.updates.hosts = []                                           # taken off the list: forgotten
+    run(settings, NOW + timedelta(hours=8), force=True, ssh=ssh, send=lambda text: None)
+    assert UpdateStore().rows() == {}
+
+
+def test_alerts_fire_once_when_they_start_and_once_when_they_clear(isolated_cwd, temp_db):
+
+    sent, answer = [], {"payload": _payload(security=2, pending=5, reboot_required=True,
+                                            reboot_packages=["linux-image-7.0.0-11-generic"], auto_updates="off")}
+    settings = _settings()
+
+    def check(at):
+        run(settings, at, force=True, ssh=lambda host: (answer["payload"], None), send=sent.append)
+        return [text.splitlines()[0] for text in sent[-10:]]
+
+    check(NOW)
+    assert sent == [sent[0]] and "automatic updates are off" in sent[0]   # security/restart: only just seen
+    check(NOW + timedelta(days=1))
+    assert len(sent) == 1                                                 # still off: not repeated
+
+    check(NOW + timedelta(days=4))                                       # security fixes waited > 3 days
+    assert len(sent) == 2 and "security fixes have waited 4 days" in sent[1]
+    open_titles = {a["title"] for a in AlertStore().listing(NOW + timedelta(days=4))["open"]}
+    assert open_titles == {"media: security fixes waiting"}
+
+    check(NOW + timedelta(days=8))                                       # restart needed > 7 days
+    assert len(sent) == 3 and "needed a restart for 8 days" in sent[2]
+
+    answer["payload"] = _payload(last_upgrade=(NOW + timedelta(days=9)).isoformat())
+    check(NOW + timedelta(days=9))
+    assert {line.splitlines()[0] for line in sent[3:]} == {"**✅ media: security fixes installed**",
+                                                           "**✅ media was restarted**"}
+    listing = AlertStore().listing(NOW + timedelta(days=9))
+    assert listing["open"] == [] and listing["watch"] == []
+
+
+def test_stale_and_unreachable(isolated_cwd, temp_db):
+
+    sent, answer = [], {"result": (_payload(pending=3, last_upgrade=(NOW - timedelta(days=20)).isoformat()), None)}
+    settings = _settings()
+
+    def check(at):
+        run(settings, at, force=True, ssh=lambda host: answer["result"], send=sent.append)
+
+    check(NOW)
+    assert len(sent) == 1 and "nothing installed for 20 days" in sent[0]
+    row = overview(settings, NOW)[0]
+    assert row["state"]["stale"] and not row["state"]["security"]
+
+    answer["result"] = (None, "ssh: connect to host 192.0.2.10 port 22: No route to host")
+    check(NOW + timedelta(hours=1))
+    assert len(sent) == 1                                                # one failure is not yet an alert
+    check(NOW + timedelta(hours=2))
+    assert len(sent) == 2 and "Can't check updates on media" in sent[1] and "No route to host" in sent[1]
+    row = UpdateStore().rows()["media"]
+    assert row["failures"] == 2 and row["payload"]["pending"] == 3       # the last good answer is kept
+
+    answer["result"] = (_payload(), None)
+    check(NOW + timedelta(hours=3))
+    assert {text.splitlines()[0] for text in sent[2:]} == {"**✅ media: update check works again**",
+                                                           "**✅ media: updates installed again**"}
+
+
+def test_turned_off_resolves_its_alerts(isolated_cwd, temp_db):
+
+    settings = _settings()
+    run(settings, NOW, ssh=lambda host: (_payload(auto_updates="off"), None), send=lambda text: None)
+    assert AlertStore().listing(NOW)["watch"]
+
+    settings.updates.enabled = False
+    assert run(settings, NOW + timedelta(hours=1)) is None
+    assert AlertStore().listing(NOW + timedelta(hours=1))["watch"] == []
+
+
+def test_home_assistant_is_a_row_when_its_card_is_on(isolated_cwd, temp_db):
+
+    settings = _settings()
+    settings.homeassistant.enabled = True
+    ha = {"os": "Home Assistant 2026.11.3", "package_manager": "homeassistant", "pending": 1,
+          "updates": [{"title": "Home Assistant Core", "installed": "2026.11.3", "latest": "2026.11.4"}]}
+
+    rows = run(settings, NOW, ssh=lambda host: (_payload(), None), homeassistant=lambda config: (ha, None),
+               send=lambda text: None)
+
+    assert set(rows) == {"media", "Home Assistant"} and rows["Home Assistant"]["source"] == "homeassistant"
+
+
+def test_summary_line():
+
+    def row(**payload):
+        return {"payload": payload}
+
+    assert summary_line([row(pending=0)]) is None
+    assert summary_line([row(pending=4, security=1), row(pending=2, security=0), row(pending=0, reboot_required=True)]) \
+        == "Updates: 2 machines waiting (1 with security fixes), 1 needs a restart."
+
+
+def test_daily_summary_adds_the_updates_line_only_to_a_summary_with_news():
+
+    from lanxang.monitoring import summary
+
+    base = {"alerts": lambda at, days: {"open": [], "watch": [], "resolved": []}, "devices": lambda: [],
+            "changes": lambda since: [], "routes": lambda moment: [],
+            "updates": lambda: "Updates: 1 machine waiting."}
+    assert summary.build_daily(LanxangConfig(), NOW, base, [])[0] is None
+
+    news = {**base, "alerts": lambda at, days: {"open": [{"opened_at": NOW - timedelta(hours=1), "level": "problem",
+                                                         "title": "Printer is offline"}], "watch": [], "resolved": []}}
+    text, _ = summary.build_daily(LanxangConfig(), NOW, news, [])
+    assert text.endswith("• Updates: 1 machine waiting.")
+
+
+# --- the pages, the Setup card and the chat tool
+
+
+def _rows(now):
+
+    return [
+        {"host": "media", "source": "ssh", "checked_at": now - timedelta(hours=1), "error": "", "failures": 0,
+         "payload": _payload(pending=7, security=2, reboot_required=True, reboot_packages=["kernel"],
+                             auto_updates="security", last_upgrade=(now - timedelta(days=2)).isoformat()),
+         "state": {"waiting": True, "security": True, "stale": False, "reboot": False, "auto_off": False,
+                   "unreachable": False}},
+        {"host": "Home Assistant", "source": "homeassistant", "checked_at": now, "error": "", "failures": 0,
+         "payload": {"os": "Home Assistant 2026.11.3", "package_manager": "homeassistant", "pending": 1,
+                     "updates": [{"title": "Home Assistant Core", "installed": "2026.11.3", "latest": "2026.11.4"}]},
+         "state": {"waiting": True, "security": False, "stale": False, "reboot": False, "auto_off": False,
+                   "unreachable": False}},
+        {"host": "backup-<box>", "source": "ssh", "checked_at": now, "error": "Permission denied (publickey).",
+         "failures": 2, "payload": {},
+         "state": {"waiting": False, "security": False, "stale": False, "reboot": False, "auto_off": False,
+                   "unreachable": True}},
+    ]
+
+
+def test_hosts_page_updates_section():
+
+    from lanxang.web.hosts_page import render_hosts_summary, render_updates
+
+    html = render_updates(_rows(NOW), NOW)
+
+    for column in ("Machine", "OS", "Waiting", "Security", "Last updated", "Restart needed", "Auto-updates", "Checked"):
+        assert f"<th>{column}</th>" in html
+    assert '<tr class="bad"><td>media</td>' in html and "2 days ago" in html and "security only" in html
+    assert '<span class="ubadge restart">restart</span> (kernel)' in html
+    assert "Home Assistant Core 2026.11.3 → 2026.11.4" in html
+    assert "backup-&lt;box&gt;" in html and "couldn't check" in html and "Permission denied" in html
+    assert "/api/updates/refresh" in html and "Which machines need updates?" in html
+
+    hosts, storage = {"rows": []}, {"rows": []}
+    assert 'id="updates"' not in render_hosts_summary(hosts, storage, None)                # off: no section
+    assert 'id="updates"' in render_hosts_summary(hosts, storage, None, updates=[])
+    assert "No machines checked yet" in render_updates([], NOW)
+
+
+def test_refresh_route(isolated_cwd, temp_db, monkeypatch):
+
+    from lanxang.web import api
+
+    assert api.handle("POST", "/api/updates/refresh", {})[0] == 400                    # off
+
+    monkeypatch.setattr(api, "load_config", lambda: _settings())
+    import lanxang.updates.collect as collect
+    monkeypatch.setattr(collect, "check_ssh", lambda host: (None, "No route to host"))
+
+    status, body = api.handle("POST", "/api/updates/refresh", {})
+    assert status == 200 and body == {"ok": True, "machines": 1, "failed": ["media"]}
+
+
+@pytest.fixture
+def env(isolated_cwd, monkeypatch):
+
+    from lanxang.config import local
+
+    environ = {k: v for k, v in os.environ.items() if not k.startswith(("ATLAS_", "LANXANG_", "ANTHROPIC_"))}
+    monkeypatch.setattr(os, "environ", environ)
+    monkeypatch.setattr(local, "_APPLIED", set())
+    return environ
+
+
+def test_setup_card_save_test_and_remove(env, isolated_cwd, monkeypatch):
+
+    import lanxang.updates.collect as collect
+    from lanxang.config.loader import load_config
+    from lanxang.web.settings_page import handle_post, render_settings_page
+
+    page = render_settings_page()
+    assert 'id="updates"' in page and "curl -fsSL" in page
+    assert "command=&quot;/usr/local/bin/lanxang-update-status&quot;,restrict " in page
+
+    seen = []
+    monkeypatch.setattr(collect, "check_ssh", lambda host: (seen.append(host), (_payload(pending=3), None))[1])
+    status, data = handle_post("/api/settings/updates/test", {"name": "media", "host": "192.0.2.10", "user": "",
+                                                              "port": ""})
+    assert status == 200 and '"pending": 3' in data["message"]
+    assert seen[0].user == "lanxang-updates" and load_config().updates.hosts == []        # a test saves nothing
+
+    assert handle_post("/api/settings/updates/save", {"name": "media", "host": "192.0.2.10", "port": "2222"})[0] == 200
+    config = load_config().updates
+    assert config.enabled and [(h.name, h.host, h.port) for h in config.hosts] == [("media", "192.0.2.10", 2222)]
+    assert "media" in render_settings_page() and "Remove this machine" in render_settings_page()
+
+    assert handle_post("/api/settings/updates/save", {"name": "media", "host": ""})[0] == 400
+    assert handle_post("/api/settings/updates/off", {"name": "media"})[0] == 200
+    assert load_config().updates.hosts == [] and not load_config().updates.enabled
+
+
+def test_authorized_keys_line():
+
+    assert authorized_keys_line("ssh-ed25519 AAAAC3Nza lanxang-updates") == \
+        'command="/usr/local/bin/lanxang-update-status",restrict ssh-ed25519 AAAAC3Nza lanxang-updates'
+
+
+def test_chat_tool(isolated_cwd, temp_db):
+
+    from lanxang.intelligence.tools import build_tools, execute_tool
+
+    assert "get_update_status" not in build_tools(LanxangConfig())
+    settings = _settings()
+    assert execute_tool(build_tools(settings), "get_update_status", {})["status"] == "not set up"
+
+    run(settings, NOW, ssh=lambda host: (_payload(pending=4, security=1, auto_updates="off"), None),
+        send=lambda text: None)
+    item = execute_tool(build_tools(settings), "get_update_status", {})["items"][0]
+    assert item["machine"] == "media" and item["waiting"] == 4 and item["security"] == 1
+    assert "auto_off" in item["problems"]
+
+
+def test_alert_skips_without_rows(isolated_cwd, temp_db):
+
+    assert alert(_settings(), UpdateStore(), NOW) == []

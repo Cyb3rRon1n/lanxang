@@ -6,11 +6,15 @@ Proxmox guests. Pure renderer over data server.py already gathers for Home
 """
 
 from lanxang.web.blocks import sparkline
-from lanxang.web.render import _esc, ask_chips, plural
+from lanxang.clock import utcnow
+from lanxang.web.render import _esc, ask_chips, plural, when
 
 
 HOSTS_CHIPS = ("What is using the most CPU and memory right now?", "Is any disk or pool getting full?",
                "Which containers restarted or are unhealthy?", "How is my Proxmox host doing?")
+
+UPDATES_CHIPS = ("Which machines need updates?", "Does anything need a restart?")
+AUTO_WORDS = {"full": "on", "security": "security only", "off": "off"}
 
 HOSTS_STYLE = """
 <style>
@@ -31,6 +35,12 @@ HOSTS_STYLE = """
 .srow { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid var(--line); font-size:.875rem; }
 .srow:first-of-type { border-top:0; } .srow.warn span:last-child { color:var(--bad-text); }
 .counts { margin:0 0 14px; }
+#updates { margin-top:16px; } #updates h2 { justify-content:space-between; }
+#updates td, #updates th { font-size:.875rem; vertical-align:top; }
+#updates tr.bad td:first-child { box-shadow:inset 3px 0 0 var(--red); } #updates tr.bad .sec { color:var(--bad-text); font-weight:600; }
+#updates tr.warn td:first-child { box-shadow:inset 3px 0 0 var(--orange); } #updates tr.warn .last { color:var(--orange); }
+.ubadge { display:inline-block; font-size:.75rem; border-radius:999px; padding:0 8px; border:1px solid var(--line2); }
+.ubadge.restart { border-color:var(--orange); color:var(--orange); } .ubadge.err { border-color:var(--bad-line); color:var(--bad-text); }
 details.raw > summary { cursor:pointer; color:var(--muted); margin:8px 0 12px; }
 </style>
 """
@@ -117,11 +127,90 @@ def _container_chips(topology):
     return out
 
 
-def render_hosts_summary(hosts, storage, topology, history=None):
+UPDATES_SCRIPT = """<script>(function(){var b=document.getElementById("updates-refresh");if(!b)return;
+b.addEventListener("click",function(){var m=document.getElementById("updates-msg");b.disabled=true;b.textContent="Checking…";
+fetch("/api/updates/refresh",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"})
+.then(function(r){return r.json().catch(function(){return {};}).then(function(d){if(r.ok){location.reload();return;}
+m.textContent=d.error||("Refresh failed: "+r.status);b.disabled=false;b.textContent="Refresh";});})
+.catch(function(e){m.textContent="Refresh failed: "+e;b.disabled=false;b.textContent="Refresh";});});})();</script>"""
+
+
+def _days_ago(value, now):
+
+    from datetime import datetime
+
+    try:
+        moment = datetime.fromisoformat(str(value)) if value else None
+    except ValueError:
+        moment = None
+    if moment is None:
+        return "-"
+    days = (now - moment).days
+
+    return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
+
+
+def _waiting(payload):
+
+    if payload.get("package_manager") == "homeassistant":
+        updates = payload.get("updates") or []
+        return "<br>".join(f'{_esc(u["title"])} {_esc(u.get("installed") or "?")} → {_esc(u.get("latest") or "?")}'
+                           for u in updates) or "up to date"
+    if payload.get("package_manager") == "unsupported":
+        return '<span class="muted">not supported</span>'
+    pending = payload.get("pending")
+
+    return "?" if pending is None else str(pending)
+
+
+def _update_row(row, now):
+
+    payload, state = row["payload"], row["state"]
+    ha = payload.get("package_manager") == "homeassistant"
+    level = "bad" if state["security"] else "warn" if state["stale"] else ""
+    name = _esc(row["host"])
+    if row["error"]:
+        name += (' <span class="ubadge err">couldn\'t check</span>'
+                 f'<br><span class="muted">{_esc(row["error"])}</span>')
+    if not payload:                                   # never answered: only the reason
+        return (f'<tr class="bad"><td>{name}</td><td colspan="6" class="muted">no answer yet</td>'
+                f'<td>{when(row["checked_at"], now)}</td></tr>')
+    restart = "-"
+    if payload.get("reboot_required"):
+        why = ", ".join(payload.get("reboot_packages") or [])
+        restart = '<span class="ubadge restart">restart</span>' + (f" ({_esc(why)})" if why else "")
+    security = payload.get("security")
+
+    return (f'<tr class="{level}"><td>{name}</td><td>{_esc(payload.get("os") or "-")}</td><td>{_waiting(payload)}</td>'
+            f'<td class="sec">{"-" if ha or security is None else security}</td>'
+            f'<td class="last">{"-" if ha else _days_ago(payload.get("last_upgrade"), now)}</td><td>{restart}</td>'
+            f'<td>{AUTO_WORDS.get(payload.get("auto_updates"), "-")}</td><td>{when(row["checked_at"], now)}</td></tr>')
+
+
+def render_updates(rows, now=None):
+    """The Updates section: one row per machine (lanxang.updates.overview()); None = update status is off."""
+
+    if rows is None:
+        return ""
+    now = now or utcnow()
+    body = "".join(_update_row(row, now) for row in rows)
+    table = ('<div class="table-wrap"><table><thead><tr><th>Machine</th><th>OS</th><th>Waiting</th><th>Security</th>'
+             '<th>Last updated</th><th>Restart needed</th><th>Auto-updates</th><th>Checked</th></tr></thead>'
+             f'<tbody>{body}</tbody></table></div>') if body else (
+        '<p class="muted">No machines checked yet — add them on the <a href="/settings#updates">Setup page</a>, '
+        'then press Refresh.</p>')
+
+    return ('<section class="hbox" id="updates"><h2>Updates <button class="sm" id="updates-refresh" type="button">'
+            'Refresh</button></h2><p id="updates-msg" class="bad" role="status"></p>' + ask_chips(UPDATES_CHIPS)
+            + table + "</section>" + UPDATES_SCRIPT)
+
+
+def render_hosts_summary(hosts, storage, topology, history=None, updates=None):
     """
     hosts: home_page.build_hosts() output; storage: build_storage() output;
     topology: KnowledgeQueries().latest_topology() or None;
-    history: build_history()'s output, or None for meters without lines.
+    history: build_history()'s output, or None for meters without lines;
+    updates: lanxang.updates.overview()'s rows, or None when update status is off.
     """
 
     boxes = "".join(_host_box(row, history) for row in hosts["rows"]) or '<p class="muted">No host data yet.</p>'
@@ -137,4 +226,5 @@ def render_hosts_summary(hosts, storage, topology, history=None):
             + "</div>"
             + '<section class="hbox chipset" id="containers"><h2>Containers on this host</h2>' + (_container_chips(topology)
                or '<p class="muted">No container snapshot yet.</p>')
-            + (f'<h3 id="guests">Proxmox guests ({len(guests)})</h3>{guest_chips}' if guests else "") + "</section>")
+            + (f'<h3 id="guests">Proxmox guests ({len(guests)})</h3>{guest_chips}' if guests else "") + "</section>"
+            + render_updates(updates))

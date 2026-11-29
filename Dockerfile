@@ -20,9 +20,10 @@ WORKDIR /app
 # capability lets the non-root lanxang user use NET_ADMIN (granted only to the
 # atlas-scan service via cap_add) without running as root. lanxang-dhcp-python is
 # a copy of the interpreter holding only cap_net_bind_service, used solely by
-# `lanxang lan check` to hear DHCP offers on UDP port 68.
+# `lanxang lan check` to hear DHCP offers on UDP port 68. openssh-client reads
+# update status from the machines in updates.hosts (`lanxang updates check`).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends conntrack libcap2-bin snmp \
+    && apt-get install -y --no-install-recommends conntrack libcap2-bin snmp openssh-client \
     && setcap cap_net_admin+ep /usr/sbin/conntrack \
     && cp "$(readlink -f /usr/local/bin/python3)" /usr/local/bin/lanxang-dhcp-python \
     && setcap cap_net_bind_service+ep /usr/local/bin/lanxang-dhcp-python \

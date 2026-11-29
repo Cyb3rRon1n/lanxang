@@ -131,6 +131,16 @@ CARDS = {
     "speedtest": ("Internet speed test", "Once a day at 04:00 (your alert time zone), measures download, upload and "
                   "ping against Cloudflare's public speed test and shows the result on Home. Uses about 260 MB each "
                   "time; nothing about you is sent. Test runs one now (a few seconds).", []),
+    "updates": ("Updates (Linux machines)", "Shows which machines have updates and security fixes waiting, need a "
+                "restart, or don't update themselves (Hosts page > Updates), and alerts when that lasts. Lanxang "
+                "connects over SSH with its own key, which the machine pins to one read-only script - it can run "
+                "nothing else and needs no root. On each machine: install the script, then paste the key line into "
+                "~/.ssh/authorized_keys of a user for Lanxang (an unprivileged lanxang-updates user is best). Saving "
+                "a name that exists updates it. Home Assistant's updates show too when its card is on.", [
+                    Field("name", "Name", "text", hint="media-server"),
+                    Field("host", "Address", "text", hint="192.0.2.10"),
+                    Field("user", "SSH user", "text", hint="lanxang-updates"),
+                    Field("port", "SSH port", "number", hint="22")]),
     "internet": ("Internet view (Shodan)", "Once a day, asks Shodan's free InternetDB what it last saw on your "
                  "home's public IP: open ports and reported vulnerabilities. Alerts on a port you don't expect to be "
                  "open. Sends your home IP to Shodan once a day. Needs posture collection on (posture.enabled), "
@@ -200,6 +210,7 @@ ENABLES = {"unifi": [("wiring", "unifi", "enabled")], "proxmox": [("proxmox", "e
            "homeassistant": [("homeassistant", "enabled")], "router": [("router", "enabled")],
            "internet": [("posture", "internet_view")], "speedtest": [("internet", "speed_test")]}
 WIRING_CARDS = ("switches", "unifi")
+OFF_LABELS = {"switches": "Remove this switch", "updates": "Remove this machine"}
 
 ACTIONS = re.compile(r"^/api/settings/([a-z]+)/(test|save|off|dismiss)$")
 
@@ -282,9 +293,36 @@ def _switch_changes(body, off):
     return {"wiring": {"switches": others + [switch]}}, secrets
 
 
+def _update_host_changes(body, off):
+    """Add, update (same name) or remove one updates.hosts machine; update status is on while any is listed."""
+
+    if local.locked(("updates", "hosts")):
+        raise ValueError(f"The machines are set in {config_name()} — edit them there.")
+    name = str(body.get("name") or "").strip()
+    if not name:
+        raise ValueError("Enter the machine's name.")
+    others = [h for h in _get(local.read_settings(), ("updates", "hosts")) or [] if h.get("name") != name]
+    if not off:
+        host = str(body.get("host") or "").strip()
+        if not host:
+            raise ValueError("Enter the machine's address.")
+        port = str(body.get("port") or "").strip() or "22"
+        if not port.isdigit() or not 0 < int(port) < 65536:
+            raise ValueError("SSH port must be a number like 22.")
+        others.append({"name": name, "host": host, "user": str(body.get("user") or "").strip() or "lanxang-updates",
+                       "port": int(port)})
+    settings = {"updates": {"hosts": others or None}}
+    if not local.locked(("updates", "enabled")):
+        _put(settings, ("updates", "enabled"), True if others else None)
+
+    return settings, {}
+
+
 def _changes(card, body, off=False):
     """(settings patch, secrets) a Save (or Turn off) of this card would write; locked fields are left alone."""
 
+    if card == "updates":
+        return _update_host_changes(body, off)
     settings, secrets = _switch_changes(body, off) if card == "switches" else _field_changes(card, body, off)
     for path in ENABLES.get(card, ()):
         if not local.locked(path):
@@ -482,6 +520,17 @@ def _test(card, body):
             return False, f"The address changed — type the {' and '.join(retype).lower()} again to test it there."
     if card in ("switches", "unifi", "proxmox"):
         return _test_network(card, body, config, environ)
+    if card == "updates":
+        from lanxang.updates.collect import check_ssh
+        name = str(body.get("name") or "").strip()
+        host = next((h for h in config.updates.hosts if h.name == name), None)
+        if host is None:
+            return False, f"No machine named {name or '(blank)'} — names: " \
+                          f"{', '.join(h.name for h in config.updates.hosts) or 'none yet'}"
+        payload, error = check_ssh(host)
+        if error:
+            return False, f"{host.name} ({host.user}@{host.host}): {error}"
+        return True, f"{host.name} answered: {json.dumps(payload)}"
     if card == "ups":
         from lanxang.monitoring.ups import STATES, fetch, summarize
         if not config.ups.host:
@@ -732,7 +781,8 @@ def _on(card, config):
             "unifi": config.wiring.unifi.enabled, "proxmox": config.proxmox.enabled, "ups": config.ups.enabled,
             "dnsfilter": config.dns_filter.enabled, "nas": config.nas.enabled,
             "homeassistant": config.homeassistant.enabled, "router": config.router.enabled,
-            "internet": config.posture.internet_view, "speedtest": config.internet.speed_test}[card]
+            "internet": config.posture.internet_view, "speedtest": config.internet.speed_test,
+            "updates": config.updates.enabled}[card]
 
 
 SCRIPT = """
@@ -843,8 +893,27 @@ STYLE = """<style>
 .gear-item em { font-style:normal; font-size:.7rem; color:var(--green); border:1px solid var(--ok-line); border-radius:999px;
   padding:0 6px; margin-left:.4rem; }
 .gear { margin-bottom:1rem; }
+.setup pre { white-space:pre-wrap; word-break:break-all; font-size:.75rem; margin:.3rem 0 .6rem; }
 .setup .found ul { margin:.3rem 0; padding-left:1rem; } .setup .found li { margin:.3rem 0; }
 </style>"""
+
+
+def _updates_html(config):
+    """The machines listed, and what to do on each: install the script, paste the key line."""
+
+    from lanxang.updates.collect import INSTALL, authorized_keys_line, public_key
+
+    where = f" (from {config_name()})" if local.locked(("updates", "hosts")) else ""
+    listed = "".join(f"<li><b>{_esc(h.name)}</b> {_esc(h.user)}@{_esc(h.host)}"
+                     + (f":{h.port}" if h.port != 22 else "") + f"{where}</li>" for h in config.updates.hosts)
+    keys = {public_key(h) for h in config.updates.hosts if h.identity_file} or {public_key()}
+    lines = "".join(f"<pre><code>{_esc(authorized_keys_line(key))}</code></pre>" for key in sorted(keys, key=str))
+
+    return ((f'<ul class="saved">{listed}</ul>' if listed else "")
+            + "<p><b>1.</b> Install the script on the machine:</p>"
+            f"<pre><code>{_esc(INSTALL)}</code></pre>"
+            "<p><b>2.</b> Add this line to <code>~/.ssh/authorized_keys</code> of the user Lanxang signs in as:</p>"
+            + lines + "<p><b>3.</b> Save the machine below, then Test.</p>")
 
 
 def render_settings_page():
@@ -861,7 +930,7 @@ def render_settings_page():
     for card, (title, intro, fields) in CARDS.items():
         on = _on(card, config)
         hidden = card in HARDWARE_CARDS and card not in wanted and not on
-        saved = _found_html(suggested) if card == "switches" else ""
+        saved = _found_html(suggested) if card == "switches" else _updates_html(config) if card == "updates" else ""
         if card == "switches" and config.wiring.switches:
             where = f" (from {config_name()})" if local.locked(("wiring", "switches")) else ""
             saved += '<ul class="saved">' + "".join(
@@ -873,7 +942,7 @@ def render_settings_page():
             f'</span></h2><p class="muted">{_esc(intro)}</p>{saved}<form data-card="{card}">'
             + "".join(_field_html(card, field, config) for field in fields) +
             '<p class="status muted" role="status"></p><div class="buttons">'
-            + (f'<button class="danger off" data-act="off">{"Remove this switch" if card == "switches" else "Turn off"}</button>'
+            + (f'<button class="danger off" data-act="off">{OFF_LABELS.get(card, "Turn off")}</button>'
                if on else "")
             + f'<button data-act="test">{"Send test" if card in ("ntfy", "webhooks", "email") else "Test"}</button>'
             '<button class="primary" data-act="save">Save</button></div></form></section>')

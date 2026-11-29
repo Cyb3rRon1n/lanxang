@@ -1,0 +1,6 @@
+Upgrades
+dnf5.x86_64                        5.4.8.0-2.fc44    updates
+dnf5-plugins.x86_64                5.4.8.0-2.fc44    updates
+pcre2.x86_64                       10.49-1.fc44      updates
+pcre2-syntax.noarch                10.49-1.fc44      updates
+tpm2-tss.x86_64                    4.1.6-1.fc44      updates
