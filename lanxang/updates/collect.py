@@ -1,0 +1,166 @@
+"""
+Reading one machine's update status. Never raises: every source returns (payload, error).
+
+  ssh            runs tools/lanxang-update-status on a Linux machine over SSH, the same way the fleet collectors
+                 do (BatchMode, ConnectTimeout, a bounded timeout). The key is pinned to that script with a forced
+                 command on the machine, so it can run nothing else; the command sent here is only a fallback.
+  homeassistant  Home Assistant's own update entities (Core, OS, Supervisor, add-ons, HACS), from the
+                 homeassistant: settings - no new setting.
+"""
+
+import json
+import shutil
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+from lanxang.fleet.manager import _ssh_args, get_client
+
+SCRIPT = "/usr/local/bin/lanxang-update-status"
+KEY_PATH = Path("inventory/updates_ed25519")            # Lanxang's own key, made on first use
+KNOWN_HOSTS = Path("inventory/updates_known_hosts")     # a machine's host key is learned on the first check
+SCRIPT_URL = "https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/main/tools/lanxang-update-status"
+INSTALL = f"curl -fsSL {SCRIPT_URL} | sudo install -m 755 /dev/stdin {SCRIPT}"
+MANAGERS = ("apt", "dnf", "unsupported")
+AUTO = ("full", "security", "off")
+TIMEOUT = 90                                            # the script's own commands stop at 60 s each
+
+
+class UpdateError(Exception):
+    pass
+
+
+def ensure_key(path=KEY_PATH):
+    """Lanxang's public key (made now if there is none), or None when ssh-keygen isn't installed."""
+
+    path = Path(path)
+    if not path.exists():
+        keygen = shutil.which("ssh-keygen")
+        if not keygen:
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            subprocess.run([keygen, "-q", "-t", "ed25519", "-N", "", "-C", "lanxang-updates", "-f", str(path)],
+                           capture_output=True, timeout=30, check=True)
+        except (subprocess.SubprocessError, OSError):
+            return None
+    try:
+        return Path(f"{path}.pub").read_text().strip() or None
+    except OSError:
+        return None
+
+
+def public_key(host=None):
+    """The public key a host is checked with: its own identity_file's .pub, or Lanxang's own key."""
+
+    if host is not None and host.identity_file:
+        try:
+            return Path(f"{host.identity_file}.pub").read_text().strip() or None
+        except OSError:
+            return None
+
+    return ensure_key()
+
+
+def authorized_keys_line(key):
+    """The line to paste into ~/.ssh/authorized_keys: this key may run the status script and nothing else."""
+
+    return f'command="{SCRIPT}",restrict {key or "ssh-ed25519 AAAA... lanxang-updates"}'
+
+
+def _int(value):
+
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _text(value, size=120):
+
+    return str(value)[:size] if isinstance(value, (str, int, float)) and str(value).strip() else None
+
+
+def _time(value):
+    """An ISO time from the script, as UTC ISO text; None when missing or not a time."""
+
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+
+    return moment.isoformat(timespec="seconds")
+
+
+def parse(text):
+    """The script's JSON, checked field by field: anything missing or odd becomes None, never an exception later.
+    Raises UpdateError when it isn't the script's JSON at all."""
+
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        raise UpdateError("the answer isn't JSON - is lanxang-update-status installed there, and is the key pinned "
+                          "to it?")
+    if not isinstance(data, dict) or "package_manager" not in data:
+        raise UpdateError("the answer isn't lanxang-update-status output")
+    manager = data.get("package_manager")
+    packages = data.get("reboot_packages")
+    reboot = data.get("reboot_required")
+
+    return {
+        "os": _text(data.get("os")),
+        "package_manager": manager if manager in MANAGERS else "unsupported",
+        "pending": _int(data.get("pending")),
+        "security": _int(data.get("security")),
+        "last_upgrade": _time(data.get("last_upgrade")) if data.get("last_upgrade") else None,
+        "reboot_required": reboot if isinstance(reboot, bool) else None,
+        "reboot_packages": [p for p in (_text(p, 80) for p in packages[:50]) if p] if isinstance(packages, list) else [],
+        "auto_updates": data.get("auto_updates") if data.get("auto_updates") in AUTO else None,
+        "cache_age_hours": _int(data.get("cache_age_hours")),
+        "running_kernel": _text(data.get("running_kernel")),
+        "newest_kernel": _text(data.get("newest_kernel")),
+    }
+
+
+def check_ssh(host, timeout=TIMEOUT, run=subprocess.run):
+    """(payload, error) for one updates.hosts entry."""
+
+    ssh = get_client()
+    if not ssh:
+        return None, "ssh isn't installed on this machine"
+    if not host.identity_file:
+        ensure_key()
+        host = host.model_copy(update={"identity_file": str(KEY_PATH)})
+    KNOWN_HOSTS.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        result = run([ssh, "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={KNOWN_HOSTS}",
+                      *_ssh_args(host), SCRIPT],
+                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, f"no answer within {timeout} s"
+    except (subprocess.SubprocessError, OSError) as error:
+        return None, str(error)[:300]
+    if result.returncode != 0 and not result.stdout.strip():
+        reason = (result.stderr or "").strip().splitlines()
+        return None, (reason[-1] if reason else f"ssh exited {result.returncode}")[:300]
+    try:
+        return parse(result.stdout), None
+    except UpdateError as error:
+        return None, str(error)
+
+
+def check_homeassistant(config, fetch=None):
+    """(payload, error) from Home Assistant's update entities; each available update listed by name."""
+
+    from lanxang.monitoring import homeassistant
+
+    try:
+        info = (fetch or homeassistant.fetch)(config)
+    except homeassistant.HomeAssistantError as error:
+        return None, str(error)
+    except Exception as error:                  # never raises: a broken answer is a failed check
+        return None, f"{type(error).__name__}: {error}"[:300]
+    updates = [{"title": _text(u.get("title")) or "update", "installed": _text(u.get("installed")),
+                "latest": _text(u.get("latest"))} for u in info.get("updates") or []]
+
+    return {"os": f"Home Assistant {info.get('version') or ''}".strip(), "package_manager": "homeassistant",
+            "pending": len(updates), "updates": updates}, None

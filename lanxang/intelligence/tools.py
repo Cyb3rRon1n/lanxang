@@ -349,6 +349,35 @@ def _internet_view_handler(config: LanxangConfig):
     return handler
 
 
+def _updates_handler(config: LanxangConfig):
+
+    def handler(arguments):
+
+        from lanxang.clock import utcnow
+        from lanxang.updates import overview
+
+        rows = overview(config, utcnow())
+
+        if not rows:
+            return _not_set_up("Add machines on the Setup page's Updates card (or updates.hosts), then press "
+                               "Refresh in Hosts > Updates.")
+
+        def one(row):
+            payload = row["payload"]
+            return {
+                "machine": row["host"], "os": payload.get("os"), "waiting": payload.get("pending"),
+                "security": payload.get("security"), "last_updated": payload.get("last_upgrade"),
+                "restart_needed": payload.get("reboot_required"), "restart_for": payload.get("reboot_packages"),
+                "auto_updates": payload.get("auto_updates"), "updates": payload.get("updates"),
+                "checked_at": _when(row["checked_at"]), "check_error": row["error"] or None,
+                "problems": [kind for kind, on in row["state"].items() if on and kind != "waiting"]
+            }
+
+        return _cap([one(row) for row in rows])
+
+    return handler
+
+
 def build_tools(config: LanxangConfig) -> dict[str, ToolDefinition]:
     """
     Read-only tools an AI provider can call mid-request to pull live
@@ -657,6 +686,19 @@ def build_tools(config: LanxangConfig) -> dict[str, ToolDefinition]:
             handler=_uptime_handler(config)
         )
     })
+
+    if config.updates.enabled:
+
+        tools["get_update_status"] = ToolDefinition(
+            name="get_update_status",
+            description=(
+                "Get each machine's update status: updates and security fixes waiting, when it last installed "
+                "updates, whether it needs a restart and whether it updates itself, answering which machines "
+                "need updates. Read-only: nothing is installed."
+            ),
+            input_schema=EMPTY_SCHEMA,
+            handler=_updates_handler(config)
+        )
 
     if config.posture.internet_view:
 

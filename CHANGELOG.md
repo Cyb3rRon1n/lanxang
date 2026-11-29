@@ -8,6 +8,16 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ### Added
 - A GitHub link at the foot of the sidebar opens the project page in a new tab; hovering it shows the running
   version.
+- Update status (step 1, read-only): a new **Updates** section on the Hosts page shows, per machine, the updates and
+  security fixes waiting, when it last installed anything, whether it needs a restart and whether it updates itself,
+  with a Refresh button. Linux machines (apt and dnf) are read over SSH by one small script,
+  `tools/lanxang-update-status`, that Lanxang's own key is pinned to with a forced command and that needs no root;
+  Home Assistant's updates show too when its card is on. Alerts when security fixes wait longer than
+  `updates.security_days`, nothing was installed for `updates.stale_days`, a restart has been needed for
+  `updates.reboot_days`, automatic updates are off, or a machine can't be checked twice in a row. Set up on
+  **Setup → Updates** (lists the machines, shows the exact `authorized_keys` line and install command, read-only
+  Test) or under `updates:`; `lanxang updates check`; read-only chat tool `get_update_status`; one daily-summary line.
+  The image now includes the OpenSSH client.
 
 ## 1.6.0 - 2026-11-25
 

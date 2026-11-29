@@ -355,6 +355,25 @@ class UpsConfig(BaseModel):
     timeout: float = 5.0
 
 
+class UpdateHost(BaseModel):
+    # A Linux machine whose updates Lanxang reads over SSH (tools/lanxang-update-status, pinned to the key).
+    name: str
+    host: str
+    user: str = "lanxang-updates"
+    port: int = 22
+    identity_file: str = ""         # empty = Lanxang's own key, inventory/updates_ed25519 (made on first use)
+
+
+class UpdatesConfig(BaseModel):
+    # Update status (Hosts page > Updates): pending and security updates, restarts, auto-updates. Read-only.
+    enabled: bool = False
+    interval_hours: int = 6         # package caches refresh about daily: checking more often adds nothing
+    security_days: int = 3          # alert when security fixes have waited longer than this
+    stale_days: int = 14            # alert when nothing was installed for this long while updates wait
+    reboot_days: int = 7            # alert when a restart has been needed for this long
+    hosts: list[UpdateHost] = []
+
+
 class DisplayConfig(BaseModel):
     # How times read on every page and in every alert (web Preferences > Time & date saves these).
     clock: Literal["24h", "12h"] = "24h"
@@ -414,4 +433,5 @@ class LanxangConfig(BaseModel):
     homeassistant: HomeAssistantConfig = HomeAssistantConfig()
     router: RouterConfig = RouterConfig()
     ups: UpsConfig = UpsConfig()
+    updates: UpdatesConfig = UpdatesConfig()
     display: DisplayConfig = DisplayConfig()

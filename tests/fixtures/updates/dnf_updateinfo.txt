@@ -1,0 +1,4 @@
+Name                   Type     Severity                             Package              Issued
+FEDORA-2026-450395b11f security Important          pcre2-10.49-1.fc44.x86_64 2026-11-08 17:08:54
+FEDORA-2026-450395b11f security Important   pcre2-syntax-10.49-1.fc44.noarch 2026-11-08 17:08:54
+FEDORA-2026-63ebc7d33c security Moderate        tpm2-tss-4.1.6-1.fc44.x86_64 2026-11-24 01:45:00

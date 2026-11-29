@@ -7,6 +7,7 @@ import lanxang.knowledge.queries as queries_module
 import lanxang.knowledge.store as store_module
 import lanxang.monitoring.uptime as uptime_module
 import lanxang.posture.store as posture_store_module
+import lanxang.updates as updates_module
 import lanxang.wiring.store as wiring_store_module
 from lanxang.database.models import Base
 
@@ -49,6 +50,7 @@ def temp_db(tmp_path, monkeypatch):
     monkeypatch.setattr(wiring_store_module, "engine", engine)
     monkeypatch.setattr(alerts_module, "engine", engine)
     monkeypatch.setattr(uptime_module, "engine", engine)
+    monkeypatch.setattr(updates_module, "engine", engine)
 
     yield engine
 

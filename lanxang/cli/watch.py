@@ -135,6 +135,13 @@ def _scan_extras(settings, store):
         except Exception as error:                      # Home Assistant trouble never stops the other checks
             console.print(f"[yellow]Home Assistant check failed: {error}[/yellow]")
 
+    if settings.updates.enabled:
+        try:
+            from lanxang.updates import run as updates_run
+            updates_run(settings, utcnow())             # reads the machines at most every updates.interval_hours
+        except Exception as error:                      # update checks never stop the other checks
+            console.print(f"[yellow]Update check failed: {error}[/yellow]")
+
     try:                                                # Sunday evening: how the week went
         from lanxang.monitoring.summary import run as summary_run
         from lanxang.posture.store import PostureStore
@@ -1031,3 +1038,42 @@ def ha_check(json_output: bool = typer.Option(False, "--json", help="Print the r
 
 
 app.add_typer(ha_app)
+
+
+updates_app = typer.Typer(name="updates", help="Update status: updates waiting, security fixes, restarts (Hosts page)")
+
+
+@updates_app.command("check")
+def updates_check(
+    json_output: bool = typer.Option(False, "--json", help="Print the result as JSON"),
+    force: bool = typer.Option(False, "--force", help="Check now even if checked in the last updates.interval_hours")
+):
+    """
+    Reads every machine in updates.hosts over SSH (tools/lanxang-update-status) and Home Assistant's updates.
+    `lanxang scan` runs it too, at most every updates.interval_hours. Read-only: nothing is installed.
+    """
+
+    from lanxang.updates import run
+
+    settings = load_config()
+    if not settings.updates.enabled:
+        console.print(f"Update status is off — turn it on in Setup (Updates) or under updates: in {config_name()}.")
+        return
+    rows = run(settings, utcnow(), force=force)
+    if json_output:
+        print(json.dumps(rows, default=str))
+        return
+    if not rows:
+        console.print("No machines yet — add them under updates.hosts or on the Setup page.")
+    for name, row in rows.items():
+        payload = row["payload"]
+        if row["error"]:
+            console.print(f"[red]{name}: couldn't check: {row['error']}[/red]")
+        if payload:                                     # a failed check keeps the last answer
+            waiting = payload.get("pending")
+            console.print(f"{name}: {payload.get('os') or '?'}, {'?' if waiting is None else waiting} waiting, "
+                          f"{payload.get('security') if payload.get('security') is not None else '-'} security"
+                          + (", restart needed" if payload.get("reboot_required") else ""))
+
+
+app.add_typer(updates_app)

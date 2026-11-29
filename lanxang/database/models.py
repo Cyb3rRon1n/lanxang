@@ -381,3 +381,18 @@ class AlertQuietRecord(Base):
     label: Mapped[str] = mapped_column(default="")
     until: Mapped[datetime | None] = mapped_column(default=None)      # None = always
     created_at: Mapped[datetime]
+
+
+class UpdateStatusRecord(Base):
+    """The latest update status of one machine (lanxang updates check): the script's JSON, or why it failed."""
+
+    __tablename__ = "update_status"
+
+    host: Mapped[str] = mapped_column(primary_key=True)
+    source: Mapped[str]                                     # ssh | homeassistant
+    checked_at: Mapped[datetime]
+    payload: Mapped[str] = mapped_column(default="{}")      # the last good answer, kept while a check fails
+    error: Mapped[str] = mapped_column(default="")
+    failures: Mapped[int] = mapped_column(default=0)        # failed checks in a row
+    security_since: Mapped[datetime | None] = mapped_column(default=None)   # first seen with security fixes waiting
+    reboot_since: Mapped[datetime | None] = mapped_column(default=None)     # first seen needing a restart

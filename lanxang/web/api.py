@@ -214,6 +214,8 @@ def handle(method, path, body=None):
     if method == "POST":
         if path == "/api/wiring/refresh":
             return _wiring_refresh()
+        if path == "/api/updates/refresh":
+            return _updates_refresh()
         if path.startswith("/api/uptime/"):
             from lanxang.web.uptime_page import handle_post
             return handle_post(path, body) or (404, {"error": "not found"})
@@ -254,3 +256,19 @@ def _wiring_refresh():
         print(f"lanxang.web.api: event publish failed for atlas.wiring.scanned: {error!r}", file=sys.stderr)
 
     return 200, {"ok": True, "taken_at": result["taken_at"].isoformat(), "sources": result["sources"]}
+
+
+def _updates_refresh():
+    """The Hosts page's Updates Refresh: one read-only check of every machine now, the same code as
+    `lanxang updates check --force`."""
+
+    from lanxang.updates import run
+
+    settings = load_config()
+
+    if not settings.updates.enabled:
+        return 400, {"error": f"update status is not turned on in {config_name()} or on the Setup page"}
+
+    rows = run(settings, utcnow(), force=True) or {}
+
+    return 200, {"ok": True, "machines": len(rows), "failed": sorted(name for name, row in rows.items() if row["error"])}
