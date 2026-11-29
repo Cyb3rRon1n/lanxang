@@ -39,6 +39,7 @@ It never changes anything on its own. Restarting a container or a VM is only eve
 - **Network and cabling map**: a wired view from the internet down to every switch port, read over SNMP and (optionally) your UniFi console, with your patch panels added by hand.
 - **Containers and VMs**: Docker containers, Proxmox and libvirt guests: what's running, what's unhealthy, and restart/stop/resize when you approve it.
 - **Alerts where you already look**: ntfy, Discord, Slack, email, any webhook, Signal, or 100+ more services through Apprise.
+- **Update status**: which Linux machines (apt or dnf) and Home Assistant have updates or security fixes waiting, when each last updated, and which need a restart. Read over SSH by one small read-only script; nothing is ever installed for you.
 - **Security posture**: what reaches the internet and what the internet can reach, new sign-in locations, and whether your torrent client is still behind its VPN.
 - **Chat with your homelab**: "why did Jellyfin stop transcoding?" gets answered from live logs, status and your own notes, using Ollama on your hardware or Claude.
 
