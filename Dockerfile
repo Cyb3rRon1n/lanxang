@@ -21,9 +21,10 @@ WORKDIR /app
 # atlas-scan service via cap_add) without running as root. lanxang-dhcp-python is
 # a copy of the interpreter holding only cap_net_bind_service, used solely by
 # `lanxang lan check` to hear DHCP offers on UDP port 68. openssh-client reads
-# update status from the machines in updates.hosts (`lanxang updates check`).
+# update status from the machines in updates.hosts (`lanxang updates check`); libnss-wrapper gives ssh a
+# user entry when the container runs as a uid with none (compose's `user: 1000:1000`).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends conntrack libcap2-bin snmp openssh-client \
+    && apt-get install -y --no-install-recommends conntrack libcap2-bin snmp openssh-client libnss-wrapper \
     && setcap cap_net_admin+ep /usr/sbin/conntrack \
     && cp "$(readlink -f /usr/local/bin/python3)" /usr/local/bin/lanxang-dhcp-python \
     && setcap cap_net_bind_service+ep /usr/local/bin/lanxang-dhcp-python \
