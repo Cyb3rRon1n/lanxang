@@ -9,6 +9,7 @@ Reading one machine's update status. Never raises: every source returns (payload
 """
 
 import json
+import os
 import shutil
 import subprocess
 from datetime import datetime, timezone
@@ -30,6 +31,34 @@ class UpdateError(Exception):
     pass
 
 
+def ssh_env(environ=None, getpwuid=None, wrapper=None, tmp=None):
+    """Environment for ssh/ssh-keygen. Both refuse to run as a uid with no user entry ("No user exists for uid
+    1000" - compose runs the container as 1000:1000, the image's user is 10001), so when there is none and
+    libnss_wrapper is installed, hand them a one-line passwd/group file through it."""
+
+    import glob
+    import pwd
+    import tempfile
+
+    env = dict(os.environ if environ is None else environ)
+    uid, gid = os.getuid(), os.getgid()
+    try:
+        (getpwuid or pwd.getpwuid)(uid)
+        return env
+    except KeyError:
+        pass
+    found = [wrapper] if wrapper else glob.glob("/usr/lib/*/libnss_wrapper.so") + glob.glob("/usr/lib/libnss_wrapper.so")
+    if not found or not found[0]:
+        return env
+    folder = Path(tmp or tempfile.gettempdir())
+    home = env.get("HOME") if env.get("HOME") not in (None, "", "/") else str(folder)
+    passwd, group = folder / "lanxang-ssh-passwd", folder / "lanxang-ssh-group"
+    passwd.write_text(f"lanxang:x:{uid}:{gid}:Lanxang:{home}:/bin/sh\n")
+    group.write_text(f"lanxang:x:{gid}:\n")
+    env.update(LD_PRELOAD=found[0], NSS_WRAPPER_PASSWD=str(passwd), NSS_WRAPPER_GROUP=str(group), HOME=home)
+    return env
+
+
 def ensure_key(path=KEY_PATH):
     """Lanxang's public key (made now if there is none), or None when ssh-keygen isn't installed."""
 
@@ -41,7 +70,7 @@ def ensure_key(path=KEY_PATH):
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             subprocess.run([keygen, "-q", "-t", "ed25519", "-N", "", "-C", "lanxang-updates", "-f", str(path)],
-                           capture_output=True, timeout=30, check=True)
+                           capture_output=True, timeout=30, check=True, env=ssh_env())
         except (subprocess.SubprocessError, OSError):
             return None
     try:
@@ -134,7 +163,8 @@ def check_ssh(host, timeout=TIMEOUT, run=subprocess.run):
     try:
         result = run([ssh, "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={KNOWN_HOSTS}",
                       *_ssh_args(host), SCRIPT],
-                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                     env=ssh_env())
     except subprocess.TimeoutExpired:
         return None, f"no answer within {timeout} s"
     except (subprocess.SubprocessError, OSError) as error:

@@ -507,3 +507,21 @@ def test_chat_tool(isolated_cwd, temp_db):
 def test_alert_skips_without_rows(isolated_cwd, temp_db):
 
     assert alert(_settings(), UpdateStore(), NOW) == []
+
+
+def test_ssh_env_adds_a_user_entry_only_when_the_uid_has_none(tmp_path):
+    from lanxang.updates.collect import ssh_env
+
+    def missing(uid):
+        raise KeyError(uid)
+
+    env = ssh_env({"HOME": "/"}, getpwuid=missing, wrapper="/usr/lib/x/libnss_wrapper.so", tmp=tmp_path)
+    assert env["LD_PRELOAD"] == "/usr/lib/x/libnss_wrapper.so"
+    assert (tmp_path / "lanxang-ssh-passwd").read_text().startswith("lanxang:x:")
+    assert env["HOME"] == str(tmp_path)           # "/" is no home for ssh
+
+    plain = ssh_env({"HOME": "/home/x"}, getpwuid=lambda uid: object(), wrapper="/w.so", tmp=tmp_path)
+    assert "LD_PRELOAD" not in plain and plain["HOME"] == "/home/x"
+
+    none = ssh_env({}, getpwuid=missing, wrapper="", tmp=tmp_path)
+    assert "LD_PRELOAD" not in none
