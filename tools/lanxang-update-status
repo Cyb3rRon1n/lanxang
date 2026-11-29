@@ -147,7 +147,7 @@ elif command -v dnf >/dev/null 2>&1 && command -v rpm >/dev/null 2>&1; then
     updates=$(run dnf -C -q check-update 2>/dev/null)
     pending=$(printf '%s\n' "$updates" | awk 'NF == 3 && $1 ~ /\./ && $2 ~ /[0-9]/ { n[$1] = 1 }
                                              /^Obsoleting/ { exit } END { print length(n) }')
-    security=$(run dnf -C -q updateinfo list --security 2>/dev/null \
+    security=$(run dnf -C -q updateinfo list --security --updates 2>/dev/null \
                | awk 'tolower($0) ~ /sec/ { for (i = 2; i <= NF; i++)
                                                 if ($i ~ /-[^-]+-[^-]+\.[A-Za-z0-9_]+$/) n[$i] = 1 }
                       END { print length(n) }')

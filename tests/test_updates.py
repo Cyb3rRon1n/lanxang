@@ -125,7 +125,7 @@ def test_script_dnf(tmp_path):
     now = int(time.time())
     stubs = {
         "dnf": f'case "$*" in *check-update*) cat {FIXTURES / "dnf_check_update.txt"}; exit 100 ;; '
-               f'*updateinfo*) cat {FIXTURES / "dnf_updateinfo.txt"} ;; esac',
+               f'*updateinfo*--security*--updates*) cat {FIXTURES / "dnf_updateinfo.txt"} ;; esac',
         "rpm": f'case "$1" in -qa) printf "1700000000\\n1763380800\\n1600000000\\n" ;; '
                f'-q) echo "kernel-core 1000"; echo "glibc {now - 10}"; echo "package systemd is not installed" ;; esac',
     }
