@@ -1,0 +1,210 @@
+#!/bin/sh
+# lanxang-update-status - what Lanxang's Updates section reads from a Linux machine over SSH.
+#
+# Prints one JSON object: os, package_manager (apt | dnf | unsupported), pending, security, last_upgrade,
+# reboot_required, reboot_packages, auto_updates (full | security | off), cache_age_hours, running_kernel,
+# newest_kernel. Read-only and needs no root: it reads the package manager's own caches and logs and never
+# refreshes them, so the counts are as fresh as the machine's own daily refresh (cache_age_hours says how fresh).
+#
+# Install (as root):  install -m 755 lanxang-update-status /usr/local/bin/lanxang-update-status
+# Pin Lanxang's key to it in ~/.ssh/authorized_keys of an unprivileged user (see docs/configuration.md):
+#   command="/usr/local/bin/lanxang-update-status",restrict ssh-ed25519 AAAA... lanxang-updates
+
+# The tests run this against fixture files and stand-in commands: R prefixes every path it reads, and
+# LANXANG_TEST_BIN replaces PATH. Both only change where it reads; sshd passes neither by default.
+R=${LANXANG_TEST_ROOT:-}
+PATH=${LANXANG_TEST_BIN:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
+export PATH
+LC_ALL=C
+export LC_ALL
+CORE="kernel kernel-core kernel-rt glibc linux-firmware systemd dbus dbus-broker dbus-daemon gnutls openssl-libs"
+[ -w "${HOME:-/nonexistent}" ] || HOME=${TMPDIR:-/tmp}     # dnf keeps per-user state under $HOME
+export HOME
+LIMIT=60                                # seconds any one package-manager command may take
+
+run() {                                 # a command with a time limit when `timeout` exists; stdin closed
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$LIMIT" "$@" </dev/null
+    else
+        "$@" </dev/null
+    fi
+}
+
+json_str() {                            # a JSON string, or null when empty; control characters dropped
+    if [ -z "$1" ]; then
+        printf 'null'
+        return
+    fi
+    printf '"%s"' "$(printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+
+json_num() {                            # digits only, or null
+    case "$1" in
+        ''|*[!0-9]*) printf 'null' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+json_list() {                           # one JSON string per input line, at most 50
+    first=1
+    printf '['
+    head -n 50 | while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        [ "$first" = 1 ] || printf ', '
+        json_str "$item"
+        first=0
+    done
+    printf ']'
+}
+
+newest_mtime() {                        # the newest modification time (epoch) of the files given
+    newest=
+    for file in "$@"; do
+        [ -e "$file" ] || continue
+        stamp=$(stat -c %Y "$file" 2>/dev/null) || continue
+        if [ -z "$newest" ] || [ "$stamp" -gt "$newest" ]; then
+            newest=$stamp
+        fi
+    done
+    printf '%s' "$newest"
+}
+
+age_hours() {                           # whole hours since an epoch time, or empty
+    [ -n "$1" ] || return 0
+    now=$(date +%s)
+    printf '%s' $(( (now - $1) / 3600 ))
+}
+
+utc_iso() {                             # epoch -> 2026-11-20T06:12:44Z
+    [ -n "$1" ] || return 0
+    date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null
+}
+
+newest_kernel() {                       # the newest kernel installed in /boot
+    for file in $R/boot/vmlinuz-*; do
+        [ -e "$file" ] && printf '%s\n' "${file#"$R"/boot/vmlinuz-}"
+    done | grep -v -e rescue -e '\.old$' | sort -V | tail -n 1
+}
+
+os=
+if [ -r $R/etc/os-release ]; then
+    os=$(. $R/etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-$NAME}")
+fi
+manager=unsupported
+pending=
+security=
+last=
+reboot=false
+reboot_packages=
+auto=
+cache=
+
+if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
+    manager=apt
+    upgradable=$(run apt list --upgradable 2>/dev/null | grep '/')
+    pending=$(printf '%s\n' "$upgradable" | grep -c '/')
+    security=$(printf '%s\n' "$upgradable" | cut -d' ' -f1 | grep -c -e '-security')
+
+    # Newest "Start-Date" of a run that upgraded or installed something (rotated logs too).
+    stamp=$(for log in $R/var/log/apt/history.log $R/var/log/apt/history.log.*; do
+                [ -r "$log" ] || continue
+                case "$log" in
+                    *.gz) gzip -dc "$log" 2>/dev/null ;;
+                    *) cat "$log" ;;
+                esac
+                echo
+            done | awk '/^Start-Date:/ { start = $2 " " $3; next }
+                        /^(Upgrade|Install):/ && start != "" { if (start > newest) newest = start }
+                        /^End-Date:/ { start = "" }
+                        END { print newest }')
+    [ -n "$stamp" ] && last=$(date -d "$stamp" +%s 2>/dev/null)
+
+    if [ -e $R/var/run/reboot-required ]; then
+        reboot=true
+        [ -r $R/var/run/reboot-required.pkgs ] && reboot_packages=$(sort -u $R/var/run/reboot-required.pkgs)
+    fi
+
+    periodic=$(apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | sed -n 's/.*"\(.*\)";/\1/p' | tail -n 1)
+    if command -v unattended-upgrade >/dev/null 2>&1 && [ -n "$periodic" ] && [ "$periodic" != 0 ]; then
+        if apt-config dump Unattended-Upgrade 2>/dev/null \
+                | grep -e '::Origins-Pattern' -e '::Allowed-Origins' | grep -q -e '-updates'; then
+            auto=full
+        else
+            auto=security
+        fi
+    else
+        auto=off
+    fi
+
+    # apt update downloads into lists/partial (its mtime moves every refresh; the list files keep the
+    # archive's own date); apt-daily also leaves a stamp
+    cache=$(age_hours "$(newest_mtime $R/var/lib/apt/lists/partial $R/var/lib/apt/periodic/update-success-stamp \
+                                      $R/var/cache/apt/pkgcache.bin)")
+
+elif command -v dnf >/dev/null 2>&1 && command -v rpm >/dev/null 2>&1; then
+    manager=dnf
+    # -C: the cached metadata only - never a network refresh, so it can't hang on a slow mirror.
+    updates=$(run dnf -C -q check-update 2>/dev/null)
+    pending=$(printf '%s\n' "$updates" | awk 'NF == 3 && $1 ~ /\./ && $2 ~ /[0-9]/ { n[$1] = 1 }
+                                             /^Obsoleting/ { exit } END { print length(n) }')
+    security=$(run dnf -C -q updateinfo list --security 2>/dev/null \
+               | awk 'tolower($0) ~ /sec/ { for (i = 2; i <= NF; i++)
+                                                if ($i ~ /-[^-]+-[^-]+\.[A-Za-z0-9_]+$/) n[$i] = 1 }
+                      END { print length(n) }')
+
+    last=$(rpm -qa --qf '%{INSTALLTIME}\n' 2>/dev/null | sort -n | tail -n 1)
+
+    # What `needs-restarting -r` checks, without loading any repository: a core package installed after boot.
+    booted=$(( $(date +%s) - $(cut -d. -f1 $R/proc/uptime 2>/dev/null || echo 0) ))
+    reboot_packages=$(rpm -q --qf '%{NAME} %{INSTALLTIME}\n' $CORE 2>/dev/null \
+                      | awk -v booted="$booted" 'NF == 2 && $2 > booted { print $1 }' | sort -u)
+    [ -n "$reboot_packages" ] && reboot=true
+
+    timer=
+    for name in dnf5-automatic.timer dnf-automatic.timer dnf-automatic-install.timer; do
+        for dir in $R/etc/systemd/system/timers.target.wants $R/usr/lib/systemd/system/timers.target.wants; do
+            [ -e "$dir/$name" ] && timer=$name
+        done
+    done
+    if [ -z "$timer" ]; then
+        auto=off
+    else
+        conf=
+        for file in $R/usr/share/dnf5/dnf5-plugins/automatic.conf $R/etc/dnf/dnf5-plugins/automatic.conf \
+                    $R/etc/dnf/automatic.conf; do
+            [ -r "$file" ] && conf="$conf $file"
+        done
+        # later files win: the shipped defaults first, the machine's own settings last
+        apply=$(cat $conf /dev/null 2>/dev/null | sed -n 's/^ *apply_updates *= *//p' | tail -n 1)
+        kind=$(cat $conf /dev/null 2>/dev/null | sed -n 's/^ *upgrade_type *= *//p' | tail -n 1)
+        case "$timer:$apply" in
+            dnf-automatic-install.timer:*|*:yes|*:true|*:1|*:on) auto=full ;;
+            *) auto=off ;;
+        esac
+        case "$auto:$kind" in
+            full:security*) auto=security ;;
+        esac
+    fi
+
+    cache=$(age_hours "$(newest_mtime $R/var/cache/libdnf5/*/repodata/repomd.xml $R/var/cache/dnf/*/repodata/repomd.xml)")
+fi
+
+if [ "$manager" != unsupported ] && [ -z "$cache" ]; then
+    pending=                            # no package lists cached yet: the counts would be guesses
+    security=
+fi
+
+running=$(uname -r 2>/dev/null)
+newest=$(newest_kernel)
+if [ "$manager" != unsupported ] && [ -n "$newest" ] && [ "$newest" != "$running" ] && [ "$reboot" = false ]; then
+    reboot=true                         # a newer kernel is installed than the one running
+    reboot_packages=kernel
+fi
+[ "$manager" = unsupported ] && reboot=null && auto=
+
+printf '{"os": %s, "package_manager": %s, "pending": %s, "security": %s, "last_upgrade": %s, ' \
+    "$(json_str "$os")" "$(json_str "$manager")" "$(json_num "$pending")" "$(json_num "$security")" \
+    "$(json_str "$(utc_iso "$last")")"
+printf '"reboot_required": %s, "reboot_packages": %s, "auto_updates": %s, "cache_age_hours": %s, ' \
+    "$reboot" "$(printf '%s\n' "$reboot_packages" | json_list)" "$(json_str "$auto")" "$(json_num "$cache")"
+printf '"running_kernel": %s, "newest_kernel": %s}\n' "$(json_str "$running")" "$(json_str "$newest")"
