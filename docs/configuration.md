@@ -507,6 +507,74 @@ ups:
 
 The UPS status (charge, time left on battery, load) is shown at the top of **Servers → Uptime**. If the server can't be read, the last known state is kept and the Alerts page shows it under *Watching* - a hiccup reading it never counts as a power change.
 
+## `updates`
+
+Update status, step 1 (see, don't push): which machines have updates and security fixes waiting, when each last
+installed anything, which need a restart and which don't update themselves. Shown as **Updates** on the Hosts page
+(`/overview`) and read by `lanxang updates check`, which `lanxang scan` runs at most every `interval_hours`; the
+section's **Refresh** checks every machine now. Set it up on **Setup → Updates (Linux machines)** or here. Off by
+default. Nothing installs, restarts or changes a machine.
+
+```yaml
+updates:
+  enabled: true
+  interval_hours: 6
+  security_days: 3
+  stale_days: 14
+  reboot_days: 7
+  hosts:
+    - {name: media-server, host: 192.0.2.10, user: lanxang-updates}
+    - {name: workstation, host: 192.0.2.11, user: lanxang-updates, port: 2222}
+```
+
+| Field | Default | Description |
+|---|---|---|
+| `enabled` | `false` | Turn it on |
+| `interval_hours` | `6` | How often each machine is read. Package lists refresh about daily on the machine itself, so more often adds nothing |
+| `security_days` | `3` | Alert when security fixes have waited longer than this (counted from when Lanxang first saw them) |
+| `stale_days` | `14` | Alert when nothing was installed for this long while updates are waiting |
+| `reboot_days` | `7` | Alert when a restart has been needed for this long (counted from when Lanxang first saw it) |
+| `hosts` | `[]` | Linux machines read over SSH: `name`, `host`, `user` (`lanxang-updates`), `port` (`22`), `identity_file` (empty = Lanxang's own key) |
+
+**Sources.** Each machine in `hosts` runs one read-only script, `tools/lanxang-update-status`, over SSH. It works
+with apt (Debian, Ubuntu, Raspberry Pi OS, Proxmox VE) and dnf (Fedora, RHEL, Rocky, Alma); other systems show
+*not supported*. It reads the package manager's own caches and logs and never refreshes them, so the counts are as
+fresh as the machine's own daily refresh. When the `homeassistant:` card is on, Home Assistant is a row too, listing
+each available update by name (Core, OS, Supervisor, add-ons, HACS) - no extra setting. The machine Lanxang runs on
+is just another entry pointing at its own address (inside Docker Lanxang can't see the host's packages).
+
+**Setting up a machine.** Lanxang signs in with its own key, `inventory/updates_ed25519`, made on first use; the
+Setup card shows the exact lines for it. On each machine, as root:
+
+1. Make an unprivileged user just for this (recommended - the script needs no root):
+   `useradd --system --create-home --shell /bin/sh lanxang-updates` (sshd runs the forced command through the
+   user's shell, so it can't be `nologin`)
+2. Install the script:
+   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/main/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
+3. Add Lanxang's key to `~lanxang-updates/.ssh/authorized_keys` (mode 600, owned by that user), pinned to the script
+   with a forced command, so the key can run nothing else - no shell, no forwarding:
+   ```
+   command="/usr/local/bin/lanxang-update-status",restrict ssh-ed25519 AAAA... lanxang-updates
+   ```
+4. Add the machine on the Setup card and press **Test**: it shows what the script returned.
+
+A machine's host key is learned on the first check (`inventory/updates_known_hosts`); a changed key afterwards makes
+the check fail instead of connecting. To use your own key instead, set `identity_file` (its `.pub` must sit next to
+it) and put its public key in the line above.
+
+**What the section shows**: OS, updates waiting, security fixes, when it last installed anything, a *restart* badge
+(with the packages that need it), whether automatic updates are on (*on*, *security only* or *off*: apt's
+unattended-upgrades with or without an `-updates` origin; dnf-automatic's timer and `apply_updates`) and when it was
+checked. A row turns red when security fixes have waited longer than `security_days`, orange when nothing was
+installed for `stale_days` while updates wait; a machine that can't be read shows *couldn't check* with the reason
+and keeps its last answer.
+
+**Alerts**, once when each starts and once when it clears: security fixes waiting longer than `security_days`
+(problem), nothing installed for `stale_days` while updates wait (problem), a restart needed for longer than
+`reboot_days` (watch), automatic updates off (watch, one message), and a machine that couldn't be checked two runs in
+a row (watch). Chat can answer *Which machines need updates?* (`get_update_status`, read-only), and the daily summary
+adds one line, like "Updates: 2 machines waiting (1 with security fixes), 1 needs a restart.", when it has other news.
+
 ## `security`
 
 LAN watch: `lanxang lan check` looks for a second DHCP server and for something impersonating your router. atlas-scan runs it after every device scan, and the result shows as the **LAN** tile on the Security tab (Exposure).
