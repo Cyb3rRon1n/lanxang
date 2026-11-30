@@ -83,6 +83,7 @@ def reply_to_dict(reply):
             "summary": reply.plan.summary,
             "steps": [{"action": _action_dict(step.action), "rationale": step.rationale} for step in reply.plan.steps],
         } if reply.plan else None,
+        "steps": list(reply.steps),
     }
 
 

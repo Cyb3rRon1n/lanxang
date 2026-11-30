@@ -880,6 +880,10 @@ STYLE = """<style>
 .setup .status.ok { color:var(--green); } .setup .status.bad { color:var(--red); }
 .setup .lock { font-size:.75rem; border:1px solid var(--line2); border-radius:999px; padding:0 6px; margin-left:.3rem; }
 .setup input:disabled, .setup select:disabled, .setup textarea:disabled { opacity:.55; cursor:not-allowed; }
+.setup .told { font-size:.85em; color:var(--muted); margin-top:1rem; }
+.setup .told summary { cursor:pointer; }
+.setup .told pre { white-space:pre-wrap; margin:.4rem 0; }
+.setup .told ul { padding-left:1.1rem; }
 .setup .buttons { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin-top:auto; }
 .setup .buttons .off { margin-right:auto; }
 .setup > .card { display:flex; flex-direction:column; } .setup > .card[hidden] { display:none; }
@@ -916,6 +920,36 @@ def _updates_html(config):
             + lines + "<p><b>3.</b> Save the machine below, then Test.</p>")
 
 
+def _ai_told_html(config):
+    """
+    Read-only "What the AI is told": the exact instructions and tool list the models get, so
+    nothing about them is hidden. Read from the same constants and build_tools() the chat uses,
+    so this can't drift from what is really sent.
+    """
+
+    from lanxang.intelligence import analyst
+    from lanxang.intelligence.providers.base import CHAT_SYSTEM_PROMPT
+    from lanxang.intelligence.tools import build_tools
+
+    try:
+        tools = "<ul>" + "".join(
+            f"<li><b>{_esc(tool.name.replace('_', ' '))}</b> - {_esc(tool.description)}</li>"
+            for tool in build_tools(config).values()) + "</ul>"
+    except Exception as error:
+        tools = f"<p>Could not list tools: {_esc(error)}</p>"
+
+    return (
+        '<details class="told"><summary>What the AI is told</summary>'
+        "<p><b>Chat instructions</b></p>"
+        f"<pre>{_esc(CHAT_SYSTEM_PROMPT)}</pre>"
+        "<p>When notes are set up, your pinned notes and the note sections that match a question are "
+        "added to that question.</p>"
+        "<p><b>Lookups the chat can make</b> (every tool only reads; nothing is changed without your Approve)</p>"
+        + tools
+        + "<p><b>Security analyst</b> uses no tools. It gets only the alert facts and these instructions:</p>"
+        f"<pre>{_esc(analyst.PROMPT)}</pre></details>")
+
+
 def render_settings_page():
 
     from lanxang.wiring import suggest
@@ -945,7 +979,8 @@ def render_settings_page():
             + (f'<button class="danger off" data-act="off">{OFF_LABELS.get(card, "Turn off")}</button>'
                if on else "")
             + f'<button data-act="test">{"Send test" if card in ("ntfy", "webhooks", "email") else "Test"}</button>'
-            '<button class="primary" data-act="save">Save</button></div></form></section>')
+            '<button class="primary" data-act="save">Save</button></div></form>'
+            + (_ai_told_html(config) if card == "ai" else "") + '</section>')
 
     body = (STYLE + '<p class="muted">Changes here take effect within a minute, no restart. Anything set in '
             f'{config_name()} or .env stays read-only here — edit it there. Passwords and keys are stored privately '

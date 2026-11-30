@@ -56,6 +56,7 @@ class ChatReply:
     text: str
     action: SuggestedAction | None = None
     plan: SuggestedPlan | None = None
+    steps: list[dict] = field(default_factory=list)   # tool calls this turn made, for "How I got this"
 
 
 def recommendation_from_dict(item: dict) -> Recommendation:

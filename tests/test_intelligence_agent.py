@@ -309,3 +309,77 @@ def test_live_environment_keeps_proxmox_guests_grounded_alongside_libvirt():
         SuggestedAction(type="restart_libvirt_guest", target="win11"),
         environment
     )
+
+
+class ToolCallingProvider(AIProvider):
+    """Calls tools the way the real providers do: through execute_tool()."""
+
+    def __init__(self, calls):
+
+        self.calls = calls
+
+    def analyze(self, context, tools=None):
+        raise NotImplementedError
+
+    def converse(self, messages, tools=None):
+
+        from lanxang.intelligence.tools import execute_tool
+
+        for name, arguments in self.calls:
+            execute_tool(tools, name, arguments)
+
+        return ChatReply(text="done")
+
+
+def test_converse_records_every_tool_call_as_a_step():
+
+    from lanxang.intelligence.tools import ToolDefinition
+
+    def boom(arguments):
+        raise RuntimeError("proxmox is down")
+
+    agent = LanxangAgent(ToolCallingProvider([
+        ("good", {"container": "jellyfin"}),
+        ("soft", {}),
+        ("boom", {"x": 1}),
+        ("ghost", {"y": 2}),
+    ]), LanxangConfig())
+    agent.tools = {
+        "good": ToolDefinition("good", "", {}, lambda arguments: {"rows": [1, 2, 3]}),
+        "soft": ToolDefinition("soft", "", {}, lambda arguments: {"error": "no luck"}),
+        "boom": ToolDefinition("boom", "", {}, boom),
+    }
+
+    steps = agent.converse([{"role": "user", "content": "hi"}]).steps
+
+    assert [(s["tool"], s["ok"], s["summary"]) for s in steps] == [
+        ("good", True, "3 rows"),
+        ("soft", False, "error: no luck"),
+        ("boom", False, "error: proxmox is down"),
+        ("ghost", False, "error: Unknown tool: ghost"),
+    ]
+    assert steps[0]["arguments"] == {"container": "jellyfin"}
+    assert agent.tools["good"].handler is not None     # the shared tools are not replaced
+
+
+def test_converse_records_notes_added_to_the_question(tmp_path):
+
+    note = tmp_path / "pinned.md"
+    note.write_text("router lives in the hall")
+    config = LanxangConfig()
+    config.knowledge.pinned_paths = [str(note)]
+
+    steps = LanxangAgent(FakeProvider(ChatReply(text="ok")), config).converse(
+        [{"role": "user", "content": "where?"}]).steps
+
+    assert steps == [{"tool": "notes", "arguments": {"file": str(note), "section": ""},
+                      "ok": True, "summary": "added to the question"}]
+
+
+def test_reply_to_dict_includes_steps():
+
+    from lanxang.web.chat import reply_to_dict
+
+    reply = ChatReply(text="x", steps=[{"tool": "a", "arguments": {}, "ok": True, "summary": "1 row"}])
+
+    assert reply_to_dict(reply)["steps"] == reply.steps
