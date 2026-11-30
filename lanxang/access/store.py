@@ -121,10 +121,11 @@ class AccessStore:
 
             visitors = {}
             for ip, service, n, denied, last in hits:
-                v = visitors.setdefault(ip, {"ip": ip, "requests": 0, "denied": 0, "services": {}, "last": last, **where(ip)})
+                v = visitors.setdefault(ip, {"ip": ip, "requests": 0, "denied": 0, "services": {}, "services_denied": {}, "last": last, **where(ip)})
                 v["requests"] += n
                 v["denied"] += denied
                 v["services"][service] = v["services"].get(service, 0) + n
+                v["services_denied"][service] = v["services_denied"].get(service, 0) + denied
                 v["last"] = max(v["last"], last)
 
             return {"visitors": sorted(visitors.values(), key=lambda v: -v["requests"]),

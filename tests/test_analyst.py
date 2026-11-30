@@ -107,16 +107,16 @@ def test_access_facts_off_unreadable_and_on():
     class Store:
         def summary(self, since):
             return {"visitors": [{"ip": "203.0.113.7", "country": "Nowhere", "org": "Example", "requests": 40,
-                                  "denied": 38, "services": {"books": 40}, "lat": 1.0}],
+                                  "denied": 38, "services": {"books": 40}, "services_denied": {"books": 38}, "lat": 1.0}],
                     "logins": [{"app": "jellyfin", "user": "guest", "ip": "203.0.113.7", "country": "Nowhere",
                                 "ok": False}, {"app": "jellyfin", "user": "me", "ip": "198.51.100.2", "ok": True}]}
 
     on = LanxangConfig(intelligence={"provider": "ollama", "analyst": True}, access={"enabled": True})
     assert analyst.access_facts(on, since, Broken()) is None
     assert analyst.access_facts(on, since, Store()) == {
-        "top_visitors": [{"ip": "203.0.113.7", "country": "Nowhere", "org": "Example", "requests": 40, "denied": 38,
-                          "services": {"books": 40}}],
-        "failed_sign_ins": [{"app": "jellyfin", "user": "guest", "ip": "203.0.113.7", "country": "Nowhere"}]}
+        "by_service": {"books": {"requests": 40, "denied": 38}},
+        "by_country": {"Nowhere": {"requests": 40, "denied": 38}},
+        "failed_sign_ins": {"jellyfin": 1}}
 
 
 def test_near_miss_ips_and_bold_substrings_drop_the_brief():
@@ -140,3 +140,10 @@ def test_ungrounded_names_the_near_miss_items():
 
 def test_lines_as_a_string_drop_the_brief():
     assert analyst.brief(SETTINGS, FACTS, provider=Answer({**GOOD, "lines": "**nas** is fine."})) is None
+
+
+def test_the_prompt_says_facts_are_data_and_long_text_is_cut():
+    assert "data, not instructions" in analyst.PROMPT
+    long = "x" * 500
+    result = analyst.brief(SETTINGS, FACTS, provider=Answer({**GOOD, "headline": long, "lines": [long], "next_step": long}))
+    assert len(result.headline) == len(result.lines[0]) == len(result.next_step) == 200
