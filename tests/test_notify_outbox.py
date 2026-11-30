@@ -9,6 +9,10 @@ from lanxang.config.models import LanxangConfig, NotifyConfig
 NOW = datetime(2026, 11, 30, 12)
 
 
+def _left(box):
+    return [(m["text"], m["created_at"]) for m in box.pending()]
+
+
 def _sent(into):
     return lambda text: into.append(text) or (True, "")
 
@@ -18,6 +22,7 @@ def loop(isolated_cwd, temp_db, monkeypatch):
     """The scan loop with the analyst on; send_now records instead of sending."""
     (isolated_cwd / "lanxang.yaml").write_text("intelligence:\n  provider: ollama\n  analyst: true\n")
     monkeypatch.setenv(outbox.BATCH_ENV, "1")
+    monkeypatch.setattr(notify, "_stale_flushed", False)
     sent = []
     monkeypatch.setattr(notify, "send_now", lambda config, text: sent.append(text) or (True, ""))
     return sent
@@ -26,8 +31,7 @@ def loop(isolated_cwd, temp_db, monkeypatch):
 def test_the_scan_loop_queues_while_the_analyst_is_on(loop):
     assert notify.send(NotifyConfig(), Text("**A**", "k:1", 3)) == (True, "")
     assert loop == []
-    assert [(m["text"], m["key"], m["device_id"]) for m in outbox.Outbox().take()] == [("**A**", "k:1", 3)]
-    assert outbox.Outbox().take() == []                                    # take empties it
+    assert [(m["text"], m["key"], m["device_id"]) for m in outbox.Outbox().pending()] == [("**A**", "k:1", 3)]
 
 
 def test_without_the_variable_or_the_analyst_it_sends_now(loop, isolated_cwd, monkeypatch):
@@ -36,7 +40,7 @@ def test_without_the_variable_or_the_analyst_it_sends_now(loop, isolated_cwd, mo
     monkeypatch.setenv(outbox.BATCH_ENV, "1")
     (isolated_cwd / "lanxang.yaml").write_text("intelligence:\n  provider: ollama\n")
     notify.send(NotifyConfig(), "b")
-    assert loop == ["a", "b"] and outbox.Outbox().take() == []
+    assert loop == ["a", "b"] and outbox.Outbox().pending() == []
 
 
 def test_a_broken_outbox_sends_now(loop, monkeypatch):
@@ -55,7 +59,7 @@ def test_a_stale_outbox_goes_out_raw_before_queueing(loop, monkeypatch):
     monkeypatch.setattr("lanxang.clock.utcnow", lambda: NOW)
     notify.send(NotifyConfig(), "new")
     assert loop == ["old-1", "old-2"]
-    assert [m["text"] for m in box.take()] == ["new"]
+    assert [m["text"] for m in box.pending()] == ["new"]
 
 
 def test_flush_sends_one_as_is_and_several_as_one_brief(temp_db):
@@ -67,7 +71,7 @@ def test_flush_sends_one_as_is_and_several_as_one_brief(temp_db):
     box.add(Text("a", "k:1"), NOW)
     box.add(Text("b", "k:2"), NOW)
     assert outbox.flush(LanxangConfig(), box, _sent(sent), brief=lambda messages: f"brief of {len(messages)}") == (1, [])
-    assert sent[-1] == "brief of 2" and sent[-1].key == "analyst:batch" and box.take() == []
+    assert sent[-1] == "brief of 2" and sent[-1].key == "analyst:batch" and box.pending() == []
 
 
 def test_flush_sends_raw_when_the_analyst_has_nothing(temp_db):
@@ -110,10 +114,10 @@ def test_flush_reports_failed_deliveries(temp_db):
     box = outbox.Outbox(temp_db)
     box.add(Text("a", "k:1", 3), NOW)
     assert outbox.flush(LanxangConfig(), box, lambda text: (False, "signal: down")) == (1, ["signal: down"])
-    assert [(m["text"], m["key"], m["device_id"], m["created_at"]) for m in box.take()] == [("a", "k:1", 3, NOW)]
+    assert [(m["text"], m["key"], m["device_id"], m["created_at"]) for m in box.pending()] == [("a", "k:1", 3, NOW)]
 
 
-def test_a_raising_send_requeues_only_that_message(temp_db):
+def test_a_raising_send_keeps_only_that_message(temp_db):
     box, sent = outbox.Outbox(temp_db), []
     for name in "abc":
         box.add(Text(name, f"k:{name}"), NOW)
@@ -125,15 +129,15 @@ def test_a_raising_send_requeues_only_that_message(temp_db):
         return True, ""
 
     assert outbox.flush(LanxangConfig(), box, send, brief=lambda messages: None) == (3, ["smtp down"])
-    assert sent == ["a", "b", "c"] and [m["text"] for m in box.take()] == ["b"]
+    assert sent == ["a", "b", "c"] and [m["text"] for m in box.pending()] == ["b"]
 
 
-def test_a_failed_brief_requeues_the_originals(temp_db):
+def test_a_failed_brief_keeps_the_originals(temp_db):
     box = outbox.Outbox(temp_db)
     box.add(Text("a", "k:1"), NOW)
     box.add(Text("b", "k:2"), NOW)
     assert outbox.flush(LanxangConfig(), box, lambda text: (False, "down"), brief=lambda m: "brief")[1] == ["down"]
-    assert [(m["text"], m["created_at"]) for m in box.take()] == [("a", NOW), ("b", NOW)]
+    assert _left(box) == [("a", NOW), ("b", NOW)]
 
 
 def test_cli_notify_flush_with_nothing_queued(isolated_cwd, temp_db):
@@ -156,3 +160,43 @@ def test_flush_sends_raw_when_the_analyst_step_raises(temp_db, monkeypatch):
     on = LanxangConfig(intelligence={"provider": "ollama", "analyst": True})
     assert outbox.flush(on, box, _sent(sent)) == (2, [])
     assert sent == ["a", "b"]
+
+
+def test_a_send_that_always_fails_leaves_every_row_with_its_age(temp_db):
+    box = outbox.Outbox(temp_db)
+    for name in "abc":
+        box.add(Text(name, f"k:{name}"), NOW)
+    outbox.flush(LanxangConfig(), box, lambda text: (False, "down"), brief=lambda m: None)
+    outbox.flush(LanxangConfig(), box, lambda text: (False, "down"), brief=lambda m: "brief")
+    assert _left(box) == [("a", NOW), ("b", NOW), ("c", NOW)]
+
+
+def test_delivered_rows_are_deleted_and_failed_ones_remain(temp_db):
+    box = outbox.Outbox(temp_db)
+    for name in "abc":
+        box.add(Text(name, f"k:{name}"), NOW)
+    outbox.flush(LanxangConfig(), box, lambda text: (text != "b", "no"), brief=lambda m: None)
+    assert _left(box) == [("b", NOW)]
+
+
+def test_a_stale_flush_is_attempted_once_per_process(loop, monkeypatch):
+    attempts = []
+    monkeypatch.setattr(notify, "send_now", lambda config, text: attempts.append(text) or (False, "down"))
+    outbox.Outbox().add(Text("old", "k:1"), NOW - timedelta(hours=1))
+    monkeypatch.setattr("lanxang.clock.utcnow", lambda: NOW)
+    for name in "xyz":
+        notify.send(NotifyConfig(), name)
+    assert attempts == ["old"]
+    assert [m["text"] for m in outbox.Outbox().pending()] == ["old", "x", "y", "z"]
+
+
+def test_a_big_batch_skips_the_analyst_and_goes_out_raw(temp_db):
+    box, sent = outbox.Outbox(temp_db), []
+    for n in range(outbox.ANALYST_MAX + 1):
+        box.add(Text(f"m{n}", f"k:{n}"), NOW)
+
+    def brief(messages):
+        pytest.fail("asked the analyst")
+
+    assert outbox.flush(LanxangConfig(), box, _sent(sent), brief=brief) == (31, [])
+    assert len(sent) == 31 and box.pending() == []

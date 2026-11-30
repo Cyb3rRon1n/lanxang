@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 
 BATCH_ENV = "LANXANG_NOTIFY_BATCH"
 STALE = timedelta(minutes=30)        # older than this, a flush never ran: sent raw on the next queued send
+ANALYST_MAX = 30                     # a bigger batch goes out raw: too much for one brief
 
 
 def batching(environ=None):
@@ -46,22 +47,26 @@ class Outbox:
             return session.scalar(select(NotifyOutboxRecord.created_at)
                                   .order_by(NotifyOutboxRecord.created_at).limit(1))
 
-    def take(self):
-        """Every queued message, oldest first, removed from the outbox."""
+    def pending(self):
+        """Every queued message, oldest first, left in place (delete() them once delivered)."""
 
         with Session(self.engine) as session:
             rows = session.scalars(select(NotifyOutboxRecord).order_by(NotifyOutboxRecord.id)).all()
-            taken = [{"text": r.text, "key": r.key, "device_id": r.device_id, "created_at": r.created_at}
-                     for r in rows]
-            if rows:
-                session.execute(delete(NotifyOutboxRecord).where(NotifyOutboxRecord.id.in_([r.id for r in rows])))
-                session.commit()
-        return taken
+            return [{"id": r.id, "text": r.text, "key": r.key, "device_id": r.device_id, "created_at": r.created_at}
+                    for r in rows]
+
+    def delete(self, ids):
+
+        if not ids:
+            return
+        with Session(self.engine) as session:
+            session.execute(delete(NotifyOutboxRecord).where(NotifyOutboxRecord.id.in_(list(ids))))
+            session.commit()
 
 
 def _analyst_text(settings, messages):
-    """The brief for these messages, or None: analyst off, nothing to say, or any failure. take() already emptied
-    the outbox, so a failure here must fall back to the raw messages rather than lose them."""
+    """The brief for these messages, or None: analyst off, nothing to say, or any failure (the caller then sends
+    the raw messages)."""
 
     from lanxang.intelligence import analyst
 
@@ -80,12 +85,13 @@ def _analyst_text(settings, messages):
 
 def flush(settings, box=None, send=None, brief=None):
     """Send what the loop queued: (messages sent, delivery errors). send(text) -> (ok, error) defaults to
-    notify.send_now; brief(messages) -> text or None defaults to the analyst."""
+    notify.send_now; brief(messages) -> text or None defaults to the analyst. A message leaves the outbox only
+    once it was delivered, so a failed delivery is retried on the next flush."""
 
     from lanxang.alerts import Text
 
     box = box or Outbox()
-    messages = box.take()
+    messages = box.pending()
     if not messages:
         return 0, []
     if send is None:
@@ -94,7 +100,7 @@ def flush(settings, box=None, send=None, brief=None):
     errors = []
 
     def deliver(text):
-        """True when sent. A failure (or a raising send) is recorded and the caller puts the message back."""
+        """True when sent. A failure (or a raising send) is recorded; the caller keeps the message queued."""
 
         try:
             ok, error = send(text)
@@ -104,16 +110,13 @@ def flush(settings, box=None, send=None, brief=None):
             errors.append(error)
         return ok
 
-    def requeue(queued):
-        for m in queued:
-            box.add(Text(m["text"], m["key"], m["device_id"]), m["created_at"])
-
-    grouped = (brief or (lambda queued: _analyst_text(settings, queued)))(messages) if len(messages) > 1 else None
+    grouped = None
+    if 1 < len(messages) <= ANALYST_MAX:
+        grouped = (brief or (lambda queued: _analyst_text(settings, queued)))(messages)
     if grouped:
-        if not deliver(Text(grouped, "analyst:batch")):
-            requeue(messages)                 # the brief isn't stored: keep the originals for the next flush
+        if deliver(Text(grouped, "analyst:batch")):
+            box.delete([m["id"] for m in messages])
         return 1, errors
-    for m in messages:
-        if not deliver(Text(m["text"], m["key"], m["device_id"])):
-            requeue([m])
+    box.delete([m["id"] for m in messages
+                if deliver(Text(m["text"], m["key"], m["device_id"]))])
     return len(messages), errors

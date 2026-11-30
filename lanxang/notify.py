@@ -157,10 +157,14 @@ def send_each(config, text):
     return results
 
 
+_stale_flushed = False       # the stale flush runs at most once per process, so a down channel isn't retried per send
+
+
 def _queue(text):
     """True when the message went into the scan loop's outbox (lanxang.alerts.outbox). Any trouble: False, so the
     caller sends at once - a broken outbox never holds an alert back."""
 
+    global _stale_flushed
     from lanxang.alerts import outbox
 
     if not outbox.batching():
@@ -174,7 +178,8 @@ def _queue(text):
             return False
         box, now = outbox.Outbox(), utcnow()
         oldest = box.oldest()
-        if oldest and now - oldest > outbox.STALE:
+        if oldest and now - oldest > outbox.STALE and not _stale_flushed:
+            _stale_flushed = True
             outbox.flush(settings, box, brief=lambda messages: None)      # a flush that never ran: raw, now
         box.add(text, now)
         return True
