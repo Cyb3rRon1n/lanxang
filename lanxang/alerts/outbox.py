@@ -5,6 +5,7 @@ step) sends them: one message as it is, two or more as one analyst brief, or one
 write one. Everything else - the fast loops, cron, systemd, a manual command, Setup's Send test - sends at once.
 """
 
+import logging
 import os
 from datetime import timedelta
 
@@ -14,6 +15,8 @@ from sqlalchemy.orm import Session
 from lanxang.database import initialize_database
 from lanxang.database.engine import engine
 from lanxang.database.models import NotifyOutboxRecord
+
+log = logging.getLogger(__name__)
 
 BATCH_ENV = "LANXANG_NOTIFY_BATCH"
 STALE = timedelta(minutes=30)        # older than this, a flush never ran: sent raw on the next queued send
@@ -70,7 +73,8 @@ def _analyst_text(settings, messages):
         known = analyst.facts(messages, analyst.device_facts(ids), analyst.access_facts(settings, since))
         result = analyst.brief(settings, known)
         return analyst.render(result, analyst.alert_list(messages)) if result else None
-    except Exception:
+    except Exception as error:
+        log.warning("analyst brief failed, sending the alerts as they are: %s", error)
         return None
 
 
@@ -90,14 +94,26 @@ def flush(settings, box=None, send=None, brief=None):
     errors = []
 
     def deliver(text):
-        ok, error = send(text)
+        """True when sent. A failure (or a raising send) is recorded and the caller puts the message back."""
+
+        try:
+            ok, error = send(text)
+        except Exception as raised:
+            ok, error = False, str(raised) or type(raised).__name__
         if not ok:
             errors.append(error)
+        return ok
+
+    def requeue(queued):
+        for m in queued:
+            box.add(Text(m["text"], m["key"], m["device_id"]), m["created_at"])
 
     grouped = (brief or (lambda queued: _analyst_text(settings, queued)))(messages) if len(messages) > 1 else None
     if grouped:
-        deliver(Text(grouped, "analyst:batch"))
+        if not deliver(Text(grouped, "analyst:batch")):
+            requeue(messages)                 # the brief isn't stored: keep the originals for the next flush
         return 1, errors
     for m in messages:
-        deliver(Text(m["text"], m["key"], m["device_id"]))
+        if not deliver(Text(m["text"], m["key"], m["device_id"])):
+            requeue([m])
     return len(messages), errors

@@ -108,8 +108,32 @@ def test_flush_writes_the_brief_from_the_queued_facts(temp_db, monkeypatch):
 
 def test_flush_reports_failed_deliveries(temp_db):
     box = outbox.Outbox(temp_db)
-    box.add(Text("a", "k:1"), NOW)
+    box.add(Text("a", "k:1", 3), NOW)
     assert outbox.flush(LanxangConfig(), box, lambda text: (False, "signal: down")) == (1, ["signal: down"])
+    assert [(m["text"], m["key"], m["device_id"], m["created_at"]) for m in box.take()] == [("a", "k:1", 3, NOW)]
+
+
+def test_a_raising_send_requeues_only_that_message(temp_db):
+    box, sent = outbox.Outbox(temp_db), []
+    for name in "abc":
+        box.add(Text(name, f"k:{name}"), NOW)
+
+    def send(text):
+        sent.append(str(text))
+        if text == "b":
+            raise RuntimeError("smtp down")
+        return True, ""
+
+    assert outbox.flush(LanxangConfig(), box, send, brief=lambda messages: None) == (3, ["smtp down"])
+    assert sent == ["a", "b", "c"] and [m["text"] for m in box.take()] == ["b"]
+
+
+def test_a_failed_brief_requeues_the_originals(temp_db):
+    box = outbox.Outbox(temp_db)
+    box.add(Text("a", "k:1"), NOW)
+    box.add(Text("b", "k:2"), NOW)
+    assert outbox.flush(LanxangConfig(), box, lambda text: (False, "down"), brief=lambda m: "brief")[1] == ["down"]
+    assert [(m["text"], m["created_at"]) for m in box.take()] == [("a", NOW), ("b", NOW)]
 
 
 def test_cli_notify_flush_with_nothing_queued(isolated_cwd, temp_db):
