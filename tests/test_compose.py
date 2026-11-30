@@ -100,3 +100,15 @@ def test_an_atlas_scan_minutes_override_is_not_shadowed():
     scan = yaml.safe_load(open("docker-compose.yml"))["services"]["atlas-scan"]
     assert not any("SCAN_MINUTES" in k for k in scan["environment"])
     assert "$${LANXANG_SCAN_MINUTES:-15}" in "\n".join(scan["command"])
+
+
+def test_scan_loop_batches_alerts_and_flushes_them():
+    import yaml
+    scan = yaml.safe_load(open("docker-compose.yml"))["services"]["atlas-scan"]
+    script = "\n".join(scan["command"])
+    start = script.index("export LANXANG_NOTIFY_BATCH=1")
+    loop = script[start:]
+    assert "lanxang scan" in loop and "lanxang ports check" in loop
+    assert loop.index("lanxang notify flush") < loop.index("sleep")              # every pass ends with a flush
+    assert script.index("lanxang posture watch") < start                         # fast loops forked first: send now
+    assert script.index("lanxang uptime check") < start

@@ -84,6 +84,7 @@ services:
       - |
         while :; do lanxang posture watch; sleep 30; done &
         while :; do lanxang uptime check >/dev/null 2>&1; lanxang ups check >/dev/null 2>&1; sleep 60; done &   # no-ops until set up
+        export LANXANG_NOTIFY_BATCH=1   # from here on: alerts wait for notify flush (only while intelligence.analyst is on)
         while :; do
           lanxang scan
           lanxang lan check >/dev/null 2>&1        # rogue DHCP / gateway ARP spoofing (Posture page)
@@ -98,6 +99,7 @@ services:
           lanxang access collect >/dev/null 2>&1   # no-op unless access.enabled
           lanxang sample >/dev/null 2>&1           # host history for the Trends charts
           lanxang vpn check >/dev/null 2>&1        # no-op unless vpn.clients is set
+          lanxang notify flush                     # this pass's alerts: one analyst brief, or as they were
           # Daily AI check-up for the home page (skipped quietly while the model is unreachable).
           day=$$(date -u +%F)
           if [ "$$(cat /data/logs/.analyzed 2>/dev/null)" != "$$day" ] && lanxang analyze --json >/dev/null 2>&1; then
