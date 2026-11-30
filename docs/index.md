@@ -7,7 +7,8 @@
 Lanxang (formerly Atlas) is a self-hosted watchdog for homelabs. It finds every machine on your LAN without installing anything on
 them, maps how they are cabled together down to the switch port, watches your Docker containers and Proxmox
 guests, checks your network's security, and alerts you when something new shows up or something important goes
-quiet. An AI model is optional: run one locally with Ollama and ask questions in plain language.
+quiet. An AI model is optional: run one locally with Ollama to ask questions in plain language and to get each
+batch of alerts as one short brief.
 
 !!! quote "Watch everything. Change nothing without asking."
     Lanxang observes and explains. Restarting a container or a VM is only ever suggested, and every action asks you
@@ -27,6 +28,9 @@ quiet. An AI model is optional: run one locally with Ollama and ask questions in
   Apprise. One alert when a problem starts, one when it clears.
 - **Containers and VMs**: Docker, Proxmox and libvirt — what's running, what's unhealthy, and restart, stop or
   resize when you approve it.
+- **Security analyst** (optional): related alerts arrive as one plain-English brief with a verdict, and the daily
+  summary says whether anything needs you. Alert titles are always listed underneath, and any model trouble sends
+  the alerts as before. See [Configuration](configuration.md#security-analyst).
 - **Chat with your homelab** (optional): answers come from live state, logs and your own notes, using Ollama on
   your own hardware or Claude.
 

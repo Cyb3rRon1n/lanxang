@@ -16,7 +16,7 @@
 
 **Know every device on your home network, what changed, and what needs you — without sending anything to the cloud.**
 
-Lanxang (formerly Atlas) is a self-hosted monitor for homelabs. It finds every machine on your LAN, maps how they're cabled together, watches your Docker containers and Proxmox guests, and tells you when something new shows up or something important goes quiet. Ask it questions in plain language and it answers from what it actually sees, using a local AI model if you like.
+Lanxang (formerly Atlas) is a self-hosted monitor for homelabs. It finds every machine on your LAN, maps how they're cabled together, watches your Docker containers and Proxmox guests, and tells you when something new shows up or something important goes quiet. Ask it questions in plain language and it answers from what it actually sees, and let it sum up each batch of alerts in plain English, using a local AI model if you like.
 
 It never changes anything on its own. Restarting a container or a VM is only ever *suggested*, and every action asks you first.
 
@@ -41,6 +41,7 @@ It never changes anything on its own. Restarting a container or a VM is only eve
 - **Alerts where you already look**: ntfy, Discord, Slack, email, any webhook, Signal, or 100+ more services through Apprise.
 - **Update status**: which Linux machines (apt or dnf) and Home Assistant have updates or security fixes waiting, when each last updated, and which need a restart. Read over SSH by one small read-only script; nothing is ever installed for you.
 - **Security posture**: what reaches the internet and what the internet can reach, new sign-in locations, and whether your torrent client is still behind its VPN.
+- **Security analyst** (optional): related alerts arrive as one short brief with a verdict - fine, worth a look, or act today - and the daily summary says whether anything needs you. Every alert title is still listed under it, and if the model is slow or names anything that isn't in your alerts, the alerts go out as before.
 - **Chat with your homelab**: "why did Jellyfin stop transcoding?" gets answered from live logs, status and your own notes, using Ollama on your hardware or Claude.
 
 <p align="center">
@@ -55,6 +56,25 @@ It never changes anything on its own. Restarting a container or a VM is only eve
   </picture>
   <br><sub>The cabling map and switch front panels, shown with example data.</sub>
 </p>
+
+## The name
+
+Lanxang (ລ້ານຊ້າງ, *Lan Xang*) is Lao for "a million elephants". It was the name of the Lao kingdom founded by
+Fa Ngum in 1353, *Lan Xang Hom Khao*, "the land of a million elephants and the white parasol", which lasted until it
+split into three kingdoms in 1707. A million elephants spoke of strength: a kingdom that could field them could
+hold its ground.
+
+The name fits what Lanxang does:
+
+- **It starts with LAN**, the network it watches over.
+- **A kingdom knows its herd.** Lanxang knows every device on your network: which ones are new, which have gone
+  quiet, and where each one is plugged in.
+- **An elephant never forgets.** Lanxang keeps the history: what changed and when, when a device was last seen, how
+  long an outage lasted, how the week went.
+- **A herd watches over its own, calmly.** Lanxang watches and tells you; it never acts on its own, and anything that
+  changes your network asks you first.
+
+The elephant in the logo wears a Dok Champa, the frangipani that is the national flower of Laos.
 
 ## Install
 
@@ -96,6 +116,8 @@ Prefer files? Everything on the Setup tab can also go in `~/lanxang/lanxang.yaml
 
 Everything it learns stays in one SQLite file in a Docker volume on your machine.
 
+Chat and the security analyst send what they need (alert text, the names and addresses of the devices involved, access counts) to the AI model you choose: with Ollama that stays on your network, with Anthropic it doesn't.
+
 ## Safety
 
 - **Read-only Docker access by default.** Lanxang reaches Docker through a socket proxy that only allows reads. Set `LANXANG_DOCKER_WRITE=1` in `.env` to let it restart and stop containers. That gives it full Docker control, so only do it if you want those buttons.
@@ -133,25 +155,6 @@ Run the installer again to upgrade: it keeps your `.env`, `lanxang.yaml` and dat
 - [Getting started](https://cyb3rron1n.github.io/lanxang/getting-started/), [Configuration](https://cyb3rron1n.github.io/lanxang/configuration/), [CLI reference](https://cyb3rron1n.github.io/lanxang/cli-reference/) and [Deployment](https://cyb3rron1n.github.io/lanxang/deployment/) (reverse proxy, Homepage tile, posture page)
 - [Architecture](https://cyb3rron1n.github.io/lanxang/architecture/) and the [Roadmap](https://cyb3rron1n.github.io/lanxang/roadmap/), including what has been tested against real hardware
 - [Changelog](CHANGELOG.md)
-
-## The name
-
-Lanxang (ລ້ານຊ້າງ, *Lan Xang*) is Lao for "a million elephants". It was the name of the Lao kingdom founded by
-Fa Ngum in 1353, *Lan Xang Hom Khao*, "the land of a million elephants and the white parasol", which lasted until it
-split into three kingdoms in 1707. A million elephants spoke of strength: a kingdom that could field them could
-hold its ground.
-
-The name fits what Lanxang does:
-
-- **It starts with LAN**, the network it watches over.
-- **A kingdom knows its herd.** Lanxang knows every device on your network: which ones are new, which have gone
-  quiet, and where each one is plugged in.
-- **An elephant never forgets.** Lanxang keeps the history: what changed and when, when a device was last seen, how
-  long an outage lasted, how the week went.
-- **A herd watches over its own, calmly.** Lanxang watches and tells you; it never acts on its own, and anything that
-  changes your network asks you first.
-
-The elephant in the logo wears a Dok Champa, the frangipani that is the national flower of Laos.
 
 ## Contributing, security, license
 
