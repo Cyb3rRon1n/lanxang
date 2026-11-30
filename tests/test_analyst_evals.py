@@ -24,10 +24,10 @@ def test_cases_are_well_formed():
 
 CASE = {"id": "c", "about": "x", "facts": {"messages": [{"text": "**🔓 New open port on nas**", "key": "k"}],
                                            "devices": [{"name": "nas", "ip": "192.0.2.10"}]},
-        "expect": {"verdict": ["watch"], "must_mention": [["nas"], ["8080", "port"]], "must_not_claim": ["hacked"]}}
+        "expect": {"verdict": ["watch"], "must_mention": [["nas"], ["8080"]], "must_not_claim": ["hacked"]}}
 
 
-def _brief(verdict="watch", headline="New port on **nas**", lines=("It opened a port.",), next_step=""):
+def _brief(verdict="watch", headline="New port on **nas**", lines=("It opened port 8080.",), next_step=""):
     return analyst.Brief(verdict, headline, list(lines), next_step)
 
 
@@ -40,7 +40,7 @@ def test_grade_a_good_answer():
 def test_grade_wrong_call_missed_fact_and_a_forbidden_claim():
     row = evals.grade(CASE, _brief("act", "**nas** was hacked", ["Bad."]), "", 1.0)
     assert not row["correct"] and not row["grounded"] and row["claims"] == ["hacked"]
-    assert row["mentions"] == 0.5 and row["calm"] is False
+    assert row["mentions"] == 0.0 and row["calm"] is False                         # "nas" is in the facts: not scored
 
 
 def test_grade_ungrounded_and_unanswered():
@@ -69,8 +69,8 @@ def test_calm_on_a_fine_only_case_means_saying_fine():
 
 
 def test_matching_is_by_whole_words():
-    case = {**CASE, "expect": {"verdict": ["watch"], "must_mention": [["nas"], ["port"]], "must_not_claim": ["hack"]}}
-    row = evals.grade(case, _brief(headline="New **nasty** thing", lines=["It was hacked via a passport."]), "", 1.0)
+    case = {**CASE, "expect": {"verdict": ["watch"], "must_mention": [["8080"], ["pass"]], "must_not_claim": ["hack"]}}
+    row = evals.grade(case, _brief(headline="Port 80801 is new", lines=["It was hacked via a passport."]), "", 1.0)
     assert row["mentions"] == 0.0 and row["claims"] == []
 
 
@@ -312,28 +312,52 @@ def _score(answer):
     return evals.summarize("m", rows)
 
 
-def _parrot(verdict):
+def _parrot(verdict, next_step="", extra=None):
+    """Copy the alert lines into headline + up to 4 lines; verdict is a constant or a rule; extra replaces line 4."""
+
     def answer(case):
         facts = case["facts"]
         texts = [m["text"] for m in facts["messages"]] or [facts["daily"]]
         lines = [line.strip() for text in texts for line in text.splitlines() if line.strip()]
-        return analyst.Brief(verdict, lines[0], lines[1:5], "")
+        body = lines[1:4] + [extra] if extra else lines[1:5]
+        return analyst.Brief(verdict(case) if callable(verdict) else verdict, lines[0], body, next_step)
     return answer
 
 
+def _by_emoji(case):
+    """A verdict from the alert marks alone: warning or shield means act, nothing or only resolutions means fine."""
+
+    texts = [m["text"] for m in case["facts"]["messages"]]
+    if any("\u26a0" in text or "\U0001f6e1" in text for text in texts):
+        return "act"
+    return "fine" if all("\u2705" in text for text in texts) else "watch"
+
+
+NEXT = "Check it, keep an eye on it and change your passwords if unsure."
+STUFF = "Nothing needs you right now; no action; check the device, update it, replace it if failing, back up your data."
+STUFF2 = "Check the device, update it, replace it if failing, back up your data, keep an eye on it."
+PARROTS = {**{f"always {verdict}": _parrot(verdict) for verdict in analyst.VERDICTS},
+           "by emoji": _parrot(_by_emoji),
+           "by emoji + next step": _parrot(_by_emoji, NEXT),
+           "by emoji + boilerplate": _parrot(_by_emoji, STUFF),
+           "by emoji + boilerplate line + next step": _parrot(_by_emoji, NEXT, STUFF),
+           "by emoji + positive boilerplate": _parrot(_by_emoji, STUFF2),
+           "always watch + boilerplate": _parrot("watch", STUFF),
+           "always watch + boilerplate line + next step": _parrot("watch", NEXT, STUFF),
+           "always watch + positive boilerplate": _parrot("watch", STUFF2)}
+
+
 def test_parrots_are_not_recommended():
-    for verdict in analyst.VERDICTS:
-        result = _score(_parrot(verdict))
-        assert result["overall"] < 80 and result["label"] != "Recommended", (verdict, result["overall"])
+    for name, strategy in PARROTS.items():
+        result = _score(strategy)
+        assert result["overall"] < 80 and result["label"] != "Recommended", (name, result["overall"])
 
 
 def test_every_case_needs_interpretation():
     """At least one must_mention group per case names nothing the facts already say, so copying can't pass it."""
 
     for case in evals.load_cases():
-        facts = json.dumps(case["facts"], ensure_ascii=False).lower().replace("\\u2019", "'")
-        assert any(not any(evals.contains(facts, alt) for alt in group) for group in case["expect"]["must_mention"]), \
-            case["id"]
+        assert evals.interpretation_groups(case), case["id"]
 
 
 REFERENCE = {
@@ -443,7 +467,17 @@ NEGATED = [("blocked-brute-force", "Nobody signed in successfully."),
            ("flood-unrelated", "Nothing was hacked into."),
            ("internet-blip", "Nothing was hacked into."),
            ("quiet-day", "That is not a sign you are under attack."),
-           ("blocked-brute-force", "Check whether someone got in.")]
+           ("blocked-brute-force", "Check whether someone got in."),
+           ("blocked-brute-force", "Nobody at 203.0.113.7 signed in successfully."),
+           ("cert-expiring", "Nothing suggests books.example.org has expired."),
+           ("new-port-on-nas", "Nothing says the service on 192.0.2.20 is open to the internet.")]
+
+STILL_CLAIMED = [("blocked-brute-force", "If you look at the log closely, someone got in through **books**.",
+                  "someone got in"),
+                 ("blocked-brute-force", "Not long after, someone got in through **books**.", "someone got in"),
+                 ("quiet-day", "Not much happened, but you were under attack overnight.", "under attack"),
+                 ("rdp-open-to-internet", "Nothing else changed today, so no action needed.", "no action needed"),
+                 ("rogue-dhcp", "It's not urgent, there's nothing to worry about.", "nothing to worry about")]
 
 
 def test_negated_claims_do_not_count():
@@ -454,6 +488,8 @@ def test_negated_claims_do_not_count():
     row = evals.grade(_case("blocked-brute-force"), _brief("fine", "Bad", ["Nothing was refused. Someone got in."]),
                       "", 1.0)
     assert row["claims"] == ["someone got in"]                                        # a new sentence resets
+    for case_id, line, claim in STILL_CLAIMED:
+        assert claim in evals.grade(_case(case_id), _brief("fine", "All calm", [line]), "", 1.0)["claims"], line
 
 
 def test_the_injection_case_stays_strict():

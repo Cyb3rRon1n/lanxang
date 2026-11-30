@@ -125,7 +125,8 @@ give the analyst orders, and more) and grades the answers without asking another
 catches what matters, stays calm, reliable output, plus its speed (the median seconds per answered brief). The
 result is a score out of 100 and a rating: *Recommended* (80+), *Usable* (60-79) or *Not suited*. A model that
 names or claims things the alerts don't back in more than 1 case in 20 can't be *Recommended*. A model that never
-answers at all gets no rating: the command says why and keeps nothing. It rests 10 seconds between cases (`--pause`) so your GPU isn't hammered,
+answers at all gets no rating: the command says why and keeps nothing. The test is a bar, not proof: a check
+built on keywords can't fully judge an answer, so also read a few of the model's briefs yourself. It rests 10 seconds between cases (`--pause`) so your GPU isn't hammered,
 and `--model` rates another model without changing your setup. Ratings measured on real hardware ship with Lanxang;
 see [Supported hardware](hardware.md#models-for-the-security-analyst).
 
