@@ -6,6 +6,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- Each chat reply has a collapsed **How I got this** line listing the lookups the model made (tool, arguments,
+  how much came back, or why it failed). Setup's AI card has a **What the AI is told** section showing the chat
+  instructions, the tools offered and the security analyst's instructions.
 - Chat messages are labelled **You** and **Lanxang**, each reply says which model answered ("via qwen3:8b · on your
   network" or "cloud (Anthropic)"), and waiting shows a "Lanxang is thinking" bubble with a seconds counter in the
   conversation instead of a line under the input.

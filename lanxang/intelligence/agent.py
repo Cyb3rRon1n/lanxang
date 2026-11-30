@@ -1,7 +1,80 @@
+from dataclasses import replace
+
 from lanxang.actions import is_action_grounded
 from lanxang.config.models import LanxangConfig
 from lanxang.intelligence.providers import AIProvider, ChatReply
-from lanxang.intelligence.tools import build_tools, execute_tool
+from lanxang.intelligence.tools import ToolDefinition, build_tools, execute_tool
+
+
+def summarize_result(result) -> str:
+    """
+    One short, generic phrase for what a tool returned, so "How I got
+    this" can say "40 rows" without any per-tool code: the size of the
+    biggest list in the result, else a plain "returned data".
+    """
+
+    if not isinstance(result, dict):
+        return "returned data"
+
+    if result.get("error"):
+        return "error: " + str(result["error"])[:120]
+
+    sizes = [len(value) for value in result.values() if isinstance(value, list)]
+
+    if sizes:
+        return f"{max(sizes)} {'row' if max(sizes) == 1 else 'rows'}"
+
+    return "returned data"
+
+
+class _RecordingTools(dict):
+    """
+    The tools dict a provider gets for one turn. Wrapped handlers log each
+    call to `steps`; get() also answers for names that aren't tools, so a
+    hallucinated tool name is logged too (execute_tool reports it as an
+    error either way). Providers only call .values() and execute_tool().
+    """
+
+    def __init__(self, tools: dict, steps: list):
+
+        super().__init__({name: replace(tool, handler=self._wrap(name, tool.handler)) for name, tool in tools.items()})
+        self.steps = steps
+
+    def _wrap(self, name, handler):
+
+        def recorded(arguments):
+
+            try:
+                result = handler(arguments)
+
+            except Exception as error:
+                self._record(name, arguments, False, "error: " + str(error)[:120])
+                raise
+
+            failed = isinstance(result, dict) and bool(result.get("error"))
+            self._record(name, arguments, not failed, summarize_result(result))
+
+            return result
+
+        return recorded
+
+    def _record(self, name, arguments, ok, summary):
+
+        self.steps.append({"tool": name, "arguments": arguments, "ok": ok, "summary": summary})
+
+    def get(self, name, default=None):
+        # default is accepted for dict compatibility; an unknown name always gets the recording stub
+
+        if name in self:
+            return super().get(name)
+
+        def unknown(arguments):
+
+            self._record(name, arguments, False, f"error: Unknown tool: {name}")
+
+            return {"error": f"Unknown tool: {name}"}
+
+        return ToolDefinition(name=name, description="", input_schema={}, handler=unknown)
 
 
 class LanxangAgent:
@@ -20,7 +93,11 @@ class LanxangAgent:
 
     def converse(self, messages: list, tools: bool = True) -> ChatReply:
 
-        reply = self.provider.converse(self._with_notes(messages), self.tools if tools else {})
+        steps = []
+        offered = _RecordingTools(self.tools, steps) if tools else {}
+
+        reply = self.provider.converse(self._with_notes(messages, steps), offered)
+        reply.steps = steps
 
         if not reply.action and not reply.plan:
             return reply
@@ -51,7 +128,7 @@ class LanxangAgent:
 
         return reply
 
-    def _with_notes(self, messages: list) -> list:
+    def _with_notes(self, messages: list, steps: list | None = None) -> list:
         """
         Attach pinned notes + the best-matching note sections to the latest
         question, instead of trusting the model to call search_notes -
@@ -82,6 +159,7 @@ class LanxangAgent:
             try:
                 with open(path, errors="replace") as handle:
                     parts.append(f"[Pinned: {path}]\n{handle.read()[:3000]}")
+                self._note_step(steps, path, "")
 
             except OSError:
                 continue
@@ -92,6 +170,7 @@ class LanxangAgent:
 
             for hit in search_notes(knowledge.notes_paths, question, limit=knowledge.auto_context)["results"]:
                 parts.append(f"[Note: {hit['file']} - {hit['section']}]\n{hit['excerpt'][:900]}")
+                self._note_step(steps, hit["file"], hit["section"])
 
         if not parts:
             return messages
@@ -108,6 +187,14 @@ class LanxangAgent:
         }
 
         return augmented
+
+    @staticmethod
+    def _note_step(steps, file, section):
+        """Notes are added to the question, not fetched by the model, but the owner should still see them."""
+
+        if steps is not None:
+            steps.append({"tool": "notes", "arguments": {"file": file, "section": section}, "ok": True,
+                          "summary": "added to the question"})
 
     def _live_environment(self) -> dict:
         """

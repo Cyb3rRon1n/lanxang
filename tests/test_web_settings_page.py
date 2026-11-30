@@ -377,3 +377,31 @@ def test_a_saved_secret_is_not_sent_to_a_new_address(env, receiver, isolated_cwd
 
     assert handle_post("/api/settings/ntfy/test", {"url": url, "topic": "home", "token": ""})[0] == 200
     assert got[-1]["auth"] == "Bearer tk_secret"                                   # same address: the saved one is used
+
+
+def test_ai_card_shows_what_the_ai_is_told(env):
+
+    from lanxang.intelligence.providers.base import CHAT_SYSTEM_PROMPT
+    from lanxang.web.render import _esc
+
+    html = render_settings_page()
+
+    assert "What the AI is told" in html
+    assert _esc(CHAT_SYSTEM_PROMPT) in html
+    assert "get containers" in html
+    assert "nothing is changed without your Approve" in html
+    assert "Security analyst" in html
+
+
+def test_ai_told_lists_tool_failure_escaped(env, monkeypatch):
+
+    from lanxang.web import settings_page
+
+    def broken(config):
+        raise RuntimeError("<b>bad</b>")
+
+    monkeypatch.setattr("lanxang.intelligence.tools.build_tools", broken)
+
+    html = settings_page._ai_told_html(load_config())
+
+    assert "Could not list tools: &lt;b&gt;bad&lt;/b&gt;" in html

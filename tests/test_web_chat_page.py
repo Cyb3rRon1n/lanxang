@@ -343,3 +343,18 @@ def test_chat_script_has_thinking_bubble_and_no_status_text():
     assert "prefers-reduced-motion" in render_chat_page()
     assert "is thinking... (a local" not in CHAT_SCRIPT
     assert "innerHTML" not in CHAT_SCRIPT
+
+
+def test_chat_script_renders_how_i_got_this_with_text_nodes_only():
+
+    from lanxang.web.chat_assets import CHAT_SCRIPT as script
+
+    start = script.index("function stepsBox")
+    body = script[start:script.index("function bubble", start)]
+
+    assert 'document.createElement("details")' in body
+    assert "How I got this" in body
+    assert "lookup" in body
+    assert "textContent" in body
+    assert "innerHTML" not in script       # tool arguments come from the model
+    assert "data.steps" in script

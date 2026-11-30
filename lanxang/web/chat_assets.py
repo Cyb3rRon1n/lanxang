@@ -13,6 +13,10 @@ CHAT_STYLE = """
   .bubble .msg { white-space: pre-wrap; }
   .bubble .who { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.02em; margin-bottom: 0.15rem; }
   .bubble .via { font-size: 0.75rem; color: var(--muted); margin-top: 0.3rem; }
+  .bubble .steps { font-size: 0.85em; color: var(--muted); margin-top: 0.3rem; }
+  .bubble .steps summary { cursor: pointer; }
+  .bubble .steps ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
+  .bubble .steps .failed { color: var(--red); }
   .thinking .dots::after { content: "..."; animation: thinking-dots 1.2s steps(1, end) infinite; }
   .thinking .note { font-size: 0.8125rem; color: var(--muted); margin-top: 0.25rem; }
   @keyframes thinking-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
@@ -99,13 +103,13 @@ function setDrawerOpen(open) {
   if (open) ask.focus();
 }
 
-function saveLog(who, text, via) {
-  try { const items = JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]"); items.push({who, text, via});
+function saveLog(who, text, via, steps) {
+  try { const items = JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]"); items.push({who, text, via, steps});
         sessionStorage.setItem(LOG_KEY, JSON.stringify(items.slice(-50))); } catch (error) {}
 }
 
 function restoreLog() {
-  try { JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]").forEach((m) => bubble(m.text, m.who, true, m.via)); } catch (error) {}
+  try { JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]").forEach((m) => bubble(m.text, m.who, true, m.via, m.steps)); } catch (error) {}
 }
 
 // Exposed as window.lanxangAsk in a real browser (globalThis === window there); globalThis is used
@@ -140,7 +144,29 @@ function viaText() {
   return "via " + model + " \u00b7 " + (provider === "anthropic" ? "cloud (Anthropic)" : "on your network");
 }
 
-function bubble(text, who, restoring, via) {
+// "How I got this": what the model looked up for a reply. Tool names and arguments come from the model,
+// so everything here is set with textContent only.
+function stepsBox(steps) {
+  if (!Array.isArray(steps) || !steps.length) return null;
+  const box = document.createElement("details");
+  box.className = "steps";
+  const title = document.createElement("summary");
+  title.textContent = "How I got this \u00b7 " + steps.length + (steps.length === 1 ? " lookup" : " lookups");
+  const list = document.createElement("ul");
+  steps.forEach((step) => {
+    const item = document.createElement("li");
+    const args = Object.entries(step.arguments || {}).map(([key, value]) => key + ": " + (typeof value === "string" ? value : JSON.stringify(value)));
+    const name = String(step.tool || "").replace(/_/g, " ");
+    const outcome = step.ok ? "\u2192 " + (step.summary || "done") : "\u2192 failed: " + String(step.summary || "").replace(/^error: /, "");
+    item.textContent = name + (args.length ? " (" + args.join(", ") + ") " : " ") + outcome;
+    if (!step.ok) item.className = "failed";
+    list.appendChild(item);
+  });
+  box.append(title, list);
+  return box;
+}
+
+function bubble(text, who, restoring, via, steps) {
   const div = document.createElement("div");
   div.className = "bubble " + who;
   const name = document.createElement("div");
@@ -150,6 +176,8 @@ function bubble(text, who, restoring, via) {
   msg.className = "msg";
   msg.textContent = text;
   div.append(name, msg);
+  div.stepsBox = stepsBox(steps);
+  if (div.stepsBox) div.appendChild(div.stepsBox);
   if (via) {
     const line = document.createElement("div");
     line.className = "via";
@@ -159,7 +187,7 @@ function bubble(text, who, restoring, via) {
   }
   log.appendChild(div);
   div.scrollIntoView({block: "end"});
-  if (!restoring) saveLog(who, text, via);
+  if (!restoring) saveLog(who, text, via, steps);
   return div;
 }
 
@@ -257,7 +285,7 @@ async function sendText(message, useTools = true) {
     if (!response.ok || !data) { stopThinking(); bubble(failureText(response, data), "lanxang"); return; }
     setSession(data.session);
     stopThinking();   // the reply replaces the thinking bubble
-    const reply = bubble(data.text, "lanxang", false, viaText());
+    const reply = bubble(data.text, "lanxang", false, viaText(), data.steps);
     if (data.plan) {
       const title = document.createElement("div");
       title.textContent = "Suggested plan: " + data.plan.summary;
@@ -266,6 +294,7 @@ async function sendText(message, useTools = true) {
     } else if (data.action) {
       renderSteps(reply, [{action: data.action, rationale: ""}]);
     }
+    if (reply.stepsBox) reply.appendChild(reply.stepsBox);   // lookups, then the model line, both after any plan
     if (reply.viaLine) reply.appendChild(reply.viaLine);   // the model line goes last, after any plan
   } catch (error) { stopThinking(); bubble("Request failed: " + error, "lanxang"); }
   finally { stopThinking(); sendButton.disabled = false; newChat.disabled = false; }

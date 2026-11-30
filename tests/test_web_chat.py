@@ -54,7 +54,7 @@ def test_reply_to_dict_adds_commands_and_is_json_plain():
                               "command": "lanxang restart sonarr"}
     assert data["plan"]["steps"][0]["action"]["command"] == "lanxang restart sonarr"
     assert data["plan"]["steps"][0]["rationale"] == "unstick"
-    assert reply_to_dict(ChatReply(text="hi")) == {"text": "hi", "action": None, "plan": None}
+    assert reply_to_dict(ChatReply(text="hi")) == {"text": "hi", "action": None, "plan": None, "steps": []}
 
 
 def test_turn_keeps_history_per_session_and_logs_event(temp_db):

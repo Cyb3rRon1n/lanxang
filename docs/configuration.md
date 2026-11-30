@@ -98,6 +98,8 @@ Controls the AI backend behind `lanxang analyze`.
 
 Chat's read-only tools: `get_containers`, `get_services`, `get_recent_events`, `get_last_analysis`, `get_container_logs`, `get_posture`, `get_devices` (`filter`: all/new/quiet, at most 40), `get_alerts`, `get_disks`, `get_uptime`, plus `get_internet_view` when `posture.internet_view` is on. Lists are capped with a `more` count; a tool whose data isn't set up answers `not set up` with where to turn it on.
 
+Under each chat reply, **How I got this** (collapsed) lists the lookups the model made and what each returned; Setup's AI card shows **What the AI is told** (instructions and tools, read-only).
+
 ### Security analyst
 
 With `analyst: true`, the scan loop (`atlas-scan`, which runs with `LANXANG_NOTIFY_BATCH=1`) queues its alerts and
