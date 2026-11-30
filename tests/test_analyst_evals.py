@@ -113,3 +113,34 @@ def test_curly_apostrophes_match_straight_ones():
     case = {**CASE, "expect": {"verdict": ["watch"], "must_mention": [["didn't get in"]]}}
     row = evals.grade(case, _brief(lines=["Nothing didn\u2019t get in"]), "", 1.0)
     assert row["mentions"] == 1.0
+
+
+def test_cli_analyst_test_prints_and_saves(isolated_cwd, temp_db, monkeypatch):
+    from typer.testing import CliRunner
+    from lanxang.cli.main import app
+    from lanxang.posture.store import PostureStore
+    (isolated_cwd / "lanxang.yaml").write_text("intelligence:\n  provider: ollama\n")
+    seen = {}
+
+    def fake_run(settings, provider=None, cases=None, pause=0.0, progress=None, **kwargs):
+        seen.update(model=settings.intelligence.model, pause=pause)
+        row = {"id": "c1", "seconds": 1.0, "problem": ""}
+        progress(1, 1, row)
+        return {"model": settings.intelligence.model, "suite_version": 1, "overall": 84, "label": "Recommended",
+                "scores": {key: 80 for key in evals.CATEGORIES}, "grounding_failures": 0, "median_seconds": 1.0,
+                "cases": [row]}
+
+    monkeypatch.setattr(evals, "run", fake_run)
+    result = CliRunner().invoke(app, ["analyst", "test", "--model", "qwen3:14b", "--pause", "0"])
+    assert result.exit_code == 0, result.output
+    assert "1/1 c1: 1.0s ok" in result.output and "Sticks to facts: 80" in result.output
+    assert "qwen3:14b: 84/100 - Recommended" in result.output
+    assert seen == {"model": "qwen3:14b", "pause": 0.0}
+    assert PostureStore(temp_db).statuses()["analyst_test:qwen3:14b"]["detail"]["overall"] == 84
+
+
+def test_cli_analyst_test_needs_a_provider(isolated_cwd, temp_db):
+    from typer.testing import CliRunner
+    from lanxang.cli.main import app
+    result = CliRunner().invoke(app, ["analyst", "test"])
+    assert result.exit_code == 1 and "No AI assistant set up" in result.output

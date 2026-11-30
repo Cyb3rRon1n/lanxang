@@ -481,3 +481,53 @@ def chat():
     console.print(
         "[green]Chat ended.[/green]"
     )
+
+
+analyst_app = typer.Typer(name="analyst", help="The security analyst (intelligence.analyst).")
+
+
+@analyst_app.command("test")
+def analyst_test(
+    model: str = typer.Option("", "--model", help="Model to rate (default: intelligence.model)"),
+    pause: float = typer.Option(10.0, "--pause", help="Seconds to rest between cases, so the GPU isn't hammered"),
+    json_output: bool = typer.Option(False, "--json", help="Print the result as JSON")
+):
+    """
+    Rate a model as a security analyst: run 20 made-up incidents through it and grade
+    the answers - right call, sticks to facts, catches what matters, stays calm,
+    reliable output - plus its speed. Changes nothing; the result is kept for Setup.
+    """
+
+    from lanxang.clock import utcnow
+    from lanxang.intelligence import evals
+    from lanxang.posture.store import PostureStore
+
+    settings = load_config()
+
+    if model:
+        settings.intelligence.model = model
+
+    try:
+        provider = get_provider(settings.intelligence)
+    except AIProviderError as error:
+        console.print(f"[red]{error}[/red]")
+        raise typer.Exit(1)
+
+    def progress(done, total, row):
+        if not json_output:
+            console.print(f"{done}/{total} {row['id']}: {row['seconds']:.1f}s {row['problem'] or 'ok'}")
+
+    result = evals.run(settings, provider=provider, pause=pause, progress=progress)
+    PostureStore().set_status(f"analyst_test:{settings.intelligence.model}", True, result, utcnow())
+
+    if json_output:
+        print(json.dumps(result))
+        return
+
+    for key, name in evals.CATEGORY_NAMES.items():
+        console.print(f"{name}: {result['scores'][key]}")
+    console.print(f"Speed: {result['median_seconds']}s per brief (median)")
+    console.print(f"[bold]{result['model']}: {result['overall']}/100 - {result['label']}[/bold]")
+
+
+app.add_typer(analyst_app)
