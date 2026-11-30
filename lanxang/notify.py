@@ -7,6 +7,7 @@ Messages are written once in light Markdown: the first line is the
 headline, **bold** marks names. Each channel gets the form it understands.
 A channel that fails never stops the others; send() reports success when
 at least one channel took the message, so callers mark it delivered once.
+In the scan loop with the security analyst on, send() queues instead (lanxang.alerts.outbox).
 Secrets can come from the environment instead of the config file:
 LANXANG_NTFY_TOKEN, LANXANG_SMTP_PASSWORD.
 """
@@ -156,8 +157,42 @@ def send_each(config, text):
     return results
 
 
+def _queue(text):
+    """True when the message went into the scan loop's outbox (lanxang.alerts.outbox). Any trouble: False, so the
+    caller sends at once - a broken outbox never holds an alert back."""
+
+    from lanxang.alerts import outbox
+
+    if not outbox.batching():
+        return False
+    try:
+        from lanxang.clock import utcnow
+        from lanxang.config import load_config
+        from lanxang.intelligence.analyst import enabled
+        settings = load_config()
+        if not enabled(settings):
+            return False
+        box, now = outbox.Outbox(), utcnow()
+        oldest = box.oldest()
+        if oldest and now - oldest > outbox.STALE:
+            outbox.flush(settings, box, brief=lambda messages: None)      # a flush that never ran: raw, now
+        box.add(text, now)
+        return True
+    except Exception:
+        return False
+
+
 def send(config, text):
-    """(ok, error) like send_signal: ok when at least one channel took it."""
+    """(ok, error) like send_signal: ok when at least one channel took it. In the scan loop with the analyst on,
+    queued for `lanxang notify flush` instead and reported ok."""
+
+    if _queue(text):
+        return True, ""
+    return send_now(config, text)
+
+
+def send_now(config, text):
+    """(ok, error) like send_signal: ok when at least one channel took it. Never queues."""
 
     results = send_each(config, text)
     errors = [f"{name}: {error}" for name, ok, error in results if not ok]

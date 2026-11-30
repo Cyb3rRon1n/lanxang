@@ -1,4 +1,5 @@
 import lanxang.alerts as alerts_module
+import lanxang.alerts.outbox as outbox_module
 import pytest
 from sqlalchemy import create_engine
 
@@ -49,6 +50,7 @@ def temp_db(tmp_path, monkeypatch):
     monkeypatch.setattr(posture_store_module, "engine", engine)
     monkeypatch.setattr(wiring_store_module, "engine", engine)
     monkeypatch.setattr(alerts_module, "engine", engine)
+    monkeypatch.setattr(outbox_module, "engine", engine)
     monkeypatch.setattr(uptime_module, "engine", engine)
     monkeypatch.setattr(updates_module, "engine", engine)
 

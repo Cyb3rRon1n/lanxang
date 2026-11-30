@@ -933,6 +933,25 @@ def notify_test():
         raise typer.Exit(1)
 
 
+@notify_app.command("flush")
+def notify_flush():
+    """
+    Send what the scan loop queued (LANXANG_NOTIFY_BATCH=1 with intelligence.analyst
+    on): one message as it is, several as one analyst brief, or one by one when the
+    analyst can't write one. The scan loop's last step.
+    """
+
+    from lanxang.alerts.outbox import flush
+
+    count, errors = flush(load_config())
+
+    if count:
+        console.print(f"Sent {count} queued message{'s' if count != 1 else ''}.")
+
+    for error in errors:
+        console.print(f"[yellow]Delivery failed: {error}[/yellow]")
+
+
 app.add_typer(
     notify_app
 )

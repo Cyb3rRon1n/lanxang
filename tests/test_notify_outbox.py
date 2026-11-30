@@ -1,0 +1,134 @@
+from datetime import datetime, timedelta
+
+import pytest
+
+from lanxang import notify
+from lanxang.alerts import Text, outbox
+from lanxang.config.models import LanxangConfig, NotifyConfig
+
+NOW = datetime(2026, 11, 30, 12)
+
+
+def _sent(into):
+    return lambda text: into.append(text) or (True, "")
+
+
+@pytest.fixture
+def loop(isolated_cwd, temp_db, monkeypatch):
+    """The scan loop with the analyst on; send_now records instead of sending."""
+    (isolated_cwd / "lanxang.yaml").write_text("intelligence:\n  provider: ollama\n  analyst: true\n")
+    monkeypatch.setenv(outbox.BATCH_ENV, "1")
+    sent = []
+    monkeypatch.setattr(notify, "send_now", lambda config, text: sent.append(text) or (True, ""))
+    return sent
+
+
+def test_the_scan_loop_queues_while_the_analyst_is_on(loop):
+    assert notify.send(NotifyConfig(), Text("**A**", "k:1", 3)) == (True, "")
+    assert loop == []
+    assert [(m["text"], m["key"], m["device_id"]) for m in outbox.Outbox().take()] == [("**A**", "k:1", 3)]
+    assert outbox.Outbox().take() == []                                    # take empties it
+
+
+def test_without_the_variable_or_the_analyst_it_sends_now(loop, isolated_cwd, monkeypatch):
+    monkeypatch.delenv(outbox.BATCH_ENV)
+    notify.send(NotifyConfig(), "a")
+    monkeypatch.setenv(outbox.BATCH_ENV, "1")
+    (isolated_cwd / "lanxang.yaml").write_text("intelligence:\n  provider: ollama\n")
+    notify.send(NotifyConfig(), "b")
+    assert loop == ["a", "b"] and outbox.Outbox().take() == []
+
+
+def test_a_broken_outbox_sends_now(loop, monkeypatch):
+    def broken(self, text, now):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(outbox.Outbox, "add", broken)
+    assert notify.send(NotifyConfig(), "a") == (True, "")
+    assert loop == ["a"]
+
+
+def test_a_stale_outbox_goes_out_raw_before_queueing(loop, monkeypatch):
+    box = outbox.Outbox()
+    box.add(Text("old-1", "k:1"), NOW - timedelta(hours=1))
+    box.add(Text("old-2", "k:2"), NOW - timedelta(hours=1))
+    monkeypatch.setattr("lanxang.clock.utcnow", lambda: NOW)
+    notify.send(NotifyConfig(), "new")
+    assert loop == ["old-1", "old-2"]
+    assert [m["text"] for m in box.take()] == ["new"]
+
+
+def test_flush_sends_one_as_is_and_several_as_one_brief(temp_db):
+    box, sent = outbox.Outbox(temp_db), []
+    assert outbox.flush(LanxangConfig(), box, _sent(sent)) == (0, [])
+    box.add(Text("only", "k:1", 3), NOW)
+    assert outbox.flush(LanxangConfig(), box, _sent(sent)) == (1, [])
+    assert sent[0] == "only" and sent[0].key == "k:1" and sent[0].device_id == 3
+    box.add(Text("a", "k:1"), NOW)
+    box.add(Text("b", "k:2"), NOW)
+    assert outbox.flush(LanxangConfig(), box, _sent(sent), brief=lambda messages: f"brief of {len(messages)}") == (1, [])
+    assert sent[-1] == "brief of 2" and sent[-1].key == "analyst:batch" and box.take() == []
+
+
+def test_flush_sends_raw_when_the_analyst_has_nothing(temp_db):
+    box, sent = outbox.Outbox(temp_db), []
+    box.add(Text("a", "k:1"), NOW)
+    box.add(Text("b", "k:2"), NOW)
+    assert outbox.flush(LanxangConfig(), box, _sent(sent), brief=lambda messages: None) == (2, [])
+    assert sent == ["a", "b"]
+
+
+def test_flush_with_the_analyst_off_never_asks_the_model(temp_db, monkeypatch):
+    box, sent = outbox.Outbox(temp_db), []
+    box.add(Text("a", "k:1"), NOW)
+    box.add(Text("b", "k:2"), NOW)
+    monkeypatch.setattr("lanxang.intelligence.analyst.brief", lambda *a, **k: pytest.fail("asked the model"))
+    outbox.flush(LanxangConfig(), box, _sent(sent))
+    assert sent == ["a", "b"]
+
+
+def test_flush_writes_the_brief_from_the_queued_facts(temp_db, monkeypatch):
+    from lanxang.intelligence import analyst
+    seen = {}
+
+    def fake(settings, known_facts, provider=None):
+        seen.update(known_facts)
+        return analyst.Brief("watch", "Two things", ["**nas** opened a port."], "")
+
+    monkeypatch.setattr(analyst, "brief", fake)
+    monkeypatch.setattr(analyst, "device_facts", lambda ids, store=None: [{"name": "nas", "ids": sorted(ids)}])
+    box, sent = outbox.Outbox(temp_db), []
+    box.add(Text("**Port on nas**", "k:1", 3), NOW)
+    box.add(Text("**New device**", "k:2"), NOW)
+    on = LanxangConfig(intelligence={"provider": "ollama", "analyst": True})
+    assert outbox.flush(on, box, _sent(sent)) == (1, [])
+    assert seen["devices"] == [{"name": "nas", "ids": [3]}] and len(seen["messages"]) == 2
+    assert sent[0].startswith("**👀 Two things**") and sent[0].endswith("• Port on nas\n• New device")
+
+
+def test_flush_reports_failed_deliveries(temp_db):
+    box = outbox.Outbox(temp_db)
+    box.add(Text("a", "k:1"), NOW)
+    assert outbox.flush(LanxangConfig(), box, lambda text: (False, "signal: down")) == (1, ["signal: down"])
+
+
+def test_cli_notify_flush_with_nothing_queued(isolated_cwd, temp_db):
+    from typer.testing import CliRunner
+    from lanxang.cli.main import app
+    result = CliRunner().invoke(app, ["notify", "flush"])
+    assert result.exit_code == 0 and "Sent" not in result.output
+
+
+def test_flush_sends_raw_when_the_analyst_step_raises(temp_db, monkeypatch):
+    from lanxang.intelligence import analyst
+
+    def boom(ids, store=None):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(analyst, "device_facts", boom)
+    box, sent = outbox.Outbox(temp_db), []
+    box.add(Text("a", "k:1"), NOW)
+    box.add(Text("b", "k:2"), NOW)
+    on = LanxangConfig(intelligence={"provider": "ollama", "analyst": True})
+    assert outbox.flush(on, box, _sent(sent)) == (2, [])
+    assert sent == ["a", "b"]

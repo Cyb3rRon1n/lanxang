@@ -396,3 +396,15 @@ class UpdateStatusRecord(Base):
     failures: Mapped[int] = mapped_column(default=0)        # failed checks in a row
     security_since: Mapped[datetime | None] = mapped_column(default=None)   # first seen with security fixes waiting
     reboot_since: Mapped[datetime | None] = mapped_column(default=None)     # first seen needing a restart
+
+
+class NotifyOutboxRecord(Base):
+    """A message the scan loop queued for `lanxang notify flush` (LANXANG_NOTIFY_BATCH=1 with the analyst on)."""
+
+    __tablename__ = "notify_outbox"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str]
+    key: Mapped[str] = mapped_column(default="")
+    device_id: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[datetime]
