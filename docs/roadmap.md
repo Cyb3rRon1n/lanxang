@@ -75,6 +75,10 @@ Wi-Fi clients (OPNsense, OpenWrt, MikroTik, Fritz!Box), NAS disk health, Home As
 - [ ] **Skip the daily AI check-up when nothing changed** — fingerprint what `lanxang analyze` would send the model and reuse yesterday's result when it's identical, so quiet days cost no model time at all.
 - [ ] **Grouped alerts without a model** — group each scan pass's alerts into one message with a rule-based verdict for everyone, including installs with no AI; the security analyst then only adds the plain-English explanation on top.
 - [ ] **Chat shows what it's doing** — stream chat's steps as it works ("Checking containers… → Reading jellyfin's logs…") instead of one reply at the end.
+- [ ] **IDS alerts as a source: Suricata EVE JSON** — one reader for the format behind OPNsense, pfSense, standalone Suricata and Security Onion. Alerts are counted by signature, severity and device before anything is sent or summarised, and the security analyst gets counts only, never raw payload text.
+- [ ] **CrowdSec as a source** — read its decisions and alerts from the local API (read-only), so blocked attackers show up in alerts and in the analyst's briefs.
+- [ ] **Export to a SIEM** — Lanxang's alerts and device inventory as ECS JSON or syslog, ready for the Elastic Agent or Security Onion to pick up.
+- [ ] **Elasticsearch alerts (Elastic Security, Security Onion)** — an opt-in, read-only adapter that reads alerts straight from Elasticsearch; built once someone runs it and asks.
 - [ ] **Model advisor for the security analyst** — a fixed set of security test cases that rates each model (shipped scorecard plus "test on my hardware"), then detect the AI machine's GPU and suggest the best-rated model that fits, with a one-click confirmed download.
 - [ ] **A fully successful (non-error) Anthropic `lanxang analyze` response** — blocked on adding API billing credits, not on any code gap. Auth and error-handling are already verified against a real key. `lanxang analyze --json` (above) is what makes this checkable once credits are added.
 
