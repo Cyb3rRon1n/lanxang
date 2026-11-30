@@ -37,6 +37,9 @@ class IntelligenceConfig(BaseModel):
     # Cloudflare's 100s limit. None omits the field for an Ollama/model
     # combination that rejects it outright.
     think: bool | None = False
+    # The security analyst: a scan loop's alerts as one plain-English brief, and the daily summary as a brief.
+    # Counts as off while provider is none (no validator: a config error would stop every scan).
+    analyst: bool = False
 
     @model_validator(mode="after")
     def _default_model(self):

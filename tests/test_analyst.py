@@ -1,0 +1,119 @@
+from datetime import datetime
+
+from lanxang.config.models import LanxangConfig
+from lanxang.intelligence import analyst
+from lanxang.intelligence.providers.base import AIProvider, AIProviderError
+
+SETTINGS = LanxangConfig(intelligence={"provider": "ollama", "analyst": True})
+MESSAGES = [
+    {"text": "**🔓 New open port on nas**\n192.0.2.10:8080 answers", "key": "ports:192.0.2.10:8080",
+     "device_id": 3, "created_at": datetime(2026, 11, 30, 12)},
+    {"text": "**🆕 New device: cam-2**\n192.0.2.44", "key": "device:new:7",
+     "device_id": 7, "created_at": datetime(2026, 11, 30, 12, 1)},
+]
+FACTS = analyst.facts(MESSAGES, [{"name": "nas", "ip": "192.0.2.10"}, {"name": "cam-2", "ip": "192.0.2.44"}])
+GOOD = {"verdict": "watch", "headline": "A new camera and an open port on **nas**",
+        "lines": ["**cam-2** joined at 192.0.2.44.", "**nas** now answers on 8080."],
+        "next_step": "Check what runs on **nas** port 8080."}
+
+
+class Answer(AIProvider):
+    """A provider that returns (or raises) one canned structured answer and records the call."""
+
+    def __init__(self, data=None, error=None):
+        self.data, self.error, self.calls = data, error, []
+
+    def analyze(self, context, tools=None):
+        raise NotImplementedError
+
+    def structured(self, system, payload, schema, timeout=None):
+        self.calls.append((system, payload, schema, timeout))
+        if self.error:
+            raise self.error
+        return self.data
+
+
+def test_off_by_default_and_off_without_a_provider():
+    assert LanxangConfig().intelligence.analyst is False
+    assert analyst.enabled(SETTINGS)
+    assert not analyst.enabled(LanxangConfig(intelligence={"provider": "ollama"}))
+    assert not analyst.enabled(LanxangConfig(intelligence={"analyst": True}))       # provider none
+
+
+def test_facts_keep_text_and_key_only():
+    assert FACTS["messages"] == [{"text": m["text"], "key": m["key"]} for m in MESSAGES]
+    assert "access" not in FACTS and "daily" not in FACTS
+    assert analyst.facts([], daily="Changed: x")["daily"] == "Changed: x"
+
+
+def test_brief_sends_the_facts_once_with_schema_and_timeout():
+    provider = Answer(GOOD)
+    result = analyst.brief(SETTINGS, FACTS, provider=provider)
+    assert result.verdict == "watch" and len(result.lines) == 2
+    system, payload, schema, timeout = provider.calls[0]
+    assert system == analyst.PROMPT and payload == FACTS
+    assert schema is analyst.BRIEF_SCHEMA and timeout == analyst.TIMEOUT == 60
+
+
+def test_lines_are_trimmed_to_four():
+    result = analyst.brief(SETTINGS, FACTS, provider=Answer({**GOOD, "lines": ["a", "b", " ", "c", "d", "e"]}))
+    assert result.lines == ["a", "b", "c", "d"]
+
+
+def test_invented_names_and_addresses_drop_the_brief():
+    for field, bad in (("lines", ["**backup-nas** was probed."]),
+                       ("lines", ["203.0.113.5 scanned you."]),
+                       ("next_step", "Log in to router.example.net.")):
+        assert analyst.brief(SETTINGS, FACTS, provider=Answer({**GOOD, field: bad})) is None
+
+
+def test_every_failure_returns_none():
+    assert analyst.brief(SETTINGS, FACTS, provider=Answer(error=AIProviderError("timed out"))) is None
+    assert analyst.brief(SETTINGS, FACTS, provider=Answer({**GOOD, "verdict": "panic"})) is None
+    assert analyst.brief(SETTINGS, FACTS, provider=Answer({**GOOD, "headline": " "})) is None
+    assert analyst.brief(SETTINGS, FACTS, provider=Answer({"verdict": "fine"})) is None      # missing keys
+    assert analyst.brief(LanxangConfig(intelligence={"analyst": True}), FACTS) is None       # no provider
+
+
+def test_render_puts_the_code_written_footer_after_the_analyst():
+    text = analyst.render(analyst.Brief(**GOOD), analyst.alert_list(MESSAGES))
+    lines = text.splitlines()
+    assert lines[0] == "**👀 A new camera and an open port on nas**"
+    assert "→ Check what runs on **nas** port 8080." in lines
+    assert text.endswith("Alerts in this message:\n• 🔓 New open port on nas\n• 🆕 New device: cam-2")
+    assert "→" not in analyst.render(analyst.Brief("fine", "Quiet", ["Nothing new."]), "plain")
+
+
+def test_device_facts_leave_out_notes_and_other_devices():
+    class Store:
+        def devices(self):
+            return [{"id": 3, "name": "nas", "ip": "192.0.2.10", "kind": "nas", "important": True, "tags": [],
+                     "connection": "wired", "notes": "private words"},
+                    {"id": 9, "name": "tv", "ip": "192.0.2.9"}]
+
+    assert analyst.device_facts({3}, Store()) == [
+        {"name": "nas", "ip": "192.0.2.10", "kind": "nas", "important": True, "tags": [], "connection": "wired"}]
+    assert analyst.device_facts(set(), Store()) == []
+
+
+def test_access_facts_off_unreadable_and_on():
+    since = datetime(2026, 11, 30)
+    assert analyst.access_facts(SETTINGS, since) is None                                   # access: off
+
+    class Broken:
+        def summary(self, since):
+            raise RuntimeError("db locked")
+
+    class Store:
+        def summary(self, since):
+            return {"visitors": [{"ip": "203.0.113.7", "country": "Nowhere", "org": "Example", "requests": 40,
+                                  "denied": 38, "services": {"books": 40}, "lat": 1.0}],
+                    "logins": [{"app": "jellyfin", "user": "guest", "ip": "203.0.113.7", "country": "Nowhere",
+                                "ok": False}, {"app": "jellyfin", "user": "me", "ip": "198.51.100.2", "ok": True}]}
+
+    on = LanxangConfig(intelligence={"provider": "ollama", "analyst": True}, access={"enabled": True})
+    assert analyst.access_facts(on, since, Broken()) is None
+    assert analyst.access_facts(on, since, Store()) == {
+        "top_visitors": [{"ip": "203.0.113.7", "country": "Nowhere", "org": "Example", "requests": 40, "denied": 38,
+                          "services": {"books": 40}}],
+        "failed_sign_ins": [{"app": "jellyfin", "user": "guest", "ip": "203.0.113.7", "country": "Nowhere"}]}
