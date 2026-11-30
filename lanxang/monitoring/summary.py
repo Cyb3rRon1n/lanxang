@@ -152,7 +152,7 @@ def run(settings, store, now, *, send=None, sources=None):
     if send:
         send(text)
     elif notify.configured(settings.notify):
-        notify.send(settings.notify, text)
+        notify.send_now(settings.notify, text)         # already a summary: never queued for the analyst
     else:
         return None
     store.set_status("summary", True, {"sent_at": now.isoformat(timespec="seconds")}, now)
@@ -247,6 +247,18 @@ def _updates_line():
     return summary_line(overview(load_config(), utcnow()))
 
 
+def _analyst_daily(settings, body, now):
+    """The daily summary with the analyst's brief on top (the plain summary stays underneath), or None."""
+
+    from lanxang.intelligence import analyst
+
+    if not analyst.enabled(settings):
+        return None
+    known = analyst.facts([], access=analyst.access_facts(settings, now - timedelta(days=1)), daily=body)
+    result = analyst.brief(settings, known)
+    return analyst.render(result, body) if result else None
+
+
 def run_daily(settings, store, now, *, send=None, sources=None):
     """Send the daily summary when it's due. Returns the text sent, or None."""
 
@@ -265,10 +277,11 @@ def run_daily(settings, store, now, *, send=None, sources=None):
     if text is not None:
         if not allowed(store, text, now):
             return None                                # quiet hours or paused: tried again on the next scan
+        text = Text(_analyst_daily(settings, body, now) or body, "summary:daily")
         if send:
             send(text)
         elif notify.configured(settings.notify):
-            notify.send(settings.notify, text)
+            notify.send_now(settings.notify, text)     # already a summary: never queued for the analyst
         else:
             return None
     sent_at = now.isoformat(timespec="seconds") if text is not None else detail.get("sent_at")

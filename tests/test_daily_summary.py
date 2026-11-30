@@ -149,3 +149,55 @@ def test_setup_card_saves_and_refuses_a_bad_time(isolated_cwd, temp_db):
     assert handle_post("/api/settings/summary/save", {"daily_summary": "08:00"})[0] == 200
     assert load_config().notify.daily_summary == "08:00"
     assert "uses the alert time zone" in render_settings_page()
+
+
+ANALYST = {"provider": "ollama", "analyst": True}
+
+
+def _daily_on(**intelligence):
+    return LanxangConfig(notify={"timezone": "America/New_York", "daily_summary": "08:00"},
+                         intelligence=intelligence or ANALYST)
+
+
+def test_run_daily_puts_the_brief_over_the_plain_summary(temp_db, isolated_cwd, monkeypatch):
+    from lanxang.intelligence import analyst
+    from lanxang.posture.store import PostureStore
+    seen = {}
+
+    def fake(settings, known_facts, provider=None):
+        seen.update(known_facts)
+        return analyst.Brief("fine", "Quiet day", ["Nothing needs you."], "")
+
+    monkeypatch.setattr(analyst, "brief", fake)
+    plain = summary.build_daily(_daily_on(), NOW, _sources(NOW), None)[0]
+    text = summary.run_daily(_daily_on(), PostureStore(temp_db), NOW, send=[].append, sources=_sources(NOW))
+    assert text == "**✅ Quiet day**\nNothing needs you.\n\n" + plain.strip()
+    assert text.key == "summary:daily" and seen["daily"] == plain and seen["messages"] == []
+
+
+def test_run_daily_sends_the_plain_summary_when_the_analyst_fails(temp_db, isolated_cwd, monkeypatch):
+    from lanxang.intelligence import analyst
+    from lanxang.posture.store import PostureStore
+    monkeypatch.setattr(analyst, "brief", lambda *a, **k: None)
+    plain = summary.build_daily(_daily_on(), NOW, _sources(NOW), None)[0]
+    assert summary.run_daily(_daily_on(), PostureStore(temp_db), NOW, send=[].append, sources=_sources(NOW)) == plain
+
+
+def test_run_daily_does_not_ask_the_model_in_quiet_hours(temp_db, isolated_cwd, monkeypatch):
+    from lanxang.intelligence import analyst
+    from lanxang.posture.store import PostureStore
+    monkeypatch.setattr(analyst, "brief", lambda *a, **k: pytest.fail("asked the model in quiet hours"))
+    (isolated_cwd / "lanxang.yaml").write_text(
+        "notify:\n  timezone: America/New_York\n  quiet_hours:\n    - {start: '07:00', end: '09:00'}\n")
+    assert summary.run_daily(_daily_on(), PostureStore(temp_db), NOW, send=[].append, sources=_sources(NOW)) is None
+
+
+def test_summaries_skip_the_scan_loop_outbox(temp_db, isolated_cwd, monkeypatch):
+    from lanxang import notify
+    from lanxang.posture.store import PostureStore
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda *a: pytest.fail("went through the outbox"))
+    monkeypatch.setattr(notify, "send_now", lambda config, text: sent.append(text) or (True, ""))
+    on = LanxangConfig(notify={"timezone": "America/New_York", "daily_summary": "08:00",
+                               "ntfy": {"url": "https://ntfy.example.org", "topic": "t"}})
+    assert summary.run_daily(on, PostureStore(temp_db), NOW, sources=_sources(NOW)) and len(sent) == 1
