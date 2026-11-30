@@ -162,3 +162,29 @@ def test_cli_analyst_test_survives_markup_in_untrusted_text(isolated_cwd, temp_d
     result = CliRunner().invoke(app, ["analyst", "test", "--model", "odd[model", "--pause", "0"])
     assert result.exit_code == 0, result.output
     assert "error: [/x] [red" in result.output
+
+
+SUMMARY = {"model": "qwen3:8b", "suite_version": 1, "overall": 84, "label": "Recommended",
+           "scores": {"correct": 90, "facts": 100, "mentions": 80, "calm": 70, "reliable": 100},
+           "grounding_failures": 0, "median_seconds": 2.1, "cases": [{"id": "c"}]}
+
+ENTRY_KEYS = {"model", "memory_gb", "overall", "label", "scores", "median_seconds", "grounding_failures",
+              "measured_on", "date", "suite_version"}
+
+
+def test_scorecard_entry_keeps_the_rating_not_the_cases():
+    entry = evals.scorecard_entry(SUMMARY, 6.4, "RTX 4070 12 GB", "2026-11-30")
+    assert set(entry) == ENTRY_KEYS and entry["memory_gb"] == 6.4 and entry["overall"] == 84
+
+
+def test_shipped_scorecard_is_valid():
+    for entry in evals.load_scorecard():
+        assert set(entry) == ENTRY_KEYS
+        assert entry["label"] in evals.LABELS and entry["suite_version"] == evals.SUITE_VERSION
+        assert set(entry["scores"]) == set(evals.CATEGORIES)
+
+
+def test_load_scorecard_from_a_path(tmp_path):
+    path = tmp_path / "card.json"
+    path.write_text('[{"model": "x"}]')
+    assert evals.load_scorecard(path) == [{"model": "x"}]

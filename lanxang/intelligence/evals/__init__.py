@@ -97,3 +97,18 @@ def run(settings, provider=None, cases=None, pause=0.0, progress=None, clock=tim
         if progress:
             progress(index + 1, len(cases), results[-1])
     return summarize(settings.intelligence.model, results)
+
+
+SCORECARD = Path(__file__).parent.parent / "scorecard.json"           # lanxang/intelligence/scorecard.json
+
+
+def load_scorecard(path=None):
+    """The shipped ratings, measured by tools/analyst_scorecard.py."""
+
+    return json.loads((path or SCORECARD).read_text())
+
+
+def scorecard_entry(result, memory_gb, measured_on, date):
+
+    keep = ("model", "overall", "label", "scores", "median_seconds", "grounding_failures", "suite_version")
+    return {**{key: result[key] for key in keep}, "memory_gb": memory_gb, "measured_on": measured_on, "date": date}
