@@ -6,6 +6,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- **Security analyst (opt-in, `intelligence.analyst`).** Each scan pass's alerts arrive as one plain-English brief
+  with a verdict, and the daily summary gets a brief on top. Runs on your own model (Ollama) or Anthropic; any
+  failure, or a brief naming something that isn't in the alerts, sends the alerts exactly as before. New
+  `lanxang notify flush` ends each scan pass.
 - A GitHub link at the foot of the sidebar opens the project page in a new tab; hovering it shows the running
   version.
 - Update status (step 1, read-only): a new **Updates** section on the Hosts page shows, per machine, the updates and

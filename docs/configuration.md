@@ -94,8 +94,21 @@ Controls the AI backend behind `lanxang analyze`.
 | `model` | per provider | The Claude model ID, or an Ollama model name (e.g. `llama3.1`) when `provider: ollama`. Empty uses `claude-opus-5` for anthropic and `qwen3:8b` for ollama |
 | `ollama_host` | `http://localhost:11434` | Only used when `provider: ollama` |
 | `think` | `false` | Only used when `provider: ollama`. Thinking models such as qwen3 reason silently before answering, which is much slower — `false` keeps replies fast. Set `null` if your Ollama or model rejects the field. |
+| `analyst` | `false` | The security analyst: in the scan container, each pass's alerts arrive as one plain-English brief with a verdict (fine / watch / act), and the daily summary gets a brief on top. Needs a provider; counts as off while `provider` is `none`. |
 
 Chat's read-only tools: `get_containers`, `get_services`, `get_recent_events`, `get_last_analysis`, `get_container_logs`, `get_posture`, `get_devices` (`filter`: all/new/quiet, at most 40), `get_alerts`, `get_disks`, `get_uptime`, plus `get_internet_view` when `posture.internet_view` is on. Lists are capped with a `more` count; a tool whose data isn't set up answers `not set up` with where to turn it on.
+
+### Security analyst
+
+With `analyst: true`, the scan loop (`atlas-scan`, which runs with `LANXANG_NOTIFY_BATCH=1`) queues its alerts and
+`lanxang notify flush` sends them at the end of each pass: one alert as it is, two or more as one brief. The brief
+is written by your model from the alerts and the devices they name (plus who reached your public services, when
+`access` is on), and every raw alert title is listed under it, so nothing is hidden. If the model is slow (over
+60 s), unreachable, or names a device or address that isn't in the alerts, the alerts go out exactly as they would
+without the analyst. The fast checks (uptime, UPS, posture watch) and anything run by hand always send at once.
+If a delivery fails during a flush, that alert goes back in the queue and is retried on the next pass. The daily
+and weekly summaries are never queued; the daily summary gets the analyst's brief on top, with the plain summary
+kept underneath.
 
 The Anthropic provider reads its API key from the `ANTHROPIC_API_KEY` environment variable — it is never stored in `lanxang.yaml`.
 
