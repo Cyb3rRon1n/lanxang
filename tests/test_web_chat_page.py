@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from lanxang.web import render
 from lanxang.web.chat_page import CHAT_SCRIPT, render_chat_page
 
 
@@ -76,7 +77,7 @@ def test_chat_page_structure_and_prefill_escaping():
     assert "innerHTML" not in CHAT_SCRIPT
     assert "<code>lanxang chat</code>" in page and "<code>atlas-chat</code>" not in page
     assert "whatever integrations are configured, plus your notes" in page
-    assert "a local model can take up to a minute" in CHAT_SCRIPT
+    assert "Local models can take up to a minute" in CHAT_SCRIPT
     assert "10-30 seconds" not in CHAT_SCRIPT
 
 
@@ -108,7 +109,9 @@ class FakeElement {
     this.disabled = false;
     this.hidden = false;
   }
-  appendChild(child) { this.children.push(child); return child; }
+  appendChild(child) { if (child.parent) child.remove(); child.parent = this; this.children.push(child); return child; }
+  setAttribute(name, value) { this.attrs = this.attrs || {}; this.attrs[name] = value; }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((kid) => kid !== this); }
   append(...kids) { kids.forEach((kid) => this.children.push(kid)); }
   addEventListener(type, handler) { (this.listeners[type] = this.listeners[type] || []).push(handler); }
   dispatch(type, event) {
@@ -225,3 +228,118 @@ def test_chat_script_step_gating_under_a_real_js_engine():
 
         assert result.returncode == 0, f"stdout:\\n{result.stdout}\\nstderr:\\n{result.stderr}"
         assert "OK" in result.stdout
+
+
+# --- who is speaking, which model answered, and the thinking bubble
+
+LABEL_ASSERTIONS = """
+function check(condition, message) {
+  if (!condition) { console.error("FAIL: " + message); process.exit(1); }
+}
+const texts = (el) => el.children.map((kid) => kid.className + "=" + kid.textContent);
+
+(async () => {
+  elements["log"].dataset = {provider: "ollama", model: "qwen3:8b"};
+  let release;
+  global.fetch = async () => { await new Promise((resolve) => { release = resolve; });
+    return {ok: true, status: 200, redirected: false, json: async () => ({session: "s", text: "hi <b>there</b>"})}; };
+  elements["ask"].value = "hello";
+  const pending = send();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const log = elements["log"];
+  check(log.children.length === 2, "you + thinking bubble while waiting, got " + log.children.length);
+  check(log.children[0].children[0].textContent === "You", "user bubble labelled You");
+  const thinking = log.children[1];
+  check(thinking.className === "bubble lanxang thinking", "thinking class, got " + thinking.className);
+  check(thinking.attrs["role"] === "status", "thinking bubble has role=status");
+  check(thinking.attrs["aria-live"] === "polite", "thinking bubble is a polite live region");
+  check(thinking.children[0].textContent === "Lanxang", "thinking bubble labelled Lanxang");
+  check(thinking.children[1].children[0].textContent === "Lanxang is thinking", "thinking text");
+  check(thinking.children[1].children[1].attrs["aria-hidden"] === "true", "dots hidden from screen readers");
+  check(thinking.children[1].children[2].attrs["aria-hidden"] === "true", "counter hidden from screen readers");
+  release();
+  await pending;
+  check(log.children.length === 2, "thinking bubble gone after the reply, got " + log.children.length);
+  const reply = log.children[1];
+  check(reply.className === "bubble lanxang", "reply class " + reply.className);
+  check(reply.children[0].textContent === "Lanxang", "reply labelled Lanxang");
+  check(reply.children[1].textContent === "hi <b>there</b>", "reply text kept verbatim as text");
+  check(reply.children[2].className === "via" && reply.children[2].textContent === "via qwen3:8b \\u00b7 on your network",
+    "via line, got " + reply.children[2].textContent);
+  const saved = JSON.parse(sessionStorage.getItem("atlasChatLog"));
+  check(saved.length === 2 && saved[1].via === "via qwen3:8b \\u00b7 on your network", "via saved for restore");
+  check(!JSON.stringify(saved).includes("thinking"), "thinking bubble never saved");
+
+  // a plan reply keeps the via line last, after the plan title and steps
+  global.fetch = async () => ({ok: true, status: 200, redirected: false, json: async () => ({session: "s", text: "plan",
+    plan: {summary: "fix", steps: [{action: {type: "t", target: "a", command: "c"}, rationale: "r"}]}})});
+  elements["ask"].value = "plan please";
+  await send();
+  const planned = log.children[log.children.length - 1];
+  check(planned.children[planned.children.length - 1].className === "via", "via line is last in a plan reply");
+  check(planned.children.filter((kid) => kid.className === "via").length === 1, "exactly one via line");
+  log.children.length = 2;
+
+  // cloud provider wording, and an error reply gets no model line
+  elements["log"].dataset = {provider: "anthropic", model: "claude-x"};
+  global.fetch = async () => ({ok: true, status: 200, redirected: false, json: async () => ({session: "s", text: "ok"})});
+  elements["ask"].value = "again";
+  await send();
+  check(log.children[3].children[2].textContent === "via claude-x \\u00b7 cloud (Anthropic)", "anthropic via line");
+  global.fetch = async () => { throw new Error("down"); };
+  elements["ask"].value = "x";
+  await send();
+  const failed = log.children[log.children.length - 1];
+  check(failed.children.length === 2 && failed.children[1].textContent.startsWith("Request failed"), "error bubble has no via line");
+  check(!log.children.some((kid) => kid.className.includes("thinking")), "no thinking bubble left after an error");
+  console.log("OK");
+  process.exit(0);
+})().catch((error) => { console.error("FAIL: " + (error.stack || error)); process.exit(1); });
+"""
+
+SESSION_STUB = """
+const store = {};
+global.sessionStorage = {getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); },
+                         removeItem: (k) => { delete store[k]; }};
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_chat_labels_via_line_and_thinking_bubble_under_a_real_js_engine():
+
+    script = CHAT_SCRIPT.split("<script>")[1].split("</script>")[0]
+
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "chat_labels_test.js"
+        path.write_text(NODE_SETUP + SESSION_STUB + "\n\n" + script + "\n\n" + LABEL_ASSERTIONS)
+
+        result = subprocess.run([shutil.which("node"), str(path)], capture_output=True, text=True, timeout=10)
+
+        assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        assert "OK" in result.stdout
+
+
+def test_chat_page_and_drawer_carry_the_model_escaped(monkeypatch):
+
+    monkeypatch.setattr(render, "AI_PROVIDER", "ollama")
+    monkeypatch.setattr(render, "AI_MODEL", 'a"b<c')
+
+    for html in (render_chat_page(), render.render_page("Home", "")):
+        assert 'id="log" data-provider="ollama" data-model="a&quot;b&lt;c"' in html
+        assert 'a"b<c' not in html
+
+
+def test_chat_off_has_no_model_info(monkeypatch):
+
+    monkeypatch.setattr(render, "AI_ON", False)
+    monkeypatch.setattr(render, "AI_MODEL", "secret-model")
+
+    assert "data-model" not in render_chat_page() and "data-model" not in render.render_page("Home", "")
+
+
+def test_chat_script_has_thinking_bubble_and_no_status_text():
+
+    assert "bubble lanxang thinking" in CHAT_SCRIPT and 'aria-live", "polite"' in CHAT_SCRIPT
+    assert "prefers-reduced-motion" in render_chat_page()
+    assert "is thinking... (a local" not in CHAT_SCRIPT
+    assert "innerHTML" not in CHAT_SCRIPT

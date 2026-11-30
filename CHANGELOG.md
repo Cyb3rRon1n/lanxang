@@ -6,6 +6,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- Chat messages are labelled **You** and **Lanxang**, each reply says which model answered ("via qwen3:8b · on your
+  network" or "cloud (Anthropic)"), and waiting shows a "Lanxang is thinking" bubble with a seconds counter in the
+  conversation instead of a line under the input.
 - **Security analyst (opt-in, `intelligence.analyst`).** Each scan pass's alerts arrive as one plain-English brief
   with a verdict, and the daily summary gets a brief on top. Runs on your own model (Ollama) or Anthropic; any
   failure, or a brief naming something that isn't in the facts it was given, sends the alerts exactly as before. New

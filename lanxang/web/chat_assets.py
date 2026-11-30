@@ -9,7 +9,14 @@ reverse import would be circular.
 CHAT_STYLE = """
 <style>
   #log { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1rem; }
-  .bubble { padding: 0.6rem 0.9rem; border-radius: 8px; max-width: 80ch; white-space: pre-wrap; }
+  .bubble { padding: 0.6rem 0.9rem; border-radius: 8px; max-width: 80ch; }
+  .bubble .msg { white-space: pre-wrap; }
+  .bubble .who { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.02em; margin-bottom: 0.15rem; }
+  .bubble .via { font-size: 0.75rem; color: var(--muted); margin-top: 0.3rem; }
+  .thinking .dots::after { content: "..."; animation: thinking-dots 1.2s steps(1, end) infinite; }
+  .thinking .note { font-size: 0.8125rem; color: var(--muted); margin-top: 0.25rem; }
+  @keyframes thinking-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+  @media (prefers-reduced-motion: reduce) { .thinking .dots::after { animation: none; } }
   .you { align-self: flex-end; background: color-mix(in srgb, var(--accent) 20%, transparent); border: 1px solid var(--accent); }
   .lanxang { align-self: flex-start; background: var(--surface); border: 1px solid var(--line2); }
   .step { margin: 0.4rem 0; padding: 0.4rem 0.6rem; border: 1px solid var(--line2); border-radius: 6px; }
@@ -92,13 +99,13 @@ function setDrawerOpen(open) {
   if (open) ask.focus();
 }
 
-function saveLog(who, text) {
-  try { const items = JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]"); items.push({who, text});
+function saveLog(who, text, via) {
+  try { const items = JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]"); items.push({who, text, via});
         sessionStorage.setItem(LOG_KEY, JSON.stringify(items.slice(-50))); } catch (error) {}
 }
 
 function restoreLog() {
-  try { JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]").forEach((m) => bubble(m.text, m.who, true)); } catch (error) {}
+  try { JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]").forEach((m) => bubble(m.text, m.who, true, m.via)); } catch (error) {}
 }
 
 // Exposed as window.lanxangAsk in a real browser (globalThis === window there); globalThis is used
@@ -121,14 +128,77 @@ function clearSession() {
   try { sessionStorage.removeItem("atlasChat"); } catch (error) { memorySession = null; }
 }
 
-function bubble(text, who, restoring) {
+// Which model answers, from data attributes the server puts on #log (never from the model's own text).
+function modelInfo() {
+  const info = log.dataset || {};
+  return {provider: info.provider || "", model: info.model || ""};
+}
+
+function viaText() {
+  const {provider, model} = modelInfo();
+  if (!model) return "";
+  return "via " + model + " \u00b7 " + (provider === "anthropic" ? "cloud (Anthropic)" : "on your network");
+}
+
+function bubble(text, who, restoring, via) {
   const div = document.createElement("div");
   div.className = "bubble " + who;
-  div.textContent = text;
+  const name = document.createElement("div");
+  name.className = "who";
+  name.textContent = who === "you" ? "You" : "Lanxang";
+  const msg = document.createElement("div");
+  msg.className = "msg";
+  msg.textContent = text;
+  div.append(name, msg);
+  if (via) {
+    const line = document.createElement("div");
+    line.className = "via";
+    line.textContent = via;
+    div.appendChild(line);
+    div.viaLine = line;
+  }
   log.appendChild(div);
   div.scrollIntoView({block: "end"});
-  if (!restoring) saveLog(who, text);
+  if (!restoring) saveLog(who, text, via);
   return div;
+}
+
+// The waiting state: a Lanxang bubble in the conversation with a seconds counter. Never saved to the log.
+function thinkingBubble() {
+  const div = document.createElement("div");
+  div.className = "bubble lanxang thinking";
+  div.setAttribute("role", "status");
+  div.setAttribute("aria-live", "polite");
+  const name = document.createElement("div");
+  name.className = "who";
+  name.textContent = "Lanxang";
+  const msg = document.createElement("div");
+  msg.className = "msg";
+  const label = document.createElement("span");
+  label.textContent = "Lanxang is thinking";
+  const dots = document.createElement("span");
+  dots.className = "dots";
+  dots.setAttribute("aria-hidden", "true");
+  const counter = document.createElement("span");
+  counter.setAttribute("aria-hidden", "true");
+  counter.textContent = " \u00b7 0 s";
+  msg.append(label, dots, counter);
+  div.append(name, msg);
+  log.appendChild(div);
+  div.scrollIntoView({block: "end"});
+  const started = Date.now();
+  let note = null;
+  const timer = setInterval(() => {
+    const seconds = Math.floor((Date.now() - started) / 1000);
+    counter.textContent = " \u00b7 " + seconds + " s";
+    if (seconds >= 20 && !note && modelInfo().provider === "ollama") {
+      note = document.createElement("div");
+      note.className = "note";
+      note.textContent = "Local models can take up to a minute.";
+      div.appendChild(note);
+    }
+  }, 1000);
+  return () => { clearInterval(timer); div.remove(); };
 }
 
 function failureText(response, data) {
@@ -181,12 +251,13 @@ async function sendText(message, useTools = true) {
   bubble(message, "you");
   sendButton.disabled = true;
   newChat.disabled = true;  // a reset mid-flight must not let this reply's setSession() overwrite the new session
-  status.textContent = "Lanxang is thinking... (a local model can take up to a minute)";
+  const stopThinking = thinkingBubble();
   try {
     const {response, data} = await post("/api/chat", {message, session: getSession(), tools: useTools});
-    if (!response.ok || !data) { bubble(failureText(response, data), "lanxang"); return; }
+    if (!response.ok || !data) { stopThinking(); bubble(failureText(response, data), "lanxang"); return; }
     setSession(data.session);
-    const reply = bubble(data.text, "lanxang");
+    stopThinking();   // the reply replaces the thinking bubble
+    const reply = bubble(data.text, "lanxang", false, viaText());
     if (data.plan) {
       const title = document.createElement("div");
       title.textContent = "Suggested plan: " + data.plan.summary;
@@ -195,8 +266,9 @@ async function sendText(message, useTools = true) {
     } else if (data.action) {
       renderSteps(reply, [{action: data.action, rationale: ""}]);
     }
-  } catch (error) { bubble("Request failed: " + error, "lanxang"); }
-  finally { sendButton.disabled = false; newChat.disabled = false; status.textContent = ""; }
+    if (reply.viaLine) reply.appendChild(reply.viaLine);   // the model line goes last, after any plan
+  } catch (error) { stopThinking(); bubble("Request failed: " + error, "lanxang"); }
+  finally { stopThinking(); sendButton.disabled = false; newChat.disabled = false; }
 }
 
 async function send() {

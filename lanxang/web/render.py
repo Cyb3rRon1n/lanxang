@@ -453,6 +453,7 @@ def section_tabs(page):
 
 SIGN_OUT = False    # set by run_server when Lanxang does its own sign-in (web.auth: builtin)
 AI_ON = True        # set per request by the server: no chat panel or "ask" chips while intelligence.provider is none
+AI_PROVIDER, AI_MODEL = "none", ""   # set per request next to AI_ON: who answers chat (shown under each reply)
 DISPLAY = None      # set per request by the server: the display: settings (clock, time zone, date format); None = defaults
 
 def _hosts_tabs(current):
@@ -574,6 +575,12 @@ def _display_attrs():
     return f' data-clock="{_esc(clock)}" data-datefmt="{_esc(dates)}" data-tz="{_esc(zone)}"'
 
 
+def log_open():
+    """The chat log's opening tag, carrying which model answers (read by the chat script; values escaped)."""
+
+    return f'<div id="log" data-provider="{_esc(AI_PROVIDER)}" data-model="{_esc(AI_MODEL)}">'
+
+
 def render_page(title, body_html, active="", tabs=None, drawer=True, heading=None):
     """heading: the visible headline when it should say more than the tab title (Home's verdict)."""
 
@@ -601,7 +608,7 @@ def render_page(title, body_html, active="", tabs=None, drawer=True, heading=Non
         f'<button id="chat-toggle" class="chat-link" aria-controls="chat-drawer" title="Chat">{chat_label}</button>' if drawer
         else f'<a class="chat-link" href="/chat" title="Chat">{chat_label}</a>' if AI_ON else ""   # no AI: /chat says how to set it up
     )
-    drawer_html = CHAT_STYLE + DRAWER_STYLE + DRAWER_HTML + CHAT_SCRIPT if drawer else ""
+    drawer_html = CHAT_STYLE + DRAWER_STYLE + DRAWER_HTML.replace('<div id="log">', log_open()) + CHAT_SCRIPT if drawer else ""
 
     return (
         "<!doctype html>\n"

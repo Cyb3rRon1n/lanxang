@@ -67,6 +67,8 @@ def chat_flag_reset(monkeypatch):
     from lanxang.web import render
     monkeypatch.setattr(render, "AI_ON", True)
     monkeypatch.setattr(render, "DISPLAY", None)
+    monkeypatch.setattr(render, "AI_PROVIDER", "none")
+    monkeypatch.setattr(render, "AI_MODEL", "")
 
 
 @pytest.fixture(autouse=True)
