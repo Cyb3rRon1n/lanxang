@@ -134,8 +134,10 @@ def _grounded(item, known):
     return bool(tokens) and all(token in known for token in tokens)
 
 
-def brief(settings, known_facts, provider=None):
-    """A Brief, or None when anything goes wrong (the caller then sends the raw messages)."""
+def attempt(settings, known_facts, provider=None):
+    """(Brief or None, problem). problem is "" when the brief can be sent; otherwise it starts with "error: " (no
+    answer), "invalid: " (an answer without a usable verdict or headline) or "ungrounded: " - then the Brief is
+    returned too, naming what the facts don't back, so the eval suite can grade it; brief() drops it."""
 
     try:
         if provider is None:
@@ -147,16 +149,22 @@ def brief(settings, known_facts, provider=None):
         result = Brief(data["verdict"], str(data["headline"]).strip()[:MAX_TEXT],
                        [str(line).strip()[:MAX_TEXT] for line in data["lines"] if str(line).strip()][:4],
                        str(data.get("next_step") or "").strip()[:MAX_TEXT])
-    except Exception as error:                      # any failure means: send the raw messages
-        logger.warning("Analyst gave no brief: %s", error)
-        return None
+    except Exception as error:                      # any failure means: no brief
+        return None, f"error: {str(error) or type(error).__name__}"
     if result.verdict not in VERDICTS or not result.headline:
-        logger.warning("Analyst answer had no usable verdict or headline")
-        return None
+        return None, "invalid: no usable verdict or headline"
     bad = ungrounded(result, known_facts)
     if bad:
-        logger.warning("Analyst brief from %s dropped: named %s, not in the facts",
-                       settings.intelligence.model, ", ".join(bad))
+        return result, "ungrounded: " + ", ".join(bad)
+    return result, ""
+
+
+def brief(settings, known_facts, provider=None):
+    """A Brief, or None when anything goes wrong (the caller then sends the raw messages)."""
+
+    result, problem = attempt(settings, known_facts, provider)
+    if problem:
+        logger.warning("Analyst brief from %s dropped: %s", settings.intelligence.model, problem)
         return None
     return result
 
