@@ -517,9 +517,16 @@ def analyst_test(
 
     def progress(done, total, row):
         if not json_output:
-            console.print(escape(f"{done}/{total} {row['id']}: {row['seconds']:.1f}s {row['problem'] or 'ok'}"))
+            console.print(escape(f"{done}/{total} {row['id']}: {row['seconds']:.1f}s {row['problem'][:200] or 'ok'}"))
 
     result = evals.run(settings, provider=provider, pause=pause, progress=progress)
+
+    if not evals.reached(result):
+        problem = result["cases"][0]["problem"][:200] if result["cases"] else "no cases"
+        console.print(f"[red]Could not get an answer from {escape(settings.intelligence.model)}: "
+                      f"{escape(problem)}[/red]")
+        raise typer.Exit(1)
+
     PostureStore().set_status(f"analyst_test:{settings.intelligence.model}", True, result, utcnow())
 
     if json_output:
@@ -528,7 +535,8 @@ def analyst_test(
 
     for key, name in evals.CATEGORY_NAMES.items():
         console.print(f"{name}: {result['scores'][key]}")
-    console.print(f"Speed: {result['median_seconds']}s per brief (median)")
+    speed = result["median_seconds"]
+    console.print(f"Speed: {speed}s per answered brief (median)" if speed is not None else "Speed: n/a")
     console.print(f"[bold]{escape(result['model'])}: {result['overall']}/100 - {escape(result['label'])}[/bold]")
 
 

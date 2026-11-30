@@ -180,7 +180,7 @@ def test_cli_analyst_test_survives_markup_in_untrusted_text(isolated_cwd, temp_d
     from lanxang.cli.main import app
 
     def fake_run(settings, provider=None, cases=None, pause=0.0, progress=None, **kwargs):
-        row = {"id": "c1", "seconds": 1.0, "problem": "error: [/x] [red"}
+        row = {"id": "c1", "seconds": 1.0, "problem": "invalid: [/x] [red"}
         progress(1, 1, row)
         return {"model": settings.intelligence.model, "suite_version": 1, "overall": 40, "label": "Not suited",
                 "scores": {key: 40 for key in evals.CATEGORIES}, "grounding_failures": 0, "median_seconds": 1.0,
@@ -190,7 +190,46 @@ def test_cli_analyst_test_survives_markup_in_untrusted_text(isolated_cwd, temp_d
     (isolated_cwd / "lanxang.yaml").write_text("intelligence:\n  provider: ollama\n")
     result = CliRunner().invoke(app, ["analyst", "test", "--model", "odd[model", "--pause", "0"])
     assert result.exit_code == 0, result.output
-    assert "error: [/x] [red" in result.output
+    assert "invalid: [/x] [red" in result.output
+
+
+def test_cli_analyst_test_that_reaches_nothing_fails_and_saves_nothing(isolated_cwd, temp_db, monkeypatch):
+    from typer.testing import CliRunner
+    from lanxang.cli.main import app
+    from lanxang.posture.store import PostureStore
+    long = "error: connection refused " + "x" * 300
+
+    def fake_run(settings, provider=None, cases=None, pause=0.0, progress=None, **kwargs):
+        rows = [{"id": f"c{n}", "seconds": 0.1, "problem": long} for n in range(2)]
+        for n, row in enumerate(rows):
+            progress(n + 1, 2, row)
+        return {"model": settings.intelligence.model, "suite_version": 1, "overall": 0, "label": "Not suited",
+                "scores": {key: 0 for key in evals.CATEGORIES}, "grounding_failures": 0, "median_seconds": None,
+                "cases": rows}
+
+    monkeypatch.setattr(evals, "run", fake_run)
+    (isolated_cwd / "lanxang.yaml").write_text("intelligence:\n  provider: ollama\n")
+    result = CliRunner().invoke(app, ["analyst", "test", "--model", "qwen3:8b", "--pause", "0"])
+    assert result.exit_code == 1, result.output
+    assert "Could not get an answer from qwen3:8b: error: connection refused" in result.output
+    assert "x" * 200 not in result.output.replace("\n", "")                         # problems cut to 200 characters
+    assert "analyst_test:qwen3:8b" not in PostureStore(temp_db).statuses()
+
+
+def test_cli_speed_without_answers_is_na(isolated_cwd, temp_db, monkeypatch):
+    from typer.testing import CliRunner
+    from lanxang.cli.main import app
+
+    def fake_run(settings, provider=None, cases=None, pause=0.0, progress=None, **kwargs):
+        return {"model": "m", "suite_version": 1, "overall": 10, "label": "Not suited",
+                "scores": {key: 0 for key in evals.CATEGORIES}, "grounding_failures": 0, "median_seconds": None,
+                "cases": [{"id": "c1", "seconds": 1.0, "problem": "invalid: no usable verdict or headline"}]}
+
+    monkeypatch.setattr(evals, "run", fake_run)
+    (isolated_cwd / "lanxang.yaml").write_text("intelligence:\n  provider: ollama\n")
+    result = CliRunner().invoke(app, ["analyst", "test", "--pause", "0"])
+    assert result.exit_code == 0, result.output
+    assert "Speed: n/a" in result.output
 
 
 SUMMARY = {"model": "qwen3:8b", "suite_version": 1, "overall": 84, "label": "Recommended",
