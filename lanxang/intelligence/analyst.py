@@ -45,6 +45,7 @@ PROMPT = (
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 DOMAIN = re.compile(r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b", re.IGNORECASE)
+TOKEN = re.compile(r"[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?")
 DEVICE_FIELDS = ("name", "ip", "kind", "important", "tags", "connection")      # never notes: free text
 
 
@@ -105,13 +106,21 @@ def access_facts(settings, since, store=None):
 
 
 def ungrounded(result, known_facts):
-    """Addresses, domains and bold names the brief uses that appear nowhere in the facts.
+    """Addresses, domains and bold names the brief uses that the facts don't back. Each item must have every
+    word-like token (an address, a host, a word) present as a whole token in the facts, so 192.0.2.1 doesn't pass
+    for 192.0.2.10 and **na** doesn't pass for nas.
     Limit: a made-up name written without bold and without a dot slips through; the eval suite measures that."""
 
-    known = json.dumps(known_facts, ensure_ascii=False, default=str).lower()
+    known = set(TOKEN.findall(json.dumps(known_facts, ensure_ascii=False, default=str).lower()))
     text = "\n".join([result.headline, *result.lines, result.next_step])
     found = IPV4.findall(text) + BOLD.findall(text) + DOMAIN.findall(text)
-    return sorted({item for item in found if item.lower() not in known})
+    return sorted({item for item in found if not _grounded(item, known)})
+
+
+def _grounded(item, known):
+
+    tokens = TOKEN.findall(item.lower())
+    return bool(tokens) and all(token in known for token in tokens)
 
 
 def brief(settings, known_facts, provider=None):
@@ -122,6 +131,8 @@ def brief(settings, known_facts, provider=None):
             from lanxang.intelligence.providers import get_provider
             provider = get_provider(settings.intelligence)
         data = provider.structured(PROMPT, known_facts, BRIEF_SCHEMA, timeout=TIMEOUT)
+        if not isinstance(data["lines"], list):
+            raise TypeError("lines is not a list")
         result = Brief(data["verdict"], str(data["headline"]).strip(),
                        [str(line).strip() for line in data["lines"] if str(line).strip()][:4],
                        str(data.get("next_step") or "").strip())

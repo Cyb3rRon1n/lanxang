@@ -117,3 +117,26 @@ def test_access_facts_off_unreadable_and_on():
         "top_visitors": [{"ip": "203.0.113.7", "country": "Nowhere", "org": "Example", "requests": 40, "denied": 38,
                           "services": {"books": 40}}],
         "failed_sign_ins": [{"app": "jellyfin", "user": "guest", "ip": "203.0.113.7", "country": "Nowhere"}]}
+
+
+def test_near_miss_ips_and_bold_substrings_drop_the_brief():
+    assert analyst.brief(SETTINGS, FACTS, provider=Answer({**GOOD, "lines": ["192.0.2.1 is new."]})) is None
+    assert analyst.brief(SETTINGS, FACTS, provider=Answer({**GOOD, "lines": ["**na** rebooted."]})) is None
+
+
+def test_names_present_in_the_facts_are_accepted():
+    facts = analyst.facts([{"text": "cert for books.example.org expires", "key": "k"}])
+    result = analyst.Brief("watch", "Cert expiring", ["**books.example.org** needs a renewal."])
+    assert analyst.ungrounded(result, facts) == []
+    facts = analyst.facts([{"text": "open port on nas", "key": "p"}, {"text": "8080 answers", "key": "q"}])
+    result = analyst.Brief("watch", "Port open", ["**port 8080** answers."])
+    assert analyst.ungrounded(result, facts) == []
+
+
+def test_ungrounded_names_the_near_miss_items():
+    result = analyst.Brief("act", "Check", ["192.0.2.1 and **na** and **backup nas** appeared.", "**nas** ok"])
+    assert analyst.ungrounded(result, FACTS) == ["192.0.2.1", "backup nas", "na"]
+
+
+def test_lines_as_a_string_drop_the_brief():
+    assert analyst.brief(SETTINGS, FACTS, provider=Answer({**GOOD, "lines": "**nas** is fine."})) is None
