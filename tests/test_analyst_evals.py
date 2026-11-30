@@ -182,9 +182,46 @@ def test_shipped_scorecard_is_valid():
         assert set(entry) == ENTRY_KEYS
         assert entry["label"] in evals.LABELS and entry["suite_version"] == evals.SUITE_VERSION
         assert set(entry["scores"]) == set(evals.CATEGORIES)
+        assert isinstance(entry["memory_gb"], (int, float)) and entry["memory_gb"] > 0
+        assert entry["median_seconds"] is not None
 
 
 def test_load_scorecard_from_a_path(tmp_path):
     path = tmp_path / "card.json"
     path.write_text('[{"model": "x"}]')
     assert evals.load_scorecard(path) == [{"model": "x"}]
+
+
+def _scorecard_tool():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).parent.parent / "tools" / "analyst_scorecard.py"
+    spec = importlib.util.spec_from_file_location("analyst_scorecard", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_usable_refuses_a_fake_or_unmeasured_rating():
+    tool = _scorecard_tool()
+    ok = {"cases": [{"problem": ""}, {"problem": "error: timed out"}]}
+    dead = {"cases": [{"problem": "error: refused"}, {"problem": "error: refused"}]}
+    assert tool.usable(ok, 6.4) == ""
+    assert tool.usable(dead, 6.4) == "every case failed to reach the model"
+    assert tool.usable(ok, None) == "Ollama did not report the loaded memory"
+
+
+def test_present_matches_bare_names_to_latest(monkeypatch):
+    import requests
+
+    tool = _scorecard_tool()
+
+    class Reply:
+        def json(self):
+            return {"models": [{"name": "qwen3:latest", "model": "qwen3:latest"}, {"name": "phi4:14b"}]}
+
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: Reply())
+    assert tool.present("http://192.0.2.5:11434", "qwen3")
+    assert tool.present("http://192.0.2.5:11434", "phi4:14b")
+    assert not tool.present("http://192.0.2.5:11434", "phi4")

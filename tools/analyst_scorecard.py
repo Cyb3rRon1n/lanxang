@@ -3,9 +3,10 @@ Measure models for the security analyst's shipped scorecard (lanxang/intelligenc
 
     python tools/analyst_scorecard.py --host http://192.0.2.5:11434 --measured-on "RTX 4070 12 GB" qwen3:8b qwen3:14b
 
-Each model must already be pulled on that Ollama. For each one: run the eval suite, read how much memory the loaded
-model took (Ollama /api/ps, at Ollama's default context), unload it, rest, and write the merged scorecard (the
-same model is replaced). Prints a Markdown table for docs/hardware.md at the end.
+Each model must already be pulled on that Ollama; a model that is missing, will not load, or answers nothing is
+skipped with a warning and gets no entry. For each one: warm it up, run the eval suite, read how much memory the
+loaded model took (Ollama /api/ps, at Ollama's default context), store the entry and write the merged scorecard
+(the same model is replaced), then unload it and rest. Prints a Markdown table for docs/hardware.md at the end.
 """
 
 import argparse
@@ -19,9 +20,36 @@ from lanxang.config.models import LanxangConfig
 from lanxang.intelligence import evals
 
 
+def present(host, model):
+
+    tags = requests.get(f"{host}/api/tags", timeout=10).json().get("models", [])
+    names = {name for row in tags for name in (row.get("name"), row.get("model")) if name}
+    wanted = {model} if ":" in model else {model, f"{model}:latest"}
+    return bool(names & wanted)
+
+
+def warm(host, model):
+    """Load the model before timing, so a cold load doesn't eat the first case's budget. False if it cannot load."""
+
+    try:
+        if not present(host, model):
+            print(f"skip {model}: not pulled on {host}", flush=True)
+            return False
+        requests.post(f"{host}/api/generate", json={"model": model, "prompt": "", "keep_alive": "10m"},
+                      timeout=300).raise_for_status()
+        return True
+    except (requests.RequestException, ValueError) as error:
+        print(f"skip {model}: did not load on {host} ({error})", flush=True)
+        return False
+
+
 def loaded_gb(host, model):
 
-    for row in requests.get(f"{host}/api/ps", timeout=10).json().get("models", []):
+    try:
+        rows = requests.get(f"{host}/api/ps", timeout=10).json().get("models", [])
+    except (requests.RequestException, ValueError):
+        return None
+    for row in rows:
         if model in (row.get("name"), row.get("model")):
             return round(row.get("size", 0) / 1e9, 1)
     return None
@@ -30,6 +58,17 @@ def loaded_gb(host, model):
 def unload(host, model):
 
     requests.post(f"{host}/api/generate", json={"model": model, "keep_alive": 0}, timeout=60)
+
+
+def usable(result, memory_gb):
+    """'' when the result may be stored, else the reason it must not ship as a rating."""
+
+    cases = result["cases"]
+    if cases and all(str(case["problem"]).startswith("error:") for case in cases):
+        return "every case failed to reach the model"
+    if memory_gb is None:
+        return "Ollama did not report the loaded memory"
+    return ""
 
 
 def table(entries):
@@ -54,15 +93,26 @@ def main(argv=None):
     for index, model in enumerate(args.models):
         if index:
             time.sleep(args.rest)
+        if not warm(args.host, model):
+            continue
         settings = LanxangConfig(intelligence={"provider": "ollama", "model": model, "ollama_host": args.host})
         result = evals.run(settings, pause=args.pause, progress=lambda done, total, row, model=model: print(
             f"{model} {done}/{total} {row['id']}: {row['seconds']}s {row['problem'] or 'ok'}", flush=True))
-        entries[model] = evals.scorecard_entry(result, loaded_gb(args.host, model), args.measured_on,
-                                               date.today().isoformat())
-        unload(args.host, model)
-        ordered = sorted(entries.values(), key=lambda entry: -entry["overall"])
-        evals.SCORECARD.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n")
-        print(f"{model}: {result['overall']}/100 - {result['label']}", flush=True)
+        memory = loaded_gb(args.host, model)
+        reason = usable(result, memory)
+        if reason:
+            print(f"skip {model}: {reason}, not stored", flush=True)
+        else:
+            entries[model] = evals.scorecard_entry(result, memory, args.measured_on, date.today().isoformat())
+            ordered = sorted(entries.values(), key=lambda entry: -entry["overall"])
+            temporary = evals.SCORECARD.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n")
+            temporary.replace(evals.SCORECARD)
+            print(f"{model}: {result['overall']}/100 - {result['label']}", flush=True)
+        try:
+            unload(args.host, model)
+        except requests.RequestException as error:
+            print(f"warning: could not unload {model} ({error})", flush=True)
 
     print(table(sorted(entries.values(), key=lambda entry: -entry["overall"])))
 
