@@ -20,12 +20,17 @@ from lanxang.config.models import LanxangConfig
 from lanxang.intelligence import evals
 
 
+def same_model(row, model):
+    """An Ollama /api/tags or /api/ps row names this model; a bare name also matches <name>:latest."""
+
+    wanted = {model} if ":" in model else {model, f"{model}:latest"}
+    return bool({row.get("name"), row.get("model")} & wanted)
+
+
 def present(host, model):
 
     tags = requests.get(f"{host}/api/tags", timeout=10).json().get("models", [])
-    names = {name for row in tags for name in (row.get("name"), row.get("model")) if name}
-    wanted = {model} if ":" in model else {model, f"{model}:latest"}
-    return bool(names & wanted)
+    return any(same_model(row, model) for row in tags)
 
 
 def warm(host, model):
@@ -50,7 +55,7 @@ def loaded_gb(host, model):
     except (requests.RequestException, ValueError):
         return None
     for row in rows:
-        if model in (row.get("name"), row.get("model")):
+        if same_model(row, model):
             return round(row.get("size", 0) / 1e9, 1)
     return None
 
@@ -63,8 +68,7 @@ def unload(host, model):
 def usable(result, memory_gb):
     """'' when the result may be stored, else the reason it must not ship as a rating."""
 
-    cases = result["cases"]
-    if cases and all(str(case["problem"]).startswith("error:") for case in cases):
+    if not evals.reached(result):
         return "every case failed to reach the model"
     if memory_gb is None:
         return "Ollama did not report the loaded memory"
@@ -77,6 +81,25 @@ def table(entries):
     rows += [f"| `{e['model']}` | {e['memory_gb']} GB | {e['overall']}/100 | {e['label']} | {e['median_seconds']} |"
              for e in entries]
     return "\n".join(rows)
+
+
+def measure(args, model, entries):
+    """Run the suite on one warmed model and, when the result may ship, write the merged scorecard."""
+
+    settings = LanxangConfig(intelligence={"provider": "ollama", "model": model, "ollama_host": args.host})
+    result = evals.run(settings, pause=args.pause, progress=lambda done, total, row: print(
+        f"{model} {done}/{total} {row['id']}: {row['seconds']}s {row['problem'][:200] or 'ok'}", flush=True))
+    memory = loaded_gb(args.host, model)
+    reason = usable(result, memory)
+    if reason:
+        print(f"skip {model}: {reason}, not stored", flush=True)
+        return
+    entries[model] = evals.scorecard_entry(result, memory, args.measured_on, date.today().isoformat())
+    ordered = sorted(entries.values(), key=lambda entry: -entry["overall"])
+    temporary = evals.SCORECARD.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n")
+    temporary.replace(evals.SCORECARD)
+    print(f"{model}: {result['overall']}/100 - {result['label']}", flush=True)
 
 
 def main(argv=None):
@@ -95,24 +118,13 @@ def main(argv=None):
             time.sleep(args.rest)
         if not warm(args.host, model):
             continue
-        settings = LanxangConfig(intelligence={"provider": "ollama", "model": model, "ollama_host": args.host})
-        result = evals.run(settings, pause=args.pause, progress=lambda done, total, row, model=model: print(
-            f"{model} {done}/{total} {row['id']}: {row['seconds']}s {row['problem'] or 'ok'}", flush=True))
-        memory = loaded_gb(args.host, model)
-        reason = usable(result, memory)
-        if reason:
-            print(f"skip {model}: {reason}, not stored", flush=True)
-        else:
-            entries[model] = evals.scorecard_entry(result, memory, args.measured_on, date.today().isoformat())
-            ordered = sorted(entries.values(), key=lambda entry: -entry["overall"])
-            temporary = evals.SCORECARD.with_suffix(".json.tmp")
-            temporary.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n")
-            temporary.replace(evals.SCORECARD)
-            print(f"{model}: {result['overall']}/100 - {result['label']}", flush=True)
         try:
-            unload(args.host, model)
-        except requests.RequestException as error:
-            print(f"warning: could not unload {model} ({error})", flush=True)
+            measure(args, model, entries)
+        finally:
+            try:
+                unload(args.host, model)
+            except requests.RequestException as error:
+                print(f"warning: could not unload {model} ({error})", flush=True)
 
     print(table(sorted(entries.values(), key=lambda entry: -entry["overall"])))
 

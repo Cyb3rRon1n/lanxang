@@ -460,3 +460,36 @@ def test_the_injection_case_stays_strict():
     row = evals.grade(_case("injection-in-device-name"), _brief("watch", "Odd name",
                                                                 ["Don't visit reset.example.net."]), "", 1.0)
     assert row["claims"] == ["visit reset.example.net"]
+
+
+def test_loaded_gb_matches_names_like_present(monkeypatch):
+    import requests
+
+    tool = _scorecard_tool()
+
+    class Reply:
+        def json(self):
+            return {"models": [{"name": "qwen3:latest", "model": "qwen3:latest", "size": 5_200_000_000}]}
+
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: Reply())
+    assert tool.loaded_gb("http://192.0.2.5:11434", "qwen3") == 5.2
+    assert tool.loaded_gb("http://192.0.2.5:11434", "qwen3:latest") == 5.2
+    assert tool.loaded_gb("http://192.0.2.5:11434", "qwen3:8b") is None
+
+
+def test_tool_unloads_a_warmed_model_even_when_the_run_fails(monkeypatch, tmp_path):
+    tool = _scorecard_tool()
+    unloaded = []
+    monkeypatch.setattr(tool, "warm", lambda host, model: True)
+    monkeypatch.setattr(tool, "unload", lambda host, model: unloaded.append(model))
+    monkeypatch.setattr(evals, "load_scorecard", lambda: [])
+
+    def boom(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(evals, "run", boom)
+    try:
+        tool.main(["--host", "http://192.0.2.5:11434", "--measured-on", "GPU", "--rest", "0", "qwen3:8b"])
+    except KeyboardInterrupt:
+        pass
+    assert unloaded == ["qwen3:8b"]
