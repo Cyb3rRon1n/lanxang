@@ -91,6 +91,15 @@ class OllamaProvider(AIProvider):
 
         return chat_reply_from_dict(data)
 
+    def structured(self, system, payload, schema, timeout=None):
+
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": json.dumps(payload)}
+        ]
+
+        return self._parse(self._request(messages, schema, None, timeout=timeout))
+
     def _run_loop(self, messages, tools, schema, fallback=False):
         """
         Unlike AnthropicProvider, tools and the schema-constrained
@@ -162,7 +171,9 @@ class OllamaProvider(AIProvider):
 
         return self._parse(self._request(messages, schema, None))
 
-    def _request(self, messages, schema, ollama_tools):
+    def _request(self, messages, schema, ollama_tools, timeout=None):
+
+        timeout = timeout or self.timeout
 
         payload = {
             "model": self.model,
@@ -185,7 +196,7 @@ class OllamaProvider(AIProvider):
             response = requests.post(
                 f"{self.host}/api/chat",
                 json=payload,
-                timeout=self.timeout
+                timeout=timeout
             )
             response.raise_for_status()
         except requests.exceptions.ConnectionError as error:
@@ -195,7 +206,7 @@ class OllamaProvider(AIProvider):
             ) from error
         except requests.exceptions.Timeout as error:
             raise AIProviderError(
-                f"Ollama request timed out after {self.timeout}s."
+                f"Ollama request timed out after {timeout}s."
             ) from error
         except requests.exceptions.HTTPError as error:
             raise AIProviderError(

@@ -65,6 +65,12 @@ class AnthropicProvider(AIProvider):
 
         return chat_reply_from_dict(data)
 
+    def structured(self, system, payload, schema, timeout=None):
+
+        messages = [{"role": "user", "content": json.dumps(payload)}]
+
+        return self._parse(self._request(messages, schema, system, None, timeout=timeout))
+
     def _run_loop(self, messages, tools, schema, system_prompt, fallback=False):
         """
         Sends messages, and if the model asks to call a tool
@@ -133,7 +139,7 @@ class AnthropicProvider(AIProvider):
             "Lanxang gave up after too many tool calls without a final answer."
         )
 
-    def _request(self, messages, schema, system_prompt, anthropic_tools):
+    def _request(self, messages, schema, system_prompt, anthropic_tools, timeout=None):
 
         kwargs = {
             "model": self.model,
@@ -151,6 +157,9 @@ class AnthropicProvider(AIProvider):
 
         if anthropic_tools:
             kwargs["tools"] = anthropic_tools
+
+        if timeout:
+            kwargs["timeout"] = timeout
 
         try:
             return self.client.messages.create(**kwargs)

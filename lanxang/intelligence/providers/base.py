@@ -373,3 +373,14 @@ class AIProvider(ABC):
         raise NotImplementedError(
             f"{type(self).__name__} does not support conversational chat."
         )
+
+    def structured(self, system: str, payload: dict, schema: dict, timeout: int | None = None) -> dict:
+        """
+        One request, no tools: the system prompt, the payload as JSON, and
+        an answer constrained to schema, returned parsed. Backs the
+        security analyst. Not abstract, same reason as converse().
+        """
+
+        raise NotImplementedError(
+            f"{type(self).__name__} does not support structured requests."
+        )
