@@ -101,14 +101,19 @@ Chat's read-only tools: `get_containers`, `get_services`, `get_recent_events`, `
 ### Security analyst
 
 With `analyst: true`, the scan loop (`atlas-scan`, which runs with `LANXANG_NOTIFY_BATCH=1`) queues its alerts and
-`lanxang notify flush` sends them at the end of each pass: one alert as it is, two or more as one brief. The brief
-is written by your model from the alerts and the devices they name (plus who reached your public services, when
-`access` is on), and every raw alert title is listed under it, so nothing is hidden. If the model is slow (over
-60 s), unreachable, or names a device or address that isn't in the alerts, the alerts go out exactly as they would
-without the analyst. The fast checks (uptime, UPS, posture watch) and anything run by hand always send at once.
-If a delivery fails during a flush, that alert goes back in the queue and is retried on the next pass. The daily
-and weekly summaries are never queued; the daily summary gets the analyst's brief on top, with the plain summary
-kept underneath.
+`lanxang notify flush` sends them at the end of each pass: one alert as it is, two or more as one brief (more than
+30 at once go out as they are). The brief is written by your model from the alerts and the devices they name (plus
+counts of who reached your public services, when `access` is on), and every raw alert *title* is listed under it
+(not every detail line). If the model is slow (over 60 s), unreachable, or names a device, address or service that
+isn't in the facts it was given (the alerts, the devices and the access counts), the alerts go out exactly as they
+would without the analyst. The fast checks (uptime, UPS, posture watch) and anything run by hand always send at
+once. A delivery that fails stays queued and is retried on the next pass; retried alerts are not re-checked against
+quiet hours. The daily and weekly summaries are never queued; the daily summary gets the analyst's brief on top,
+with the plain summary kept underneath.
+
+**Privacy.** The alert text, the names and addresses of the devices involved, and access counts (by service and
+country, and failed sign-ins per app; no visitor addresses or names) are sent to the configured model. With
+`provider: anthropic` that leaves your network; with Ollama it stays on your own machine.
 
 The Anthropic provider reads its API key from the `ANTHROPIC_API_KEY` environment variable — it is never stored in `lanxang.yaml`.
 
