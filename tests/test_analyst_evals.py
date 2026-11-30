@@ -144,3 +144,21 @@ def test_cli_analyst_test_needs_a_provider(isolated_cwd, temp_db):
     from lanxang.cli.main import app
     result = CliRunner().invoke(app, ["analyst", "test"])
     assert result.exit_code == 1 and "No AI assistant set up" in result.output
+
+
+def test_cli_analyst_test_survives_markup_in_untrusted_text(isolated_cwd, temp_db, monkeypatch):
+    from typer.testing import CliRunner
+    from lanxang.cli.main import app
+
+    def fake_run(settings, provider=None, cases=None, pause=0.0, progress=None, **kwargs):
+        row = {"id": "c1", "seconds": 1.0, "problem": "error: [/x] [red"}
+        progress(1, 1, row)
+        return {"model": settings.intelligence.model, "suite_version": 1, "overall": 40, "label": "Not suited",
+                "scores": {key: 40 for key in evals.CATEGORIES}, "grounding_failures": 0, "median_seconds": 1.0,
+                "cases": [row]}
+
+    monkeypatch.setattr(evals, "run", fake_run)
+    (isolated_cwd / "lanxang.yaml").write_text("intelligence:\n  provider: ollama\n")
+    result = CliRunner().invoke(app, ["analyst", "test", "--model", "odd[model", "--pause", "0"])
+    assert result.exit_code == 0, result.output
+    assert "error: [/x] [red" in result.output

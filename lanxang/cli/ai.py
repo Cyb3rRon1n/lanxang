@@ -498,6 +498,8 @@ def analyst_test(
     reliable output - plus its speed. Changes nothing; the result is kept for Setup.
     """
 
+    from rich.markup import escape
+
     from lanxang.clock import utcnow
     from lanxang.intelligence import evals
     from lanxang.posture.store import PostureStore
@@ -515,7 +517,7 @@ def analyst_test(
 
     def progress(done, total, row):
         if not json_output:
-            console.print(f"{done}/{total} {row['id']}: {row['seconds']:.1f}s {row['problem'] or 'ok'}")
+            console.print(escape(f"{done}/{total} {row['id']}: {row['seconds']:.1f}s {row['problem'] or 'ok'}"))
 
     result = evals.run(settings, provider=provider, pause=pause, progress=progress)
     PostureStore().set_status(f"analyst_test:{settings.intelligence.model}", True, result, utcnow())
@@ -527,7 +529,7 @@ def analyst_test(
     for key, name in evals.CATEGORY_NAMES.items():
         console.print(f"{name}: {result['scores'][key]}")
     console.print(f"Speed: {result['median_seconds']}s per brief (median)")
-    console.print(f"[bold]{result['model']}: {result['overall']}/100 - {result['label']}[/bold]")
+    console.print(f"[bold]{escape(result['model'])}: {result['overall']}/100 - {escape(result['label'])}[/bold]")
 
 
 app.add_typer(analyst_app)
