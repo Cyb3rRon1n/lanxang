@@ -450,8 +450,10 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
         try:                                           # no chat panel while no AI is set up; times as Preferences says
             settings = load_config()
             web_render.AI_ON, web_render.DISPLAY = settings.intelligence.provider != "none", settings.display
+            web_render.AI_PROVIDER, web_render.AI_MODEL = settings.intelligence.provider, settings.intelligence.model
         except Exception:
             web_render.AI_ON, web_render.DISPLAY = True, None
+            web_render.AI_PROVIDER, web_render.AI_MODEL = "none", ""
 
         query = KnowledgeQueries()
 
