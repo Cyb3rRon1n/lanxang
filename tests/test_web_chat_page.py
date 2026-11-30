@@ -109,7 +109,7 @@ class FakeElement {
     this.disabled = false;
     this.hidden = false;
   }
-  appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  appendChild(child) { if (child.parent) child.remove(); child.parent = this; this.children.push(child); return child; }
   setAttribute(name, value) { this.attrs = this.attrs || {}; this.attrs[name] = value; }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((kid) => kid !== this); }
   append(...kids) { kids.forEach((kid) => this.children.push(kid)); }
@@ -251,6 +251,7 @@ const texts = (el) => el.children.map((kid) => kid.className + "=" + kid.textCon
   check(log.children[0].children[0].textContent === "You", "user bubble labelled You");
   const thinking = log.children[1];
   check(thinking.className === "bubble lanxang thinking", "thinking class, got " + thinking.className);
+  check(thinking.attrs["role"] === "status", "thinking bubble has role=status");
   check(thinking.attrs["aria-live"] === "polite", "thinking bubble is a polite live region");
   check(thinking.children[0].textContent === "Lanxang", "thinking bubble labelled Lanxang");
   check(thinking.children[1].children[0].textContent === "Lanxang is thinking", "thinking text");
@@ -268,6 +269,16 @@ const texts = (el) => el.children.map((kid) => kid.className + "=" + kid.textCon
   const saved = JSON.parse(sessionStorage.getItem("atlasChatLog"));
   check(saved.length === 2 && saved[1].via === "via qwen3:8b \\u00b7 on your network", "via saved for restore");
   check(!JSON.stringify(saved).includes("thinking"), "thinking bubble never saved");
+
+  // a plan reply keeps the via line last, after the plan title and steps
+  global.fetch = async () => ({ok: true, status: 200, redirected: false, json: async () => ({session: "s", text: "plan",
+    plan: {summary: "fix", steps: [{action: {type: "t", target: "a", command: "c"}, rationale: "r"}]}})});
+  elements["ask"].value = "plan please";
+  await send();
+  const planned = log.children[log.children.length - 1];
+  check(planned.children[planned.children.length - 1].className === "via", "via line is last in a plan reply");
+  check(planned.children.filter((kid) => kid.className === "via").length === 1, "exactly one via line");
+  log.children.length = 2;
 
   // cloud provider wording, and an error reply gets no model line
   elements["log"].dataset = {provider: "anthropic", model: "claude-x"};

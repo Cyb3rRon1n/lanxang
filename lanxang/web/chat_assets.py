@@ -155,6 +155,7 @@ function bubble(text, who, restoring, via) {
     line.className = "via";
     line.textContent = via;
     div.appendChild(line);
+    div.viaLine = line;
   }
   log.appendChild(div);
   div.scrollIntoView({block: "end"});
@@ -166,6 +167,7 @@ function bubble(text, who, restoring, via) {
 function thinkingBubble() {
   const div = document.createElement("div");
   div.className = "bubble lanxang thinking";
+  div.setAttribute("role", "status");
   div.setAttribute("aria-live", "polite");
   const name = document.createElement("div");
   name.className = "who";
@@ -264,6 +266,7 @@ async function sendText(message, useTools = true) {
     } else if (data.action) {
       renderSteps(reply, [{action: data.action, rationale: ""}]);
     }
+    if (reply.viaLine) reply.appendChild(reply.viaLine);   // the model line goes last, after any plan
   } catch (error) { stopThinking(); bubble("Request failed: " + error, "lanxang"); }
   finally { stopThinking(); sendButton.disabled = false; newChat.disabled = false; }
 }
