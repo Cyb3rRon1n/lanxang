@@ -201,3 +201,15 @@ def test_summaries_skip_the_scan_loop_outbox(temp_db, isolated_cwd, monkeypatch)
     on = LanxangConfig(notify={"timezone": "America/New_York", "daily_summary": "08:00",
                                "ntfy": {"url": "https://ntfy.example.org", "topic": "t"}})
     assert summary.run_daily(on, PostureStore(temp_db), NOW, sources=_sources(NOW)) and len(sent) == 1
+
+
+def test_the_weekly_summary_skips_the_scan_loop_outbox(temp_db, isolated_cwd, monkeypatch):
+    from lanxang import notify
+    from lanxang.posture.store import PostureStore
+    from tests.test_weekly_summary import SUNDAY_EVENING as sunday, _sources as weekly_sources
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda *a: pytest.fail("went through the outbox"))
+    monkeypatch.setattr(notify, "send_now", lambda config, text: sent.append(text) or (True, ""))
+    on = LanxangConfig(notify={"timezone": "America/Detroit", "ntfy": {"url": "https://ntfy.example.org", "topic": "t"}})
+    assert summary.run(on, PostureStore(temp_db), sunday, sources=weekly_sources(sunday)) and len(sent) == 1
+    assert sent[0].key == "summary:weekly"
