@@ -184,18 +184,20 @@ def _update_row(row, now):
         name += (' <span class="ubadge err">couldn\'t check</span>'
                  f'<br><span class="muted">{_esc(row["error"])}</span>')
     if not payload:                                   # never answered: only the reason
-        return (f'<tr class="bad"><td>{name}</td><td colspan="6" class="muted">no answer yet</td>'
-                f'<td>{when(row["checked_at"], now)}</td></tr>')
+        return (f'<tr class="bad"><td data-label="Machine">{name}</td><td colspan="6" class="muted" data-label="Status">no answer yet</td>'
+                f'<td data-label="Checked">{when(row["checked_at"], now)}</td></tr>')
     restart = "-"
     if payload.get("reboot_required"):
         why = ", ".join(payload.get("reboot_packages") or [])
         restart = '<span class="ubadge restart">restart</span>' + (f" ({_esc(why)})" if why else "")
     security = payload.get("security")
 
-    return (f'<tr class="{level}"><td>{name}</td><td>{_esc(payload.get("os") or "-")}</td><td>{_waiting(payload)}</td>'
-            f'<td class="sec">{"-" if ha or security is None else security}</td>'
-            f'<td class="last">{"-" if ha else _days_ago(payload.get("last_upgrade"), now)}</td><td>{restart}</td>'
-            f'<td>{AUTO_WORDS.get(payload.get("auto_updates"), "-")}</td><td>{when(row["checked_at"], now)}</td></tr>')
+    return (f'<tr class="{level}"><td data-label="Machine">{name}</td><td data-label="OS">{_esc(payload.get("os") or "-")}</td>'
+            f'<td data-label="Waiting">{_waiting(payload)}</td>'
+            f'<td class="sec" data-label="Security">{"-" if ha or security is None else security}</td>'
+            f'<td class="last" data-label="Last updated">{"-" if ha else _days_ago(payload.get("last_upgrade"), now)}</td>'
+            f'<td data-label="Restart needed">{restart}</td><td data-label="Auto-updates">{AUTO_WORDS.get(payload.get("auto_updates"), "-")}</td>'
+            f'<td data-label="Checked">{when(row["checked_at"], now)}</td></tr>')
 
 
 def render_updates(rows, now=None):
@@ -205,7 +207,7 @@ def render_updates(rows, now=None):
         return ""
     now = now or utcnow()
     body = "".join(_update_row(row, now) for row in rows)
-    table = ('<div class="table-wrap"><table><thead><tr><th>Machine</th><th>OS</th><th>Waiting</th><th>Security</th>'
+    table = ('<div class="table-wrap"><table class="stack"><thead><tr><th>Machine</th><th>OS</th><th>Waiting</th><th>Security</th>'
              '<th>Last updated</th><th>Restart needed</th><th>Auto-updates</th><th>Checked</th></tr></thead>'
              f'<tbody>{body}</tbody></table></div>') if body else (
         '<p class="muted">No machines checked yet — add them on the <a href="/settings#updates">Setup page</a>, '

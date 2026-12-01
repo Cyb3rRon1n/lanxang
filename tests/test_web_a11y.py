@@ -192,7 +192,7 @@ def test_sightings_table_drops_the_id_when_it_is_just_the_mac():
     own = dict(mac_only["sightings"][0], id=11, source="unifi", external_id="65f0c0ffee")
     both = device(1, "pixel", sightings=[mac_only["sightings"][0], own])
     html = render_device_page(both, [both])
-    assert "<th>ID</th>" in html and "<td>65f0c0ffee</td>" in html and "AA-BB-CC-DD-EE-01" not in html
+    assert "<th>ID</th>" in html and '<td data-label="ID">65f0c0ffee</td>' in html and "AA-BB-CC-DD-EE-01" not in html
 
 
 def test_alerts_page_hides_empty_section_headings():

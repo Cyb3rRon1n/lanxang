@@ -105,10 +105,10 @@ def render_access_page(summary, window, home_ips=(), enabled=True, user_places=(
         p = people.setdefault(key, {**l, "count": 0, "failed": 0})
         p["count" if l["ok"] else "failed"] += 1
     people_rows = "".join(
-        f'<tr><td>{_esc(p["user"])}</td><td>{_esc(p["app"])}</td><td>{_esc(_place(p))}'
-        + (' <span class="tag home">home</span>' if is_home(p) else "") + f'</td><td>{_esc(p.get("org") or "-")}</td>'
-        f'<td>{p["count"]}' + (f' <span class="tag bad">{p["failed"]} failed</span>' if p["failed"] else "")
-        + f'</td><td>{when(p["time"])}</td></tr>' for p in people.values())
+        f'<tr><td data-label="User">{_esc(p["user"])}</td><td data-label="App">{_esc(p["app"])}</td><td data-label="From">{_esc(_place(p))}'
+        + (' <span class="tag home">home</span>' if is_home(p) else "") + f'</td><td data-label="Provider">{_esc(p.get("org") or "-")}</td>'
+        f'<td data-label="Sign-ins">{p["count"]}' + (f' <span class="tag bad">{p["failed"]} failed</span>' if p["failed"] else "")
+        + f'</td><td data-label="Latest">{when(p["time"])}</td></tr>' for p in people.values())
 
     groups = {}
     for v in anonymous:
@@ -121,8 +121,9 @@ def render_access_page(summary, window, home_ips=(), enabled=True, user_places=(
         for s, n in v["services"].items():
             g["services"][s] = g["services"].get(s, 0) + n
     anon_rows = "".join(
-        f'<tr><td>{_esc(place)}</td><td>{_esc(org)}</td><td>{g["ips"]}</td><td>{g["requests"]}'
-        + (f' <span class="tag bad">{g["denied"]} denied</span>' if g["denied"] else "") + "</td><td>"
+        f'<tr><td data-label="From">{_esc(place)}</td><td data-label="Provider">{_esc(org)}</td><td data-label="IPs">{g["ips"]}</td>'
+        f'<td data-label="Requests">{g["requests"]}'
+        + (f' <span class="tag bad">{g["denied"]} denied</span>' if g["denied"] else "") + '</td><td data-label="Services hit">'
         + _esc(", ".join(s for s, _ in sorted(g["services"].items(), key=lambda kv: -kv[1])[:3])) + "</td></tr>"
         for (place, org), g in sorted(groups.items(), key=lambda kv: -kv[1]["requests"])[:60])
 
@@ -141,10 +142,11 @@ def render_access_page(summary, window, home_ips=(), enabled=True, user_places=(
         'Confirm it was them, or investigate.</p>' + review_rows + "</section>") if reviews else ""
     normal = [p for p in user_places if p["status"] != "review"]
     normal_card = (
-        f'<details class="acard"><summary>Normal places ({len(normal)})</summary><table><thead><tr><th>User</th><th>Place'
+        f'<details class="acard"><summary>Normal places ({len(normal)})</summary><table class="stack"><thead><tr><th>User</th><th>Place'
         '</th><th>How</th><th>Last seen</th></tr></thead><tbody>' + "".join(
-            f'<tr><td>{_esc(p["user"])}</td><td>{_esc(p["label"])}</td><td>{"you confirmed" if p["status"] == "confirmed" else "learned"}'
-            f'</td><td>{when(p["last_seen"])}</td></tr>' for p in normal) + "</tbody></table></details>") if normal else ""
+            f'<tr><td data-label="User">{_esc(p["user"])}</td><td data-label="Place">{_esc(p["label"])}</td>'
+            f'<td data-label="How">{"you confirmed" if p["status"] == "confirmed" else "learned"}'
+            f'</td><td data-label="Last seen">{when(p["last_seen"])}</td></tr>' for p in normal) + "</tbody></table></details>") if normal else ""
     confirm_js = ("<script>document.querySelectorAll('[data-confirm-user]').forEach((b) => b.addEventListener('click', async () => {"
                   " b.disabled = true; try { const r = await fetch('/api/access/known', {method: 'POST', credentials: 'same-origin',"
                   " headers: {'Content-Type': 'application/json'}, body: JSON.stringify({user: b.dataset.confirmUser,"
@@ -162,13 +164,13 @@ def render_access_page(summary, window, home_ips=(), enabled=True, user_places=(
           f'<span>{len(visitors) - len(outside)} home/LAN IPs not drawn</span></div></div>'
         + '<section class="acard"><h2>Signed-in people</h2><p class="why">Sign-ins and failed attempts from the apps\' own '
           'logs (Authelia, Jellyfin, Audiobookshelf, Kavita), with where they came from.</p>'
-        + (f'<table><thead><tr><th>User</th><th>App</th><th>From</th><th>Provider</th><th>Sign-ins</th><th>Latest</th></tr>'
+        + (f'<table class="stack"><thead><tr><th>User</th><th>App</th><th>From</th><th>Provider</th><th>Sign-ins</th><th>Latest</th></tr>'
            f'</thead><tbody>{people_rows}</tbody></table>' if people_rows else '<p class="muted">No sign-ins in this window.</p>')
         + "</section>"
         + f'<section class="acard"><h2>Anonymous visitors ({plural(len(anonymous), "IP")})</h2><p class="why">Requests from IPs that '
           'never signed in — link previews, bots and scanners, or people who only reached a login page. Grouped by place '
           'and provider.</p>'
-        + (f'<table><thead><tr><th>From</th><th>Provider</th><th>IPs</th><th>Requests</th><th>Services hit</th></tr></thead>'
+        + (f'<table class="stack"><thead><tr><th>From</th><th>Provider</th><th>IPs</th><th>Requests</th><th>Services hit</th></tr></thead>'
            f'<tbody>{anon_rows}</tbody></table>' if anon_rows else '<p class="muted">No anonymous visitors in this window.</p>')
         + "</section>"
         + normal_card + confirm_js

@@ -6,6 +6,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Changed
+- Tables fit a phone: under 600px wide each row becomes a card with the column names as labels, so nothing is cut
+  off on the right. Covers Triage, a device's "Where Lanxang saw it", Uptime (checks, Internet, heartbeats), the
+  cabling port map and patch panels, Updates on Servers, the Visitors page, and the discovery tables on Overview.
+  Desktop layout is unchanged.
 - The Setup page is easier to scan: each integration is one folded row (name, on/off and what it's connected to,
   like "2 switches" or "daily at 08:00"), grouped under Alerts, Your network gear and Extras. Click a row to open its
   form; links such as `/settings#proxmox` open that card. The "What's on your network?" picker folds once you've
