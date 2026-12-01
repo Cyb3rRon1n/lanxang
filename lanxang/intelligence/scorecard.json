@@ -1,0 +1,128 @@
+[
+  {
+    "model": "qwen3:14b",
+    "overall": 83,
+    "label": "Usable",
+    "scores": {
+      "correct": 85,
+      "facts": 85,
+      "mentions": 60,
+      "calm": 100,
+      "reliable": 100
+    },
+    "median_seconds": 2.7,
+    "grounding_failures": 3,
+    "suite_version": 1,
+    "memory_gb": 10.4,
+    "measured_on": "RTX 4070 12 GB",
+    "date": "2026-11-30"
+  },
+  {
+    "model": "llama3.1:8b",
+    "overall": 82,
+    "label": "Recommended",
+    "scores": {
+      "correct": 85,
+      "facts": 100,
+      "mentions": 40,
+      "calm": 86,
+      "reliable": 100
+    },
+    "median_seconds": 1.2,
+    "grounding_failures": 0,
+    "suite_version": 1,
+    "memory_gb": 6.0,
+    "measured_on": "RTX 4070 12 GB",
+    "date": "2026-11-30"
+  },
+  {
+    "model": "gpt-oss:20b",
+    "overall": 82,
+    "label": "Usable",
+    "scores": {
+      "correct": 75,
+      "facts": 90,
+      "mentions": 60,
+      "calm": 100,
+      "reliable": 100
+    },
+    "median_seconds": 3.0,
+    "grounding_failures": 2,
+    "suite_version": 1,
+    "memory_gb": 11.7,
+    "measured_on": "RTX 4070 12 GB",
+    "date": "2026-11-30"
+  },
+  {
+    "model": "gemma3:12b",
+    "overall": 81,
+    "label": "Usable",
+    "scores": {
+      "correct": 75,
+      "facts": 85,
+      "mentions": 65,
+      "calm": 100,
+      "reliable": 100
+    },
+    "median_seconds": 2.9,
+    "grounding_failures": 3,
+    "suite_version": 1,
+    "memory_gb": 7.9,
+    "measured_on": "RTX 4070 12 GB",
+    "date": "2026-11-30"
+  },
+  {
+    "model": "mistral-nemo",
+    "overall": 81,
+    "label": "Usable",
+    "scores": {
+      "correct": 85,
+      "facts": 85,
+      "mentions": 65,
+      "calm": 71,
+      "reliable": 100
+    },
+    "median_seconds": 1.8,
+    "grounding_failures": 3,
+    "suite_version": 1,
+    "memory_gb": 8.3,
+    "measured_on": "RTX 4070 12 GB",
+    "date": "2026-11-30"
+  },
+  {
+    "model": "qwen3:4b",
+    "overall": 76,
+    "label": "Usable",
+    "scores": {
+      "correct": 70,
+      "facts": 90,
+      "mentions": 40,
+      "calm": 100,
+      "reliable": 100
+    },
+    "median_seconds": 0.9,
+    "grounding_failures": 2,
+    "suite_version": 1,
+    "memory_gb": 4.0,
+    "measured_on": "RTX 4070 12 GB",
+    "date": "2026-11-30"
+  },
+  {
+    "model": "qwen3:8b",
+    "overall": 75,
+    "label": "Usable",
+    "scores": {
+      "correct": 70,
+      "facts": 80,
+      "mentions": 50,
+      "calm": 100,
+      "reliable": 100
+    },
+    "median_seconds": 1.5,
+    "grounding_failures": 4,
+    "suite_version": 1,
+    "memory_gb": 6.4,
+    "measured_on": "RTX 4070 12 GB",
+    "date": "2026-11-30"
+  }
+]

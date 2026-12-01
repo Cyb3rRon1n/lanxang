@@ -16,6 +16,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   with a verdict, and the daily summary gets a brief on top. Runs on your own model (Ollama) or Anthropic; any
   failure, or a brief naming something that isn't in the facts it was given, sends the alerts exactly as before. New
   `lanxang notify flush` ends each scan pass.
+- **`lanxang analyst test`** rates any model as the security analyst: 20 made-up incidents, graded without an AI
+  judge (right call, sticks to facts, catches what matters, stays calm, reliable output, speed), with a score out of
+  100 and a rating. Lanxang ships ratings measured on an RTX 4070.
 - A GitHub link at the foot of the sidebar opens the project page in a new tab; hovering it shows the running
   version.
 - Update status (step 1, read-only): a new **Updates** section on the Hosts page shows, per machine, the updates and

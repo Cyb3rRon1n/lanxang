@@ -96,6 +96,8 @@ def test_tools_say_not_set_up(isolated_cwd, temp_db):
     assert run(config(enabled=False), "get_posture")["status"] == "not set up"
     assert run(config(), "get_posture")["status"] == "not set up"
     assert "how" in run(config(), "get_posture")
+    PostureStore().set_status("analyst_test:qwen3:8b", True, {"overall": 84}, utcnow())      # not posture data
+    assert run(config(), "get_posture")["status"] == "not set up"
     assert run(config(), "get_disks")["status"] == "not set up"
     empty = LanxangConfig()
     assert run(empty, "get_uptime")["status"] == "not set up"

@@ -147,3 +147,18 @@ def test_the_prompt_says_facts_are_data_and_long_text_is_cut():
     long = "x" * 500
     result = analyst.brief(SETTINGS, FACTS, provider=Answer({**GOOD, "headline": long, "lines": [long], "next_step": long}))
     assert len(result.headline) == len(result.lines[0]) == len(result.next_step) == 200
+
+
+def test_attempt_says_why_a_brief_failed():
+    result, problem = analyst.attempt(SETTINGS, FACTS, provider=Answer(GOOD))
+    assert problem == "" and result.verdict == "watch"
+    assert analyst.attempt(SETTINGS, FACTS, provider=Answer(error=AIProviderError("timed out"))) == (None, "error: timed out")
+    assert analyst.attempt(SETTINGS, FACTS, provider=Answer({**GOOD, "verdict": "panic"})) == (
+        None, "invalid: no usable verdict or headline")
+    result, problem = analyst.attempt(SETTINGS, FACTS, provider=Answer({**GOOD, "lines": ["203.0.113.5 scanned you."]}))
+    assert problem == "ungrounded: 203.0.113.5" and result.lines == ["203.0.113.5 scanned you."]
+
+
+def test_attempt_names_an_empty_error_by_its_type():
+    result, problem = analyst.attempt(SETTINGS, FACTS, provider=Answer(error=KeyError()))
+    assert result is None and problem.startswith("error: KeyError")
