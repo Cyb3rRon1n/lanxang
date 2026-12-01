@@ -11,7 +11,9 @@ Limit: a convention, not per-model data - a switch with an unusual panel
 (ports numbered top row first, SFP cages left) needs a per-model override.
 """
 
+import os
 import re
+import string
 
 
 LOGICAL = re.compile(r"^(po|port-channel|ch|lag|bond|vlan|tunnel|loopback|lo|br)[\s\d/]*$", re.IGNORECASE)
@@ -33,10 +35,42 @@ def _label(name, rank):
     return f"S{digits}" if name.upper().startswith("SFP") else digits
 
 
-def _from_rows(ports, rows):
+def short_labels(names):
+    """{name: a label of about three characters, distinct across names} for a machine's ports: what follows the
+    shared prefix and its letters (eno1, enp5s0 -> 1, 5s0), its end or start, else longer when those collide."""
+
+    names = list(dict.fromkeys(names))
+    prefix = os.path.commonprefix(names) if len(names) > 1 else ""
+    rest = {name: name[len(prefix):] or name for name in names}
+    core = {name: part.lstrip(string.ascii_letters) or part for name, part in rest.items()}
+
+    for labels in ({n: p[-3:] for n, p in core.items()}, {n: p[:3] for n, p in core.items()}, core, rest):
+        if len(set(labels.values())) == len(labels):
+            return labels
+
+    return {name: name for name in names}
+
+
+def with_late(ports, rows):
+    """A saved layout's rows plus the ports it doesn't place yet, at the end of the last row."""
+
+    rows = [list(row) for row in rows]
+    placed_names = {item[4:] if item.startswith("sfp:") else item for row in rows for item in row}
+    late = sorted((name for name in ports if name not in placed_names and not LOGICAL.match(name)),
+                  key=lambda name: (int(NUMBER.search(name).group(1)) if NUMBER.search(name) else 0, name))
+    if late:
+        if not rows:
+            rows.append([])
+        rows[-1] += late
+
+    return rows
+
+
+def _from_rows(ports, rows, extras=None):
     """The operator's exact front panel (cabling.yaml faceplates): wins over the convention below."""
 
     placed, seen = [], set()
+    rows = with_late(ports, rows) if extras is not None else rows    # a saved layout
 
     for row_number, row in enumerate(rows):
         x = 0.0
@@ -44,13 +78,24 @@ def _from_rows(ports, rows):
             if item == "-":
                 x += GAP
                 continue
+            if item.startswith("extra:"):
+                label = (extras or {}).get(item[6:], {}).get("label", "")
+                placed.append({"name": item, "label": label, "row": row_number, "x": x, "cage": False,
+                               "extra": True, "up": False, "speed": 0})
+                x += 1
+                continue
             cage = item.startswith("sfp:")
             name = item[4:] if cage else item
             info = ports.get(name, {})
             number = NUMBER.search(name)
             label = (f"SFP {number.group(1)}" if number else "SFP") if cage else _label(name, 0)
-            placed.append({"name": name, "label": label, "row": row_number, "x": x, "cage": cage,
-                           "up": bool(info.get("up")), "speed": int(info.get("speed") or 0)})
+            cell = {"name": name, "label": label, "row": row_number, "x": x, "cage": cage,
+                    "up": bool(info.get("up")), "speed": int(info.get("speed") or 0)}
+            if extras is not None and name not in ports:
+                cell["seen"] = False
+            elif extras is not None:
+                cell["seen"] = True
+            placed.append(cell)
             seen.add(name)
             x += 1
 
@@ -63,11 +108,12 @@ def _from_rows(ports, rows):
     }
 
 
-def physical_layout(ports, rows=None):
-    """{port: {"index", "up", "speed"}} -> {"rows", "width", "ports": [{name, label, row, x, up, speed, cage}], "logical": [names]}"""
+def physical_layout(ports, rows=None, extras=None):
+    """extras = {id: {"label"}} for a saved layout (adds extra:<id> cells, "seen" flags, appends new ports).
+    {port: {"index", "up", "speed"}} -> {"rows", "width", "ports": [{name, label, row, x, up, speed, cage}], "logical": [names]}"""
 
     if rows:
-        return _from_rows(ports, rows)
+        return _from_rows(ports, rows, extras)
 
     physical, logical = [], []
 

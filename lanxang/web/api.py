@@ -229,12 +229,67 @@ def handle(method, path, body=None):
         if path.startswith("/api/advisor/"):
             from lanxang.web.advisor_page import handle_post
             return handle_post(path, body) or NOT_FOUND
+        if path in ("/api/cabling/layout", "/api/cabling/layout/delete"):
+            return _cabling_layout(path, body)
         if path.startswith("/api/settings/"):
             from lanxang.web.settings_page import handle_post
             return handle_post(path, body)
         return _post(path, body)
 
     return None
+
+
+def _cabling_layout(path, body):
+    """The Cabling page's back-panel editor: save one box's layout (box None = a new hand-made box) or delete it."""
+
+    from lanxang.wiring import layouts
+    from lanxang.wiring.cabling import load_cabling
+    from lanxang.wiring.store import WiringStore
+
+    if not isinstance(body, dict):
+        return 400, {"error": "expected a JSON object"}
+
+    saved, box = layouts.load(), body.get("box")
+
+    if path.endswith("/delete"):
+        if not isinstance(box, str) or box not in saved:
+            return 400, {"error": "no saved layout for that box"}
+        layouts.delete(box)
+        return 200, {"ok": True, "box": box}
+
+    latest = WiringStore().latest(1)
+    servers = (latest[0]["raw"].get("servers") or {}) if latest else {}
+
+    if box is None:
+        raw = latest[0]["raw"] if latest else {}
+        taken = [*(raw.get("switches") or {}), *(d.get("name") for d in (raw.get("unifi") or {}).get("devices") or []),
+                 *(s.get("name") for s in servers.values()), *(layout["name"] for layout in saved.values())]
+        wanted = body.get("name").strip().lower() if isinstance(body.get("name"), str) else None
+        if wanted and wanted in {str(name).strip().lower() for name in taken if name}:
+            return 400, {"error": "a box with that name already exists"}
+        box = layouts.new_box_id(body.get("name"), {**saved, **servers})
+    elif not isinstance(box, str) or (box not in saved and box not in servers):
+        return 400, {"error": "unknown box"}
+
+    names = {name for name in (body.get("name"), (servers.get(box) or {}).get("name"), (saved.get(box) or {}).get("name"))
+             if isinstance(name, str)}
+    if names & set(load_cabling(load_config().wiring.cabling_file)["faceplates"]):
+        return 409, {"error": "this box's panel is set in cabling.yaml"}
+
+    reported = [port.get("name") for port in (servers.get(box) or {}).get("ports") or [] if not port.get("extra")]
+    clean, why = layouts.validate(box, {key: body.get(key) for key in ("name", "rows", "extras")}, reported)
+
+    if not clean:
+        return 400, {"error": why}
+
+    replaces = body.get("replaces")                # "Use the old layout": the old machine name's layout goes
+    if replaces is not None and not (isinstance(replaces, str) and replaces.startswith("upd:") and replaces in saved
+                                     and replaces not in servers and replaces != box):
+        return 400, {"error": "replaces must be a saved layout of a machine no longer reported"}
+
+    layouts.save(box, clean, replaces)
+
+    return 200, {"ok": True, "box": box}
 
 
 def _wiring_refresh():

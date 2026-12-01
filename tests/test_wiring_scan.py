@@ -111,3 +111,101 @@ def test_scan_passes_update_ports_to_the_map(temp_db, tmp_path, monkeypatch):
     run_scan(settings, WiringStore(), [], env={}, collect=lambda *a, **k: SWITCH_RESULT)
     latest = WiringStore().latest(5)
     assert len(latest) == 2 and not [n for n in latest[0]["snapshot"]["nodes"] if n["id"].startswith("srv:")]
+
+
+def _port(name, mac, up=True):
+    return {"name": name, "mac": mac, "perm_mac": None, "speed": 1000 if up else None, "up": up, "bus": None,
+            "master": None, "master_mac": None}
+
+
+def test_raw_keeps_the_servers(temp_db, isolated_cwd, tmp_path):
+    from lanxang.updates import UpdateStore
+
+    ports = [_port("eno1", "00:00:5e:00:53:01"), _port("eno2", "00:00:5e:00:53:02", up=False)]
+    UpdateStore().save("pve1", "ssh", {"ports": ports}, "", datetime(2026, 1, 1))
+    settings = LanxangConfig(wiring=_settings(tmp_path).wiring, updates={"hosts": [{"name": "pve1", "host": "192.0.2.11"}]})
+    run_scan(settings, WiringStore(), [], env={}, collect=lambda *a, **k: SWITCH_RESULT)
+    server = WiringStore().latest(1)[0]["raw"]["servers"]["upd:pve1"]
+    assert [p["name"] for p in server["ports"]] == ["eno1", "eno2"]
+
+
+NAS = [{"id": 7, "name": "nas", "sightings": [{"mac": "00:00:5e:00:53:09"}, {"mac": "00:00:5e:00:53:0a"}]}]
+
+ON_PORT_9 = {**SWITCH_RESULT, "ports": {"gi9": {"index": 57, "up": True, "speed": 1000, "alias": ""}},
+             "fdb": [{"port": "gi9", "mac": "00:00:5e:00:53:09", "vlan": 1}]}
+
+
+def _hand_box(box_id, name):
+    from lanxang.wiring import layouts
+
+    layouts.save(box_id, {"name": name, "rows": [["extra:eth0"]],
+                          "extras": {"eth0": {"label": "eth0", "device_id": "7"}}})
+
+
+def test_hand_port_linked_to_a_device_matches_its_mac(temp_db, isolated_cwd, tmp_path):
+    from lanxang.wiring.scan import hand_servers
+    from lanxang.wiring import layouts
+
+    _hand_box("box:attic-nas", "attic-nas")
+    result = run_scan(_settings(tmp_path), WiringStore(), NAS, env={}, collect=lambda *a, **k: ON_PORT_9)
+    link = result["snapshot"]["links"][0]
+    assert (link["a_port"], link["b"], link["b_port"]) == ("gi9", "srv:box:attic-nas", "eth0")
+    ports = hand_servers(layouts.load(), NAS)["box:attic-nas"]["ports"]
+    assert [(p["name"], p["mac"]) for p in ports] == [("eth0", "00:00:5e:00:53:09"), ("eth0", "00:00:5e:00:53:0a")]
+
+
+def test_device_linked_twice_is_ambiguous(temp_db, isolated_cwd, tmp_path):
+    from lanxang.wiring.scan import hand_servers
+    from lanxang.wiring import layouts
+
+    _hand_box("box:attic-nas", "attic-nas")
+    _hand_box("box:shed-nas", "shed-nas")
+    assert hand_servers(layouts.load(), NAS) == {}
+    result = run_scan(_settings(tmp_path), WiringStore(), NAS, env={}, collect=lambda *a, **k: ON_PORT_9)
+    assert result["snapshot"]["links"][0]["b"] == "h:00:00:5e:00:53:09"
+    assert not [n for n in result["snapshot"]["nodes"] if n["id"].startswith("srv:")]
+
+
+def test_bad_layout_settings_never_fail_the_scan(temp_db, isolated_cwd, tmp_path, monkeypatch):
+    (isolated_cwd / "inventory").mkdir(exist_ok=True)
+    (isolated_cwd / "inventory" / "settings.yaml").write_text("cabling:\n  layouts: [not, a, map]\n")
+    assert run_scan(_settings(tmp_path), WiringStore(), NAS, env={}, collect=lambda *a, **k: ON_PORT_9)
+
+    _hand_box("box:attic-nas", "attic-nas")
+
+    def broken(*a, **k):
+        raise RuntimeError("settings unreadable")
+
+    monkeypatch.setattr("lanxang.wiring.layouts.load", broken)
+    result = run_scan(_settings(tmp_path), WiringStore(), NAS, env={}, collect=lambda *a, **k: ON_PORT_9)
+    assert not [n for n in result["snapshot"]["nodes"] if n["id"].startswith("srv:")]
+
+
+def test_renamed_machine_layout_is_no_ghost_server(temp_db, isolated_cwd, tmp_path):
+    from lanxang.wiring import layouts
+
+    layouts.save("upd:old-nas", {"name": "old-nas", "rows": [["extra:eth0"]],
+                                 "extras": {"eth0": {"label": "eth0", "device_id": "7"}}})
+    result = run_scan(_settings(tmp_path), WiringStore(), NAS, env={}, collect=lambda *a, **k: ON_PORT_9)
+    assert not [n for n in result["snapshot"]["nodes"] if n["id"].startswith("srv:")]
+    assert "upd:old-nas" not in WiringStore().latest(1)[0]["raw"]["servers"]
+
+
+def test_hand_port_never_steals_a_script_reported_mac(temp_db, isolated_cwd, tmp_path):
+    from lanxang.updates import UpdateStore
+
+    UpdateStore().save("pve1", "ssh", {"ports": [_port("eno1", "00:00:5e:00:53:09")]}, "", datetime(2026, 1, 1))
+    _hand_box("box:attic-nas", "attic-nas")
+    settings = LanxangConfig(wiring=_settings(tmp_path).wiring, updates={"hosts": [{"name": "pve1", "host": "192.0.2.11"}]})
+    result = run_scan(settings, WiringStore(), NAS, env={}, collect=lambda *a, **k: ON_PORT_9)
+    link = result["snapshot"]["links"][0]
+    assert (link["b"], link["b_port"]) == ("srv:upd:pve1", "eno1")
+    hand = WiringStore().latest(1)[0]["raw"]["servers"]["box:attic-nas"]["ports"]
+    assert [p["mac"] for p in hand] == ["00:00:5e:00:53:0a"]
+
+
+def test_unplaced_extras_never_join_matching():
+    from lanxang.wiring.scan import hand_servers
+
+    saved = {"box:a": {"name": "a", "rows": [], "extras": {"eth0": {"label": "eth0", "device_id": "7"}}}}
+    assert hand_servers(saved, NAS) == {}

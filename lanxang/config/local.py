@@ -109,7 +109,13 @@ def read_settings():
 
 def save_settings(patch):
 
-    _write(SETTINGS_FILE, yaml.safe_dump(_merge(read_settings(), patch), sort_keys=False), 0o644)
+    write_settings(_merge(read_settings(), patch))
+
+
+def write_settings(data):
+    """Replace the whole settings file in one atomic write (no merge)."""
+
+    _write(SETTINGS_FILE, yaml.safe_dump(data, sort_keys=False), 0o644)
 
 
 def locked(path):

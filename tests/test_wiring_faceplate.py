@@ -38,3 +38,25 @@ def test_operator_rows_win_and_place_cages():
     assert by[("gi27", False)]["x"] == 1.5 and by[("gi27", True)]["x"] == 2.5
     assert by[("gi27", True)]["label"] == "SFP 27"
     assert layout["logical"] == ["Po1"]
+
+
+def test_layout_keeps_unseen_and_appends_new_ports():
+    ports = {"eno1": {"up": True, "speed": 1000}, "eno9": {"up": False, "speed": 0}, "bond0": {"up": True}}
+    layout = physical_layout(ports, [["eno1", "-", "gone0"]], extras={})
+    by = {p["name"]: p for p in layout["ports"]}
+    assert by["gone0"]["seen"] is False and by["eno1"]["seen"] is True
+    assert by["eno9"]["seen"] is True and by["eno9"]["row"] == 0 and by["eno9"]["x"] == 2.5
+    assert layout["logical"] == ["bond0"]
+
+
+def test_extra_items_render_with_their_label():
+    layout = physical_layout({"eno1": {"up": True}}, [["eno1", "extra:a1"]], extras={"a1": {"label": "Mgmt"}})
+    cell = layout["ports"][1]
+    assert cell["name"] == "extra:a1" and cell["label"] == "Mgmt" and cell["extra"] is True
+    assert cell["up"] is False and cell["speed"] == 0
+
+
+def test_late_ports_are_in_numeric_order():
+    ports = {name: {"up": True} for name in ["eno1", "eno10", "eno2"]}
+    layout = physical_layout(ports, [["eno1"]], extras={})
+    assert [p["name"] for p in layout["ports"]] == ["eno1", "eno2", "eno10"]

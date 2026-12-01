@@ -38,7 +38,7 @@ def test_page_with_snapshot():
 def test_script_breakout_is_escaped():
     page = render_cabling_page(_latest("</script><b>x"), [], True, now=datetime(2026, 1, 1, 13))
     data = page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0]
-    assert "<\\/script>" in data and "<b>x" not in page.replace("<\\/script><b>x", "")
+    assert "\\u003c/script>" in data and "<" not in data and "<b>x" not in page
     json.loads(data)
 
 
@@ -131,3 +131,137 @@ def test_csv_names_the_server_port():
     snapshot = build_wiring([switch], None, INVENTORY, CABLING, servers={"upd:pve1": {"name": "pve1", "host": "", "ports": ports}})
     row = next(line for line in cabling_csv(snapshot).splitlines() if "pve1" in line)
     assert "eno2" in row
+
+
+def _server_port(name, mac, up=True):
+    return {"name": name, "mac": mac, "perm_mac": None, "speed": 1000 if up else None, "up": up, "bus": None,
+            "master": None, "master_mac": None}
+
+
+def _with_server(name="pve1", mac="00:00:5e:00:53:01"):
+    servers = {f"upd:{name}": {"name": name, "host": "", "ports": [_server_port("eno1", mac),
+                                                                  _server_port("eno2", "00:00:5e:00:53:99", up=False)]}}
+    switch = dict(SWITCH, fdb=[{"port": "gi5", "mac": "00:00:5e:00:53:01", "vlan": 1}])
+    latest = _latest()
+    latest["snapshot"] = build_wiring([switch], None, INVENTORY, CABLING, servers=servers)
+    latest["raw"] = {"switches": {"core-switch": switch}, "unifi": None, "servers": servers}
+    return latest
+
+
+def _panel(page, node_id):
+    return page.split(f'id="fp-{node_id}"', 1)[1].split("</details>", 1)[0]
+
+
+def test_server_gets_a_back_panel():
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13))
+    assert '<details open id="fp-srv:upd:pve1"' in page
+    panel = _panel(page, "srv:upd:pve1")
+    assert "back panel" in panel and "1/2 ports up" in panel
+    assert "<b>eno1</b>" in panel and "core-switch gi5" in panel and "1G" in panel
+    data = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])
+    assert [p["name"] for p in data["faces"]["srv:upd:pve1"]["ports"]] == ["eno1", "eno2"]
+    assert "1 switch ·" in page
+
+
+def test_unattached_panel_starts_folded():
+    page = render_cabling_page(_with_server("desk", "00:00:5e:00:53:77"), [], True, now=datetime(2026, 1, 1, 13))
+    assert '<details id="fp-srv:upd:desk"' in page and '<details open id="fp-s:core-switch"' in page
+
+
+def test_yaml_faceplate_wins_over_saved_layout():
+    saved = {"upd:pve1": {"name": "pve1", "rows": [["eno1"], ["eno2"]], "extras": {}}}
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13),
+                               faceplates={"pve1": [["eno2", "eno1"]]}, layouts=saved)
+    face = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])["faces"]["srv:upd:pve1"]
+    assert face["rows"] == 1 and [p["name"] for p in face["ports"]] == ["eno2", "eno1"]
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved)
+    face = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])["faces"]["srv:upd:pve1"]
+    assert face["rows"] == 2
+
+
+def test_unseen_port_is_marked():
+    saved = {"upd:pve1": {"name": "pve1", "rows": [["eno1", "eno2", "eno9"]], "extras": {}},
+             "box:attic-nas": {"name": "attic-nas", "rows": [["extra:mgmt"]],
+                               "extras": {"mgmt": {"label": "IPMI", "device_id": ""}}}}
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved)
+    panel = _panel(page, "srv:upd:pve1")
+    assert panel.count(" unseen ") == 1 and 'title="eno9 · not seen' in panel
+    assert '<details id="fp-srv:box:attic-nas"' in page and "<b>IPMI</b>" in _panel(page, "srv:box:attic-nas")
+
+
+def _data(page):
+    return json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])
+
+
+def test_edit_buttons_and_new_box_render():
+    saved = {"upd:pve1": {"name": "pve1", "rows": [["eno2"]], "extras": {}}}
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved)
+    assert 'data-edit="srv:upd:pve1"' in _panel(page, "srv:upd:pve1") and 'id="new-box"' in page
+    assert 'data-edit="s:core-switch"' not in page
+    assert "<h2>Panels</h2>" in page and ">Panels</button>" in page and "Front panels" not in page
+    back = _data(page)["backs"]["srv:upd:pve1"]
+    assert back["box"] == "upd:pve1" and back["saved"] and back["rows"] == [["eno2", "eno1"]]   # eno1 joins late
+
+
+def test_editor_hidden_when_yaml_wins():
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), faceplates={"pve1": [["eno1"]]})
+    assert "data-edit=" not in page and "srv:upd:pve1" not in _data(page)["backs"]
+    assert "set in cabling.yaml" in _panel(page, "srv:upd:pve1")
+
+
+def test_old_layout_offered_after_rename():
+    saved = {"upd:old-pve": {"name": "old-pve", "rows": [["eno2", "eno1"]], "extras": {}}}
+    data = _data(render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved))
+    assert data["old_layouts"] == saved and not data["backs"]["srv:upd:pve1"]["saved"]
+    data = _data(render_cabling_page(_with_server("old-pve"), [], True, now=datetime(2026, 1, 1, 13), layouts=saved))
+    assert data["old_layouts"] == {}                               # claimed again: nothing to offer
+
+
+def test_device_list_in_page_json():
+    devices = [{"id": 7, "name": "nas", "sightings": [{"mac": "aa:bb:cc:00:00:07"}]}, {"id": 3, "name": None,
+               "sightings": [{"ip": "192.0.2.9", "hostname": None}]}]
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), devices=devices)
+    assert _data(page)["devices"] == [{"id": "3", "name": "192.0.2.9"}, {"id": "7", "name": "nas"}]
+    assert "aa:bb:cc:00:00:07" not in page
+
+
+def test_hand_port_named_like_a_reported_port_gets_no_cable():
+    saved = {"upd:pve1": {"name": "pve1", "rows": [["eno1", "extra:x"]],
+                          "extras": {"x": {"label": "eno1", "device_id": ""}}}}
+    panel = _panel(render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved),
+                   "srv:upd:pve1")
+    assert panel.count("<small>core-switch gi5</small>") == 1
+
+
+def test_server_port_squares_get_distinct_labels():
+    from lanxang.wiring.faceplate import short_labels
+
+    assert short_labels(["enp5s0", "enp6s0"]) == {"enp5s0": "5s0", "enp6s0": "6s0"}
+    assert short_labels(["enp3s0f0", "enp3s0f1"]) == {"enp3s0f0": "0", "enp3s0f1": "1"}
+    labels = short_labels(["enp5s0f0", "enp5s0f1", "enp6s0f0"])
+    assert len(set(labels.values())) == 3
+    assert short_labels(["eno1", "eno2", "enp3s0f0", "enp3s0f1"]) == {"eno1": "1", "eno2": "2", "enp3s0f0": "0f0",
+                                                                  "enp3s0f1": "0f1"}
+    assert len(set(short_labels(["a1", "b1", "ab", "abab"]).values())) == 4
+    assert short_labels(["eno1"]) == {"eno1": "1"} and short_labels([]) == {}
+    servers = {"upd:pve1": {"name": "pve1", "host": "", "ports": [_server_port("enp5s0", "00:00:5e:00:53:05"),
+                                                                 _server_port("enp6s0", "00:00:5e:00:53:06")]}}
+    latest = _latest()
+    latest["snapshot"] = build_wiring([SWITCH], None, INVENTORY, CABLING, servers=servers)
+    latest["raw"] = {"switches": {"core-switch": SWITCH}, "unifi": None, "servers": servers}
+    face = _data(render_cabling_page(latest, [], True, now=datetime(2026, 1, 1, 13)))["faces"]["srv:upd:pve1"]
+    assert [(p["name"], p["label"]) for p in face["ports"]] == [("enp5s0", "5s0"), ("enp6s0", "6s0")]
+
+
+def test_page_json_escapes_every_angle_bracket():
+    devices = [{"id": 7, "name": "<!--<script>", "sightings": []}]
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), devices=devices)
+    script = page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0]
+    assert "<" not in script and _data(page)["devices"][0]["name"] == "<!--<script>"
+
+
+def test_deleted_box_left_in_the_last_scan_is_not_drawn():
+    latest = _with_server()
+    latest["raw"]["servers"] = {**latest["raw"]["servers"], "box:gone": {"name": "gone", "host": "", "ports": []}}
+    page = render_cabling_page(latest, [], True, now=datetime(2026, 1, 1, 13), layouts={})
+    assert "srv:box:gone" not in page
