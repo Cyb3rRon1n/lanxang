@@ -40,16 +40,32 @@ def issue(kind, subject, title, detail="", level="problem", href="", device_id=N
 
 
 def clean_reason(value):
-    """An expected rule's reason: control characters removed, trimmed; "" when empty or over REASON_CHARS."""
+    """An expected rule's reason on one line: control characters become spaces, runs of spaces one; "" when empty
+    or over REASON_CHARS."""
 
     if not isinstance(value, str):
         return ""
-    text = "".join(c for c in value if not unicodedata.category(c).startswith("C")).strip()
+    text = " ".join("".join(" " if unicodedata.category(c).startswith("C") else c for c in value).split())
     return text if len(text) <= REASON_CHARS else ""
 
 
+def expected_day(moment, tz):
+    """The date an expected rule shows (made on, ends) in the alerts' time zone (notify.timezone; UTC when unset)."""
+
+    from lanxang.alerts.quiet import local
+
+    return local(moment, tz).date().isoformat()
+
+
+def _alert_key(key, alert_id, event):
+    """Which alert an expected rule labels: the problem's key, or for a one-off finding (whose keys repeat) the row."""
+
+    return f"event:{alert_id}" if event else key
+
+
 def _covers(rule, key, device_id):
-    """Does this mute (or pause) apply to the problem with this key / device?"""
+    """Does this mute (or pause) silence the problem with this key / device? An expected rule silences like a mute;
+    it only *labels* the alert it was made on (alert_key)."""
 
     return rule["key"] == "*" or bool(key and rule["key"] == key) or \
         (device_id is not None and rule["device_id"] == device_id)
@@ -123,6 +139,7 @@ class AlertStore:
                 rule = AlertQuietRecord(key=row.key, label=row.title)
             rule.until, rule.created_at = (now + timedelta(days=days)) if days else None, now
             rule.reason = reason
+            rule.alert_key = _alert_key(row.key, row.id, row.event) if reason else ""
             session.add(rule)
             session.commit()
         return True
@@ -132,7 +149,7 @@ class AlertStore:
         False for an unknown alert; a reason clean_reason() rejects or days outside EXPECT_DAYS raise ValueError."""
 
         reason = clean_reason(reason)
-        if not reason or days not in EXPECT_DAYS or isinstance(days, bool):
+        if not reason or not isinstance(days, int) or isinstance(days, bool) or days not in EXPECT_DAYS:
             raise ValueError("a reason of 1-120 characters and 7, 30 or 90 days")
         return self.mute(alert_id, days, now, reason)
 
@@ -158,8 +175,9 @@ class AlertStore:
             session.execute(delete(AlertQuietRecord).where(AlertQuietRecord.until.is_not(None),
                                                            AlertQuietRecord.until <= now))
             session.commit()
+            rules = session.scalars(select(AlertQuietRecord).order_by(AlertQuietRecord.created_at))
             return [{"id": r.id, "key": r.key, "device_id": r.device_id, "label": r.label, "until": r.until,
-                     "reason": r.reason or "", "since": r.created_at} for r in session.scalars(select(AlertQuietRecord).order_by(AlertQuietRecord.created_at))]
+                     "reason": r.reason or "", "since": r.created_at, "alert_key": r.alert_key or ""} for r in rules]
 
     def allowed(self, key, device_id, now):
         """Should a message about this problem go out now?"""
@@ -167,18 +185,18 @@ class AlertStore:
         return not any(_covers(rule, key, device_id) for rule in self.quiet(now))
 
     def expected(self, now):
-        """Active expected rules, for the AI: title, reason, since, until, scope, whether a problem they cover was
-        seen in the last day (seen_today) and whether they end within ENDING_SOON_DAYS (ending_soon)."""
+        """Active expected rules, for the AI: title, reason, since, until, scope, whether the alert it was made on
+        was seen in the last day (seen_today) and whether they end within ENDING_SOON_DAYS (ending_soon)."""
 
         rules = [q for q in self.quiet(now) if q["reason"]]
         if not rules:
             return []
         with Session(self.engine) as session:
-            seen = [(r.key, r.device_id) for r in session.scalars(select(AlertRecord).where(
-                AlertRecord.seen_at >= now - timedelta(days=1)))]
+            seen = {_alert_key(r.key, r.id, r.event) for r in session.scalars(select(AlertRecord).where(
+                AlertRecord.seen_at >= now - timedelta(days=1)))}
         return [{"title": q["label"], "reason": q["reason"], "since": q["since"], "until": q["until"],
                  "device_id": q["device_id"], "key": q["key"],
-                 "seen_today": any(_covers(q, key, device_id) for key, device_id in seen),
+                 "seen_today": q["alert_key"] in seen,
                  "ending_soon": q["until"] is not None and q["until"] - now <= timedelta(days=ENDING_SOON_DAYS)}
                 for q in rules]
 
@@ -196,8 +214,9 @@ class AlertStore:
 
         quiet = self.quiet(now)
         expected = [q for q in quiet if q["reason"]]
-        for row in rows:                                               # the expected rule covering it, if any
-            row["expected"] = next((q for q in expected if _covers(q, row["key"], row["device_id"])), None)
+        for row in rows:                                    # the expected rule made on this alert, if any
+            mine = _alert_key(row["key"], row["id"], row["event"])
+            row["expected"] = next((q for q in expected if q["alert_key"] == mine), None)
         live = [r for r in rows if r["resolved_at"] is None]
         live.sort(key=lambda r: r["acked_at"] is not None)          # acknowledged ones sink, order kept
         return {"open": [r for r in live if r["level"] == "problem"],

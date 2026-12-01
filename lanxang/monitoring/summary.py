@@ -248,14 +248,17 @@ def _updates_line():
     return summary_line(overview(load_config(), utcnow()))
 
 
-def _expected_facts(sources, now):
-    """The owner's active expected rules for the brief, dates only; [] when unreadable - never fails the brief."""
+def _expected_facts(sources, now, tz):
+    """The owner's active expected rules for the brief, dates in the alerts' time zone; [] when unreadable - never
+    fails the brief."""
+
+    from lanxang.alerts import expected_day
 
     try:
         rules = sources["expected"](now) if "expected" in sources else []
     except Exception:
         return []
-    day = lambda moment: moment.date().isoformat() if moment else None
+    day = lambda moment: expected_day(moment, tz) if moment else None
     return [{"title": r["title"], "reason": r["reason"], "since": day(r["since"]), "until": day(r["until"]),
              "seen_today": r["seen_today"], "ending_soon": r["ending_soon"]} for r in rules]
 
@@ -268,7 +271,7 @@ def _analyst_daily(settings, body, now, sources=None):
     if not analyst.enabled(settings):
         return None
     known = analyst.facts([], access=analyst.access_facts(settings, now - timedelta(days=1)), daily=body,
-                          expected=_expected_facts(sources or {}, now))
+                          expected=_expected_facts(sources or {}, now, settings.notify.timezone))
     result = analyst.brief(settings, known)
     return analyst.render(result, body) if result else None
 

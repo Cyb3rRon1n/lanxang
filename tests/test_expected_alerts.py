@@ -58,7 +58,7 @@ def test_expected_rule_ends_and_the_problem_messages_again(temp_db):
 
 
 def test_clean_reason():
-    assert clean_reason("  ok\n\tthen  ") == "okthen"
+    assert clean_reason("  ok\n\tthen  ") == "ok then"
     assert clean_reason("\x00\x1b") == "" and clean_reason(None) == "" and clean_reason(5) == ""
     assert clean_reason("x" * 120) == "x" * 120 and clean_reason("x" * 121) == ""
 
@@ -102,7 +102,7 @@ def test_old_quiet_table_gets_the_reason_column(tmp_path):
         connection.execute(text("INSERT INTO alert_quiet (key, label, until, created_at) "
                                 "VALUES ('lan:x', 'old mute', NULL, '2026-11-01 00:00:00')"))
     initialize_database(engine)
-    assert "reason" in {c["name"] for c in inspect(engine).get_columns("alert_quiet")}
+    assert {"reason", "alert_key"} <= {c["name"] for c in inspect(engine).get_columns("alert_quiet")}
     store = AlertStore(engine)
     assert store.listing(NOW)["muted"][0]["reason"] == "" and not store.allowed("lan:x", None, NOW)
 
@@ -171,3 +171,58 @@ def test_daily_brief_gets_the_expected_rules(temp_db, isolated_cwd, monkeypatch)
     store.set_status("summary_daily", True, {}, DAY)
     summary.run_daily(settings, store, DAY, send=[].append, sources={**_sources(DAY), "expected": lambda at: []})
     assert "expected" not in seen[0]
+
+
+def test_only_the_marked_alert_is_labelled_expected(temp_db):
+    store = AlertStore(temp_db)
+    _, nas = _two(store)
+    store.expect(nas["id"], "powers off at night", 30, NOW)
+    store.sync("devices", [issue("offline", 4, "nas is offline", device_id=4),
+                           issue("disk", 4, "nas disk is hot", device_id=4)], NOW)
+    rows = {a["title"]: a for a in store.listing(NOW)["open"]}
+    assert rows["nas is offline"]["expected"]["reason"] == "powers off at night"
+    assert rows["nas disk is hot"]["expected"] is None                    # same device: muted, not "expected"
+    assert not store.allowed("devices:disk:4", 4, NOW)
+
+    later = NOW + timedelta(days=2)                                     # only the other problem is seen now
+    store.sync("devices", [issue("disk", 4, "nas disk is hot", device_id=4)], later)
+    assert store.expected(later)[0]["seen_today"] is False
+
+
+def test_an_expected_one_off_finding_labels_only_itself(temp_db):
+    store = AlertStore(temp_db)
+    store.event("ports", "New open port on nas", "• 8080", "/devices/4", 4, NOW)
+    store.expect(store.listing(NOW)["open"][0]["id"], "test web server", 7, NOW)
+    store.event("ports", "New open port on nas", "• 3389", "/devices/4", 4, NOW + timedelta(hours=1))
+    labels = [a["expected"] is not None for a in store.listing(NOW + timedelta(hours=1))["open"]]
+    assert labels == [False, True]                                    # newest first: the new port is not "expected"
+
+
+def test_reason_whitespace_days_type_and_dates():
+    from lanxang.alerts import expected_day
+
+    assert clean_reason("ok\nthen") == "ok then" and clean_reason("  a \t\t b \x00c ") == "a b c"
+    store_days = (30.0, True, "30")
+    for days in store_days:
+        try:
+            AlertStore.expect(None, 1, "ok", days, NOW)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted days={days!r}")
+    late = datetime(2026, 11, 16, 3, 0)                                 # 22:00 the day before in New York
+    assert expected_day(late, "America/New_York") == "2026-11-15" and expected_day(late, None) == "2026-11-16"
+
+
+def test_page_dates_follow_the_alerts_time_zone_and_always_rules_render():
+    from lanxang.config.models import NotifyConfig
+
+    late = datetime(2026, 11, 16, 3, 0)
+    rule = {"id": 1, "key": "lan:x", "device_id": None, "label": "Lab DHCP", "until": None, "reason": "lab box",
+            "since": late}
+    alert = {"id": 5, "key": "lan:x", "source": "lan", "level": "problem", "title": "Lab DHCP", "detail": "",
+             "href": "", "device_id": None, "event": False, "opened_at": late, "seen_at": late, "resolved_at": None,
+             "acked_at": None, "expected": rule}
+    listing = {"open": [alert], "watch": [], "resolved": [], "muted": [rule], "paused_until": None}
+    page = render_alerts_page(listing, late, NotifyConfig(timezone="America/New_York"))
+    assert "(per you on 2026-11-15)" in page and "expected: lab box" in page
+    assert "(per you on 2026-11-16)" in render_alerts_page(listing, late)

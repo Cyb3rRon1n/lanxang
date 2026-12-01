@@ -383,6 +383,7 @@ class AlertQuietRecord(Base):
     until: Mapped[datetime | None] = mapped_column(default=None)      # None = always
     created_at: Mapped[datetime]
     reason: Mapped[str] = mapped_column(default="")                   # "" = a plain mute
+    alert_key: Mapped[str] = mapped_column(default="")                # the alert an expected rule was made on
 
 
 class UpdateStatusRecord(Base):

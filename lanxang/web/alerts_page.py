@@ -6,6 +6,7 @@ being watched, and what resolved in the last week. Each row links to the page to
 import re
 from datetime import timedelta
 
+from lanxang.alerts import expected_day
 from lanxang.config.local import config_name
 from lanxang.web.icons import icon
 from lanxang.web.render import _esc, ask_item, empty_state, render_page, when
@@ -36,9 +37,10 @@ STYLE = """<style>
 .alerts .quiet li { display:list-item; border:0; padding:2px 0; }
 .alerts .quiet-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:.8125rem; }
 .alerts .quiet-form label { display:inline-flex; gap:3px; align-items:center; }
-.alerts .expect summary { list-style:none; cursor:pointer; text-align:left; } .alerts .expect summary::-webkit-details-marker { display:none; }
+.alerts .expect summary { display:inline-block; list-style:none; cursor:pointer; text-align:left; }
+.alerts .expect summary::-webkit-details-marker { display:none; }
 .alerts li:has(.expect[open]) { flex-wrap:wrap; } .alerts li:has(.expect[open]) .acts { width:100%; }
-.alerts .expect summary { display:inline-block; } .alerts .expect[open] { flex-basis:100%; text-align:right; }
+.alerts .expect[open] { flex-basis:100%; text-align:right; }
 .alerts .expect form { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px; width:100%; }
 .alerts .expect input[name=reason] { flex:1; min-width:12rem; }
 .alerts .expected { color:var(--muted); font-size:.8125rem; margin-top:2px; overflow-wrap:anywhere; }
@@ -92,7 +94,7 @@ ACTION = re.compile(r"^/api/alerts/(?:(\d+)/(ack|mute|expect)|(pause|resume)|qui
 QUIET_REMOVE = re.compile(r"^/api/alerts/quiet-hours/(\d+)/remove$")
 
 
-def _row(alert, now, kind):
+def _row(alert, now, kind, tz=None):
 
     said = (f"resolved {when(alert['resolved_at'], now)}, after {_lasted(alert['opened_at'], alert['resolved_at'])}"
             if kind == "resolved" else f"since {when(alert['opened_at'], now)}")
@@ -111,8 +113,8 @@ def _row(alert, now, kind):
                 + ask_item(f"Why am I getting this alert: {alert['title']}? What should I do?", alert["title"]) + "</div>")
     acked = '<span class="acked">acknowledged</span>' if alert["acked_at"] and kind != "resolved" else ""
     rule = alert.get("expected") if kind != "resolved" else None
-    expected = (f'<div class="expected">expected: {_esc(rule["reason"])} (per you on {_esc(_day(rule["since"]))})</div>'
-                if rule else "")
+    expected = (f'<div class="expected">expected: {_esc(rule["reason"])} '
+                f'(per you on {_esc(expected_day(rule["since"], tz))})</div>' if rule else "")
 
     mark, word = SEVERITY[kind]
     return (f'<li class="{kind}"><span class="sev">{icon(mark)}{word}</span><div class="body"><b>{_esc(alert["title"])}</b>{acked}'
@@ -144,7 +146,7 @@ def _lasted(start, end):
     return f"{minutes} min" if minutes < 120 else f"{minutes // 60} h" if minutes < 48 * 60 else f"{minutes // 1440} days"
 
 
-def _sections(listing, now):
+def _sections(listing, now, tz=None):
     """Only the sections that have rows get a heading; the empty ones share one muted line, or one empty state."""
 
     parts = (("Needs action", "open", "problem", "nothing needs action"), ("Watching", "watch", "watch", "nothing watched"),
@@ -157,7 +159,7 @@ def _sections(listing, now):
         rows = listing[key]
         if rows:
             html += (f'<h2>{_esc(title)} <span class="muted">({len(rows)})</span></h2><ul>'
-                     + "".join(_row(alert, now, kind) for alert in rows) + "</ul>")
+                     + "".join(_row(alert, now, kind, tz) for alert in rows) + "</ul>")
         else:
             none.append(empty)
     return html + (f'<p class="none muted">{_esc(" · ".join(none).capitalize())}.</p>' if none else "")
@@ -171,14 +173,6 @@ def _opened(alert):
 
     moment = parse(alert["opened_at"]) if alert.get("opened_at") else None
     return f' title="Opened {_esc(stamp(moment, render.DISPLAY))}"' if moment else ""
-
-
-def _day(moment):
-
-    from lanxang.clock import local
-    from lanxang.web import render
-
-    return local(moment, render.DISPLAY)[0].date().isoformat()
 
 
 def _clock(moment, now):
@@ -246,7 +240,9 @@ def _expected_meta(rule, now):
 
     from lanxang.alerts import ENDING_SOON_DAYS
 
-    soon = rule["until"] is not None and rule["until"] - now <= timedelta(days=ENDING_SOON_DAYS)
+    if rule["until"] is None:
+        return f'expected: {_esc(rule["reason"])}'
+    soon = rule["until"] - now <= timedelta(days=ENDING_SOON_DAYS)
     return (f'expected until {_esc(_clock(rule["until"], now))}: {_esc(rule["reason"])}'
             + (' · <span class="soon">ending soon - still expected?</span>' if soon else ""))
 
@@ -298,7 +294,7 @@ def render_alerts_page(listing, now, notify=None):
             'the check stops seeing it. <b>Acknowledge</b> says you\'ve seen it; <b>Mute</b> stops messages about '
             'it (or its device) but keeps it listed; <b>This is expected</b> does the same for 7 to 90 days with '
             'your reason, which the AI assistant also sees.</p>' + _controls(listing, now, notify)
-            + _sections(listing, now)
+            + _sections(listing, now, notify.timezone if notify else None)
             + "</div>" + SCRIPT)
 
     return render_page("Alerts", body, active="alerts")

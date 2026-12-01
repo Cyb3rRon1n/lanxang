@@ -21,6 +21,7 @@ ALERT_COLUMN_MIGRATIONS = {
 }
 ALERT_QUIET_COLUMN_MIGRATIONS = {
     "reason": "VARCHAR NOT NULL DEFAULT ''",
+    "alert_key": "VARCHAR NOT NULL DEFAULT ''",
 }
 
 # Images built from main between the rename and 1.0 wrote lanxang.* event types; stored names stay atlas.*.

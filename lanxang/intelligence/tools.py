@@ -275,7 +275,7 @@ def _alerts_handler(config: LanxangConfig):
 
     def handler(arguments):
 
-        from lanxang.alerts import AlertStore
+        from lanxang.alerts import AlertStore, expected_day
         from lanxang.clock import utcnow
 
         listing = AlertStore().listing(utcnow(), 7)
@@ -284,7 +284,8 @@ def _alerts_handler(config: LanxangConfig):
             out = {"title": a["title"], "source": a["source"], "level": a["level"], "detail": _short(a["detail"]),
                    "opened_at": _when(a["opened_at"]), "acknowledged": a["acked_at"] is not None}
             if a.get("expected"):
-                out["expected"] = f"{a['expected']['reason']} (per you, {a['expected']['since'].date().isoformat()})"
+                day = expected_day(a["expected"]["since"], config.notify.timezone)
+                out["expected"] = f"{a['expected']['reason']} (per you, {day})"
             return out
 
         def rows(alerts):
