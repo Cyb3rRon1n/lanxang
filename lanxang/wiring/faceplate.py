@@ -33,10 +33,19 @@ def _label(name, rank):
     return f"S{digits}" if name.upper().startswith("SFP") else digits
 
 
-def _from_rows(ports, rows):
+def _from_rows(ports, rows, extras=None):
     """The operator's exact front panel (cabling.yaml faceplates): wins over the convention below."""
 
     placed, seen = [], set()
+    rows = [list(row) for row in rows]
+
+    if extras is not None:      # a saved layout: ports it doesn't place yet join the last row
+        placed_names = {item[4:] if item.startswith("sfp:") else item for row in rows for item in row}
+        late = sorted(name for name in ports if name not in placed_names and not LOGICAL.match(name))
+        if late:
+            if not rows:
+                rows.append([])
+            rows[-1] += late
 
     for row_number, row in enumerate(rows):
         x = 0.0
@@ -44,13 +53,24 @@ def _from_rows(ports, rows):
             if item == "-":
                 x += GAP
                 continue
+            if item.startswith("extra:"):
+                label = (extras or {}).get(item[6:], {}).get("label", "")
+                placed.append({"name": item, "label": label, "row": row_number, "x": x, "cage": False,
+                               "extra": True, "up": False, "speed": 0})
+                x += 1
+                continue
             cage = item.startswith("sfp:")
             name = item[4:] if cage else item
             info = ports.get(name, {})
             number = NUMBER.search(name)
             label = (f"SFP {number.group(1)}" if number else "SFP") if cage else _label(name, 0)
-            placed.append({"name": name, "label": label, "row": row_number, "x": x, "cage": cage,
-                           "up": bool(info.get("up")), "speed": int(info.get("speed") or 0)})
+            cell = {"name": name, "label": label, "row": row_number, "x": x, "cage": cage,
+                    "up": bool(info.get("up")), "speed": int(info.get("speed") or 0)}
+            if extras is not None and name not in ports:
+                cell["seen"] = False
+            elif extras is not None:
+                cell["seen"] = True
+            placed.append(cell)
             seen.add(name)
             x += 1
 
@@ -63,11 +83,12 @@ def _from_rows(ports, rows):
     }
 
 
-def physical_layout(ports, rows=None):
-    """{port: {"index", "up", "speed"}} -> {"rows", "width", "ports": [{name, label, row, x, up, speed, cage}], "logical": [names]}"""
+def physical_layout(ports, rows=None, extras=None):
+    """extras = {id: {"label"}} for a saved layout (adds extra:<id> cells, "seen" flags, appends new ports).
+    {port: {"index", "up", "speed"}} -> {"rows", "width", "ports": [{name, label, row, x, up, speed, cage}], "logical": [names]}"""
 
     if rows:
-        return _from_rows(ports, rows)
+        return _from_rows(ports, rows, extras)
 
     physical, logical = [], []
 
