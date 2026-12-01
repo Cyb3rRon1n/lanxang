@@ -7,10 +7,12 @@ has one GPU and one disk, and two at once would also make the percent ambiguous.
 """
 
 import copy
+import http.client
 import json
 import re
+import socket
 import threading
-import urllib.request
+import urllib.parse
 
 from lanxang.clock import utcnow
 from lanxang.core.application import application
@@ -27,21 +29,43 @@ class JobError(Exception):
     """A pull or test that could not finish; the message is shown to the user."""
 
 
-def pull_stream(host, model, urlopen=urllib.request.urlopen):
-    """Start a pull and yield each progress line Ollama streams back, as a dict."""
+def _connect(scheme, netloc, timeout):
+    """An HTTP(S) connection to netloc; split out so tests can inject one."""
 
-    request = urllib.request.Request(
-        f"{host.rstrip('/')}/api/pull",
-        data=json.dumps({"model": model, "stream": True}).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
+    kind = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+    return kind(netloc, timeout=timeout)
+
+
+def pull_stream(host, model, connection=_connect):
+    """
+    Start a pull and yield each progress line Ollama streams back, as a dict.
+
+    Connecting gets a short timeout and reading a long one: urlopen has only one, and a
+    blackholed host would otherwise hold the single job slot for the whole read timeout.
+    """
+
+    parts = urllib.parse.urlsplit(host.rstrip("/"))
+    conn = connection(parts.scheme, parts.netloc, CONNECT_TIMEOUT)
 
     try:
-        # urlopen has one timeout; the read side is what matters between progress lines
-        response = urlopen(request, timeout=READ_TIMEOUT)
+        conn.connect()
+
+    except (TimeoutError, socket.timeout) as error:
+        conn.close()
+        raise JobError(f"Ollama at {host.rstrip('/')} didn't answer within {CONNECT_TIMEOUT} s") from error
 
     except Exception as error:
+        conn.close()
+        raise JobError(f"could not reach Ollama: {error}") from error
+
+    try:
+        conn.sock.settimeout(READ_TIMEOUT)
+        conn.request("POST", f"{parts.path}/api/pull", body=json.dumps({"model": model, "stream": True}),
+                     headers={"Content-Type": "application/json"})
+        response = conn.getresponse()
+
+    except Exception as error:
+        conn.close()
         raise JobError(f"could not reach Ollama: {error}") from error
 
     try:
@@ -69,10 +93,7 @@ def pull_stream(host, model, urlopen=urllib.request.urlopen):
         raise JobError(f"download interrupted: {error}") from error
 
     finally:
-        close = getattr(response, "close", None)
-
-        if close:
-            close()
+        conn.close()
 
 
 def _publish(event_type, payload):
@@ -86,10 +107,10 @@ def _publish(event_type, payload):
 
 class Jobs:
 
-    def __init__(self, urlopen=urllib.request.urlopen, run=None, provider=None, thread_factory=threading.Thread,
+    def __init__(self, connection=_connect, run=None, provider=None, thread_factory=threading.Thread,
                  publish=_publish, pause=TEST_PAUSE):
 
-        self.urlopen = urlopen
+        self.connection = connection
         self.run = run
         self.provider = provider
         self.thread_factory = thread_factory
@@ -128,9 +149,14 @@ class Jobs:
 
             self.job = {**self._empty(), "kind": kind, "model": model, "running": True}
 
-        # the job gets its own settings so choosing a model here never changes the live config
-        job_settings = copy.deepcopy(settings)
-        self.thread_factory(target=target, args=(job_settings, model), daemon=True).start()
+        try:
+            # the job gets its own settings so choosing a model here never changes the live config
+            job_settings = copy.deepcopy(settings)
+            self.thread_factory(target=target, args=(job_settings, model), daemon=True).start()
+
+        except Exception as error:  # otherwise the slot would stay "running" forever
+            self._finish(f"could not start: {error}")
+            return False, "could not start the job"
 
         return True, "started"
 
@@ -162,7 +188,7 @@ class Jobs:
         try:
             success = False
 
-            for line in pull_stream(host, model, urlopen=self.urlopen):
+            for line in pull_stream(host, model, connection=self.connection):
                 fields = {"detail": str(line.get("status", ""))}
 
                 if line.get("total"):
