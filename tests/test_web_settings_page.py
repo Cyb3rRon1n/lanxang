@@ -317,7 +317,7 @@ def test_snmp_session_file_for_each_version(tmp_path):
 
 def test_gear_chooser_shows_matching_cards_and_saves(env, isolated_cwd):
     page = render_settings_page()
-    assert "What's on your network?" in page
+    assert "What's on your network?" in page and '<details open><summary><h2>What' in page   # open until chosen
     assert '<section class="card" id="proxmox" hidden>' in page          # nothing ticked or found yet
     assert '<section class="card" id="ntfy">' in page                    # alerts always show
 
@@ -326,6 +326,7 @@ def test_gear_chooser_shows_matching_cards_and_saves(env, isolated_cwd):
     page = render_settings_page()
     assert '<section class="card" id="proxmox">' in page and '<section class="card" id="unifi" hidden>' in page
     assert 'value="proxmox" data-cards="proxmox" checked' in page
+    assert '<details><summary><h2>What\'s on your network?</h2><span class="line muted">Proxmox server, Only an' in page
 
     handle_post("/api/settings/switches/save", SWITCH)                    # a configured card always shows
     assert '<section class="card" id="switches">' in render_settings_page()
@@ -484,3 +485,17 @@ def test_setup_page_never_asks_ollama_while_rendering(env, monkeypatch):
     view = json.loads(unescape(html.split('data-view="', 1)[1].split('"', 1)[0]))
 
     assert asked == [] and view["pending"] is True and view["advice"] is not None
+
+
+def test_cards_fold_to_one_line_in_groups(env, isolated_cwd):
+    page = render_settings_page()
+    assert page.index('<h2 class="group">Alerts</h2>') < page.index('id="ntfy"') < page.index(
+        '<h2 class="group">Your network gear</h2>') < page.index('id="proxmox"') < page.index(
+        '<h2 class="group">Extras</h2>') < page.index('id="updates"')
+    assert '<section class="card" id="ntfy"><details><summary><h2>ntfy' in page
+    assert 'id="switches"' in page and '2 switches' not in page and 'class="line muted">1 switch' not in page
+
+    handle_post("/api/settings/switches/save", SWITCH)
+    handle_post("/api/settings/summary/save", {"daily_summary": "08:00"})
+    page = render_settings_page()
+    assert 'class="line muted">1 switch</span>' in page and 'class="line muted">daily at 08:00</span>' in page

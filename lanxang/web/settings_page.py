@@ -192,7 +192,8 @@ def _detected(config):
     return found - {None}
 
 
-def _gear_html(chosen, detected):
+def _gear_html(chosen, detected, picked=False):
+    """picked: the owner already saved a choice, so the picker starts folded to a one-line list."""
 
     boxes = "".join(
         f'<label class="gear-item"><input type="checkbox" value="{key}" data-cards="{" ".join(cards)}"'
@@ -200,12 +201,14 @@ def _gear_html(chosen, detected):
         f'{"<em>found</em>" if key in detected else ""}<small>{_esc(hint)}</small></span></label>'
         for key, label, hint, cards in GEAR)
 
-    return ('<section class="card gear" id="gear"><h2>What\'s on your network?</h2><p class="muted">Lanxang finds '
+    names = ", ".join(label for key, label, *_ in GEAR if key in chosen)
+    return (f'<section class="card gear" id="gear"><details{"" if picked else " open"}><summary><h2>What\'s on your '
+            f'network?</h2><span class="line muted">{_esc(names)}</span></summary><p class="muted">Lanxang finds '
             'every device by itself. Tick what you have and Setup shows the matching cards — each one adds detail, '
             'like switch ports or your VMs. Nothing here is required.</p>'
             f'<div class="gear-list">{boxes}</div><p class="muted gear-plain" hidden>Nothing more to connect: '
             'Lanxang maps your network from its own scan. Turn on alerts below, and add the services you care about '
-            'under <a href="/uptime">Servers → Uptime</a>.</p></section>')
+            'under <a href="/uptime">Servers → Uptime</a>.</p></details></section>')
 
 
 ENABLES = {"unifi": [("wiring", "unifi", "enabled")], "proxmox": [("proxmox", "enabled")], "ups": [("ups", "enabled")],
@@ -788,12 +791,39 @@ def _on(card, config):
             "updates": config.updates.enabled}[card]
 
 
+def _host(url):
+
+    return re.sub(r"^\w+://|/.*$", "", url or "")
+
+
+def _status(card, config):
+    """The short line beside a folded card's name: what it's connected to, or '' when off."""
+
+    if not _on(card, config):
+        return ""
+    alerts = config.notify
+    return {"ntfy": f"topic {alerts.ntfy.topic}", "webhooks": plural(len(alerts.webhooks), "webhook"),
+            "email": alerts.email.host, "summary": f"daily at {alerts.daily_summary}",
+            "ai": f"{config.intelligence.provider} {config.intelligence.model}".strip(),
+            "switches": plural(len(config.wiring.switches), "switch", "switches"),
+            "unifi": _host(config.wiring.unifi.url), "proxmox": config.proxmox.host, "ups": config.ups.host,
+            "dnsfilter": _host(config.dns_filter.url), "nas": _host(config.nas.url),
+            "homeassistant": _host(config.homeassistant.url), "router": _host(config.router.url),
+            "internet": "checked daily", "speedtest": "daily at 04:00",
+            "updates": plural(len(config.updates.hosts), "machine")}[card]
+
+
+GROUPS = (("Alerts", ("ntfy", "webhooks", "email", "summary")), ("Your network gear", HARDWARE_CARDS),
+          ("Extras", ("ai", "speedtest", "updates", "internet")))
+
+
 SCRIPT = """
 <script>
 const fill = (ip, name) => {
   const form = document.querySelector('form[data-card="switches"]');
   if (!form) return;
   form.closest("section").hidden = false;
+  form.closest("details").open = true;
   form.elements.host.value = ip;
   if (name && !form.elements.name.value) form.elements.name.value = name;
   form.elements.name.focus();
@@ -831,8 +861,13 @@ for (const box of gearBoxes) box.addEventListener("change", () => {
     body: JSON.stringify({gear: gearBoxes.filter((b) => b.checked).map((b) => b.value)})});
 });
 showGear();
-const linked = document.getElementById(location.hash.slice(1));   // /settings#proxmox from Home: show that card
-if (linked && linked.hidden) { linked.hidden = false; linked.scrollIntoView(); }
+const linked = location.hash.length > 1 && document.getElementById(location.hash.slice(1));   // /settings#proxmox: open that card
+if (linked && linked.matches("section")) {
+  linked.hidden = false;
+  const fold = linked.querySelector("details");
+  if (fold) fold.open = true;
+  linked.scrollIntoView();
+}
 document.getElementById("show-all")?.addEventListener("click", (event) => {
   event.preventDefault();
   for (const card of hardware) { const section = document.getElementById(card); if (section) section.hidden = false; }
@@ -873,7 +908,21 @@ document.addEventListener("click", async (event) => {
 """
 
 STYLE = """<style>
-.setup { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:1rem; }
+.setup { display:flex; flex-direction:column; gap:.5rem; margin-bottom:1.2rem; }
+h2.group { font-size:.8rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:1.4rem 0 .5rem; }
+h2.group:has(+ .setup:not(:has(> .card:not([hidden])))) { display:none; }
+.setup > .card, .gear { padding:0; margin:0; }
+.setup summary, .gear summary { display:flex; align-items:baseline; gap:.8rem; flex-wrap:wrap; cursor:pointer;
+  padding:.75rem 1rem; list-style:none; }
+.setup summary::-webkit-details-marker, .gear summary::-webkit-details-marker { display:none; }
+.setup summary::before, .gear summary::before { content:"\\25B8"; color:var(--muted); transition:transform .15s; }
+details[open] > summary::before { transform:rotate(90deg); }
+.setup summary h2, .gear summary h2 { margin:0; padding:0; border:0; font-size:1rem; }
+.setup summary .line, .gear summary .line { font-size:.85rem; overflow:hidden; text-overflow:ellipsis; }
+.setup summary:hover, .gear summary:hover { background:color-mix(in srgb, var(--accent) 6%, transparent); }
+.setup details > .body, .gear details > :not(summary) { margin-left:1rem; margin-right:1rem; }
+.setup details > .body { max-width:720px; padding-bottom:1rem; }
+.gear details > .gear-plain:last-child, .gear details > .gear-list { margin-bottom:1rem; }
 .setup form input[type=text], .setup form input[type=number], .setup form input[type=password],
 .setup form select, .setup form textarea { width:100%; box-sizing:border-box; }
 .setup .badge { font-size:.75rem; border-radius:999px; padding:1px 8px; margin-left:.4rem; vertical-align:middle;
@@ -887,10 +936,9 @@ STYLE = """<style>
 .setup .told summary { cursor:pointer; }
 .setup .told pre { white-space:pre-wrap; margin:.4rem 0; }
 .setup .told ul { padding-left:1.1rem; }
-.setup .buttons { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin-top:auto; }
+.setup .buttons { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
 .setup .buttons .off { margin-right:auto; }
-.setup > .card { display:flex; flex-direction:column; } .setup > .card[hidden] { display:none; }
-.setup > .card > form { flex:1; display:flex; flex-direction:column; }
+.setup > .card[hidden] { display:none; }
 .setup .found { border:1px dashed var(--line2); border-radius:8px; padding:.4rem .8rem; margin-bottom:.6rem; }
 .gear-list { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:.5rem; margin:.6rem 0; }
 .gear-item { display:flex; gap:.6rem; align-items:flex-start; border:1px solid var(--line2); border-radius:8px;
@@ -899,7 +947,7 @@ STYLE = """<style>
 .gear-item input { margin-top:.25rem; } .gear-item small { display:block; color:var(--muted); }
 .gear-item em { font-style:normal; font-size:.7rem; color:var(--green); border:1px solid var(--ok-line); border-radius:999px;
   padding:0 6px; margin-left:.4rem; }
-.gear { margin-bottom:1rem; }
+.gear { margin-bottom:.4rem; }
 .setup pre { white-space:pre-wrap; word-break:break-all; font-size:.75rem; margin:.3rem 0 .6rem; }
 .setup .found ul { margin:.3rem 0; padding-left:1rem; } .setup .found li { margin:.3rem 0; }
 """ + advisor_page.STYLE + "</style>"
@@ -963,7 +1011,7 @@ def render_settings_page():
     saved_gear = (local.read_settings().get("setup") or {}).get("gear")
     chosen = set(saved_gear) if isinstance(saved_gear, list) else detected
     wanted = {card for key, *_, cards in GEAR if key in chosen for card in cards}
-    cards = []
+    cards = {}
     for card, (title, intro, fields) in CARDS.items():
         on = _on(card, config)
         hidden = card in HARDWARE_CARDS and card not in wanted and not on
@@ -974,21 +1022,25 @@ def render_settings_page():
                 f"<li><b>{_esc(s.name)}</b> {_esc(s.host)} — "
                 + (f"SNMPv2c (community){where}</li>" if s.version == "2c" else f"user {_esc(s.snmp_user)}, {s.priv}{where}</li>")
                 for s in config.wiring.switches) + "</ul>"
-        cards.append(
-            f'<section class="card" id="{card}"{" hidden" if hidden else ""}><h2>{_esc(title)}<span class="badge{" on" if on else ""}">{"on" if on else "off"}'
-            f'</span></h2><p class="muted">{_esc(intro)}</p>{saved}<form data-card="{card}">'
+        status = _status(card, config)
+        cards[card] = (
+            f'<section class="card" id="{card}"{" hidden" if hidden else ""}><details><summary><h2>{_esc(title)}'
+            f'<span class="badge{" on" if on else ""}">{"on" if on else "off"}</span></h2>'
+            + (f'<span class="line muted">{_esc(status)}</span>' if status else "") + '</summary>'
+            f'<div class="body"><p class="muted">{_esc(intro)}</p>{saved}<form data-card="{card}">'
             + "".join(_field_html(card, field, config) for field in fields) +
             '<p class="status muted" role="status"></p><div class="buttons">'
             + (f'<button class="danger off" data-act="off">{OFF_LABELS.get(card, "Turn off")}</button>'
                if on else "")
             + f'<button data-act="test">{"Send test" if card in ("ntfy", "webhooks", "email") else "Test"}</button>'
             '<button class="primary" data-act="save">Save</button></div></form>'
-            + (advisor_page.panel_html(config) + _ai_told_html(config) if card == "ai" else "") + '</section>')
+            + (advisor_page.panel_html(config) + _ai_told_html(config) if card == "ai" else "") + '</div></details></section>')
+    groups = "".join(f'<h2 class="group">{_esc(name)}</h2><div class="setup">' + "".join(cards[c] for c in members) + "</div>"
+                     for name, members in GROUPS)
 
     body = (STYLE + '<p class="muted">Changes here take effect within a minute, no restart. Anything set in '
             f'{config_name()} or .env stays read-only here — edit it there. Passwords and keys are stored privately '
-            'on this machine and never shown again.</p>' + _gear_html(chosen, detected)
-            + '<div class="setup">' + "".join(cards) + "</div>"
+            'on this machine and never shown again.</p>' + _gear_html(chosen, detected, isinstance(saved_gear, list)) + groups +
             '<p class="muted"><a href="#" id="show-all">Show every integration</a></p>' + SCRIPT
             + "<script>" + advisor_page.SCRIPT + "</script>")
 
