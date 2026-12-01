@@ -33,20 +33,26 @@ def _label(name, rank):
     return f"S{digits}" if name.upper().startswith("SFP") else digits
 
 
+def with_late(ports, rows):
+    """A saved layout's rows plus the ports it doesn't place yet, at the end of the last row."""
+
+    rows = [list(row) for row in rows]
+    placed_names = {item[4:] if item.startswith("sfp:") else item for row in rows for item in row}
+    late = sorted((name for name in ports if name not in placed_names and not LOGICAL.match(name)),
+                  key=lambda name: (int(NUMBER.search(name).group(1)) if NUMBER.search(name) else 0, name))
+    if late:
+        if not rows:
+            rows.append([])
+        rows[-1] += late
+
+    return rows
+
+
 def _from_rows(ports, rows, extras=None):
     """The operator's exact front panel (cabling.yaml faceplates): wins over the convention below."""
 
     placed, seen = [], set()
-    rows = [list(row) for row in rows]
-
-    if extras is not None:      # a saved layout: ports it doesn't place yet join the last row
-        placed_names = {item[4:] if item.startswith("sfp:") else item for row in rows for item in row}
-        late = sorted((name for name in ports if name not in placed_names and not LOGICAL.match(name)),
-                      key=lambda name: (int(NUMBER.search(name).group(1)) if NUMBER.search(name) else 0, name))
-        if late:
-            if not rows:
-                rows.append([])
-            rows[-1] += late
+    rows = with_late(ports, rows) if extras is not None else rows    # a saved layout
 
     for row_number, row in enumerate(rows):
         x = 0.0

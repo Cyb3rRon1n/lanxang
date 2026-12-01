@@ -1,7 +1,8 @@
 """
 /cabling - the port-level wired map: a layered diagram (gateway -> switches ->
 hosts, real ports on each box, port-to-port labels and speed on every cable),
-a faceplate per switch, a port map table with CSV export and the changes since
+a faceplate per switch and a back panel per server (with a layout editor
+that posts to /api/cabling/layout), a port map table with CSV export and the changes since
 the previous scan. Server-rendered HTML around one JSON blob; the diagram is
 laid out in the browser by vendored ELK.js and drawn as SVG with
 createElementNS/textContent only (no innerHTML). Pure renderers: server.py
@@ -17,7 +18,7 @@ from lanxang.web.icons import icon
 from lanxang.web.render import _esc, plural, render_page
 from lanxang.wiring import traffic
 from lanxang.wiring.build import IDLE
-from lanxang.wiring.faceplate import physical_layout
+from lanxang.wiring.faceplate import physical_layout, with_late
 from lanxang.wiring.layouts import default_rows
 from lanxang.wiring.health import where
 from lanxang.clock import utcnow
@@ -87,6 +88,19 @@ CABLING_STYLE = """
 .pd h3 { margin:0 0 10px; font-size:1.0625rem; } .pd .k { font-size:.8125rem; color:var(--muted); margin:0; }
 .pd dl { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:0; } .pd dt { color:var(--muted); }
 .pd dd { margin:0; overflow-wrap:anywhere; } .pd dd.bad { color:var(--bad-text); font-weight:600; }
+.lay-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:6px 0 10px; } .lay-bar[hidden] { display:none; }
+.lay-ed { border:1px dashed var(--line2); border-radius:10px; padding:10px 12px; margin:8px 0; }
+.lay-row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:40px; padding:6px; margin-bottom:6px;
+           border:1px solid var(--line); border-radius:8px; background:var(--deep); }
+.lay-n { color:var(--muted); font-size:.75rem; width:3.5em; }
+.lay-chip { display:inline-flex; align-items:center; gap:2px; padding:2px 3px 2px 8px; border:1px solid var(--line2);
+            border-radius:6px; background:var(--surface); font-size:.8125rem; cursor:grab; }
+.lay-chip.gap { border-style:dashed; color:var(--muted); } .lay-chip.extra { border-color:var(--teal); }
+.lay-chip b { margin-right:4px; font-weight:600; }
+.lay-chip button { padding:0 5px; min-height:0; font-size:.75rem; line-height:1.5; }
+.lay-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+.lay-tools input { flex:0 1 14rem; min-width:0; }
+.lay-ed .status { min-height:1.5em; margin:.4rem 0; } .lay-ed .status.ok { color:var(--green); } .lay-ed .status.bad { color:var(--red); }
 </style>
 """
 
@@ -348,6 +362,188 @@ DIAGRAM_SCRIPT = r"""
 """
 
 
+EDITOR_SCRIPT = r"""
+<script>
+(function () {
+  // The back-panel layout editor: rows of chips (ports, gaps, hand-added ports) moved by drag and drop or by the
+  // arrow buttons on each chip; Save posts to /api/cabling/layout and reloads. DOM via createElement/textContent.
+  var holder = document.getElementById("wiring-data");
+  if (!holder) { return; }
+  var data = JSON.parse(holder.textContent);
+  var backs = data.backs || {}, olds = data.old_layouts || {}, devices = data.devices || [], deviceName = {};
+  devices.forEach(function (d) { deviceName[d.id] = d.name; });
+
+  function put(tag, parent, text, attrs) {
+    var e = document.createElement(tag);
+    if (text !== undefined && text !== null) { e.textContent = text; }
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (parent) { parent.appendChild(e); }
+    return e;
+  }
+  function copy(o) { return JSON.parse(JSON.stringify(o)); }
+  function post(path, body) {
+    return fetch(path, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify(body)})
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return [r, b]; }); });
+  }
+  function failure(pair) {
+    return pair[1].error || ("Failed: " + pair[0].status
+      + (pair[0].status === 401 || pair[0].status === 403 ? " (session expired? reload the page)" : ""));
+  }
+
+  function editor(back, onClose) {
+    var state = {rows: copy(back.rows.length ? back.rows : [[]]), extras: copy(back.extras || {})}, drag = null;
+    var ed = put("div", null, null, {"class": "lay-ed"}), nameInput = null;
+    if (!back.box) {
+      nameInput = put("input", put("label", ed, "Box name "), null, {type: "text", maxlength: "40", placeholder: "attic-nas"});
+    }
+    if (back.box && back.box.indexOf("upd:") === 0 && !back.saved) {
+      Object.keys(olds).forEach(function (id) {
+        var use = put("button", put("div", ed, null, {"class": "lay-tools"}), "Use the old layout (" + olds[id].name + ")", {type: "button"});
+        use.addEventListener("click", function () {
+          state.rows = copy(olds[id].rows.length ? olds[id].rows : [[]]);
+          state.extras = copy(olds[id].extras);
+          draw();
+          say("Copied the layout saved for " + olds[id].name + ". Save to keep it.", "muted");
+        });
+      });
+    }
+    var grid = put("div", ed, null, {"class": "lay-rows"});
+    var tools = put("div", ed, null, {"class": "lay-tools"});
+    var addGap = put("button", tools, "Add gap", {type: "button"}), addRow = put("button", tools, "Add row", {type: "button"});
+    var label = put("input", tools, null, {type: "text", maxlength: "40", placeholder: "Port label, e.g. IPMI", "aria-label": "New port label"});
+    var pick = put("select", tools, null, {"aria-label": "Device on this port"});
+    put("option", pick, "no device linked", {value: ""});
+    devices.forEach(function (d) { put("option", pick, d.name, {value: d.id}); });
+    var addPort = put("button", tools, "Add port", {type: "button"});
+    var status = put("p", ed, null, {"class": "status muted", role: "status"});
+    var buttons = put("div", ed, null, {"class": "lay-tools"});
+    var save = put("button", buttons, "Save", {type: "button", "class": "primary"});
+    var cancel = put("button", buttons, "Cancel", {type: "button"});
+    var reset = back.saved ? put("button", buttons, back.box.indexOf("box:") === 0 ? "Delete box" : "Reset to default", {type: "button"}) : null;
+
+    function say(text, cls) { status.className = "status " + cls; status.textContent = text; }
+    function chipText(item) {
+      if (item === "-") { return "gap"; }
+      if (item.indexOf("extra:") === 0) {
+        var extra = state.extras[item.slice(6)] || {label: "?"};
+        return extra.label + (extra.device_id ? " → " + (deviceName[extra.device_id] || "device " + extra.device_id) : "");
+      }
+      return item.indexOf("sfp:") === 0 ? "SFP " + item.slice(4) : item;
+    }
+    function move(r, i, toRow, toIndex) {
+      var item = state.rows[r].splice(i, 1)[0];
+      state.rows[toRow].splice(Math.max(0, Math.min(toIndex, state.rows[toRow].length)), 0, item);
+      draw();
+    }
+    function remove(r, i) {
+      var item = state.rows[r].splice(i, 1)[0];
+      if (item.indexOf("extra:") === 0) { delete state.extras[item.slice(6)]; }
+      draw();
+    }
+    function draw() {
+      grid.textContent = "";
+      state.rows.forEach(function (row, r) {
+        var line = put("div", grid, null, {"class": "lay-row"});
+        put("span", line, "Row " + (r + 1), {"class": "lay-n"});
+        row.forEach(function (item, i) {
+          var kind = item === "-" ? " gap" : item.indexOf("extra:") === 0 ? " extra" : "";
+          var chip = put("span", line, null, {"class": "lay-chip" + kind, draggable: "true", "data-index": i});
+          put("b", chip, chipText(item));
+          [["←", r, i - 1, "left"], ["→", r, i + 1, "right"], ["↑", r - 1, i, "up a row"], ["↓", r + 1, i, "down a row"]].forEach(function (m) {
+            if (m[1] < 0 || m[1] >= state.rows.length || (m[1] === r && (m[2] < 0 || m[2] >= row.length))) { return; }
+            put("button", chip, m[0], {type: "button", title: "Move " + m[3], "aria-label": "Move " + chipText(item) + " " + m[3]})
+              .addEventListener("click", function () { move(r, i, m[1], m[2]); });
+          });
+          if (kind) {
+            put("button", chip, "✕", {type: "button", title: "Remove", "aria-label": "Remove " + chipText(item)})
+              .addEventListener("click", function () { remove(r, i); });
+          }
+          chip.addEventListener("dragstart", function (event) {
+            drag = [r, i];
+            event.dataTransfer.effectAllowed = "move";
+            try { event.dataTransfer.setData("text/plain", item); } catch (e) {}
+          });
+          chip.addEventListener("dragend", function () { drag = null; });
+        });
+        if (!row.length && state.rows.length > 1) {
+          put("button", line, "Remove row", {type: "button"}).addEventListener("click", function () { state.rows.splice(r, 1); draw(); });
+        }
+        line.addEventListener("dragover", function (event) { if (drag) { event.preventDefault(); } });
+        line.addEventListener("drop", function (event) {
+          if (!drag) { return; }
+          event.preventDefault();
+          var target = event.target.closest(".lay-chip"), from = drag, to = target ? +target.dataset.index : row.length;
+          drag = null;
+          if (from[0] === r && from[1] < to) { to -= 1; }   // dropped before a later chip of its own row
+          move(from[0], from[1], r, to);
+        });
+      });
+    }
+
+    addGap.addEventListener("click", function () { state.rows[state.rows.length - 1].push("-"); draw(); });
+    addRow.addEventListener("click", function () {
+      if (state.rows.length >= 8) { say("A panel has at most 8 rows.", "bad"); return; }
+      state.rows.push([]); draw();
+    });
+    addPort.addEventListener("click", function () {
+      var text = label.value.trim();
+      if (!text) { say("Type a label for the port first.", "bad"); label.focus(); return; }
+      var n = 1;
+      while (state.extras["h" + n]) { n++; }
+      state.extras["h" + n] = {label: text, device_id: pick.value};
+      state.rows[state.rows.length - 1].push("extra:h" + n);
+      label.value = ""; pick.value = ""; say("", "muted"); draw();
+    });
+    function done(box) { if (box) { location.hash = "fp-srv:" + box; } setTimeout(function () { location.reload(); }, 600); }
+    save.addEventListener("click", function () {
+      var name = nameInput ? nameInput.value.trim() : back.name;
+      if (!name) { say("Give the box a name.", "bad"); nameInput.focus(); return; }
+      save.disabled = true; say("Saving...", "muted");
+      post("/api/cabling/layout", {box: back.box, name: name, rows: state.rows.filter(function (row) { return row.length; }),
+                                   extras: state.extras})
+        .then(function (pair) {
+          if (pair[0].ok) { say("Saved.", "ok"); done(pair[1].box); return; }
+          save.disabled = false; say(failure(pair), "bad");
+        })
+        .catch(function (error) { save.disabled = false; say("Request failed: " + error, "bad"); });
+    });
+    cancel.addEventListener("click", function () { ed.remove(); onClose(); });
+    if (reset) {
+      reset.addEventListener("click", function () {
+        if (back.box.indexOf("box:") === 0 && !confirm("Delete " + back.name + " and its hand-added ports?")) { return; }
+        reset.disabled = true; say("Saving...", "muted");
+        post("/api/cabling/layout/delete", {box: back.box})
+          .then(function (pair) {
+            if (pair[0].ok) { say("Done.", "ok"); done(back.box.indexOf("upd:") === 0 ? back.box : null); return; }
+            reset.disabled = false; say(failure(pair), "bad");
+          })
+          .catch(function (error) { reset.disabled = false; say("Request failed: " + error, "bad"); });
+      });
+    }
+    draw();
+    return ed;
+  }
+
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-edit]"), back = button && backs[button.dataset.edit];
+    if (!back) { return; }
+    var details = button.closest("details"), wrap = details.querySelector(".fp-wrap"), bar = button.parentNode;
+    wrap.hidden = true; bar.hidden = true;
+    wrap.after(editor(back, function () { wrap.hidden = false; bar.hidden = false; }));
+  });
+  var newBox = document.getElementById("new-box"), host = document.getElementById("new-box-host");
+  if (newBox && host) {
+    newBox.addEventListener("click", function () {
+      newBox.disabled = true;
+      host.appendChild(editor({box: null, name: "", saved: false, rows: [[]], extras: {}}, function () { newBox.disabled = false; }));
+    });
+  }
+})();
+</script>
+"""
+
+
 def _speed_class(speed):
 
     return "s10g" if speed >= 10000 else "s25" if speed >= 2500 else "s1g" if speed >= 1000 else "s100"
@@ -523,6 +719,8 @@ def _faceplates(snapshot, raw, panels=None, layouts=None):
         cells = []
         for cell in layout["ports"]:
             other, link = attached.get((node_id, cell["name"]), (None, None))
+            if cell.get("extra") and cell["name"] in ports:    # a hand label that is also a reported port: whose cable?
+                other, link = None, None
             if back is not None:
                 master = (ports.get(cell["name"]) or {}).get("master")
                 if not link and (node_id, master) in attached:      # a bond's cable ends on the bond's name
@@ -578,7 +776,8 @@ def _faceplates(snapshot, raw, panels=None, layouts=None):
                     f'<span class="when">· {up}/{len(sockets)} ports up{_esc(_poe_summary(devices.get(name) or {}, [c["name"] for c in sockets], ports))}</span></summary>'
                     f'<div class="fp-wrap"><div class="fp{" back" if back is not None else ""}" data-box="{_esc(name)}" style="width:calc({layout["width"]:g} * var(--pw));'
                     f'height:calc({layout["rows"]} * var(--ph))">{"".join(cells)}</div></div>'
-                    + (f'<p class="when">Port-channels: {logical}</p>' if logical else "") + poe_note + '</details>')
+                    + (f'<p class="when">Port-channels: {logical}</p>' if logical else "") + poe_note
+                    + _edit_bar(node_id, back, name in (panels or {})) + '</details>')
 
     every = sorted({vlan for _, _, ports, _ in _boxes(snapshot, raw, layouts) for info in ports.values() for vlan in _vlans(info)})
     pick = ('<div class="cab-tools"><label for="vlan-filter">VLAN</label><select id="vlan-filter"><option value="">all</option>'
@@ -589,6 +788,39 @@ def _faceplates(snapshot, raw, panels=None, layouts=None):
         return '<p class="muted">No switch port data yet.</p>'
     return (pick + '<div class="fp-layout"><div>' + "".join(html) + '</div><aside class="pd" id="port-detail" '
             'aria-live="polite"><p class="muted">Pick a port to see what is plugged in and how it is doing.</p></aside></div>')
+
+
+def _edit_bar(node_id, back, locked):
+
+    if back is None:
+        return ""
+    if locked:
+        return '<p class="when">This panel is set in cabling.yaml, so it is edited there.</p>'
+
+    return f'<div class="lay-bar"><button type="button" data-edit="{_esc(node_id)}">Edit layout</button></div>'
+
+
+def _editor_data(snapshot, raw, panels, layouts, devices):
+    """The editor's part of the page JSON: each editable back panel's rows as shown (saved rows plus late ports),
+    saved updates layouts no machine claims (offered after a rename) and the inventory's devices to link to."""
+
+    layouts, backs, claimed = layouts or {}, {}, set()
+    for node_id, name, ports, back in _boxes(snapshot, raw, layouts):
+        if back is None:
+            continue
+        claimed.add(node_id[4:])
+        if name not in (panels or {}):
+            backs[node_id] = {"box": node_id[4:], "name": name, "saved": node_id[4:] in layouts,
+                              "rows": with_late(ports, back["rows"]), "extras": back["extras"]}
+
+    def device_name(device):
+        sighting = (device.get("sightings") or [{}])[0]
+        return device.get("name") or sighting.get("hostname") or sighting.get("ip") or f'device {device["id"]}'
+
+    return {"backs": backs,
+            "old_layouts": {box: layout for box, layout in layouts.items() if box.startswith("upd:") and box not in claimed},
+            "devices": sorted(({"id": str(device["id"]), "name": device_name(device)} for device in devices or []),
+                              key=lambda device: device["name"].lower())}
 
 
 def _port_detail(cell, other, link, poe, info, issues):
@@ -681,7 +913,8 @@ def _summary(snapshot, raw):
             + (f"{problems} to check" if problems else "nothing to check"))
 
 
-def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, suggested=(), history=None, layouts=None):
+def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, suggested=(), history=None, layouts=None,
+                        devices=None):
 
     if not enabled:
         body = ('<p class="muted">The cabling map is off. Add a managed switch or a UniFi console on the '
@@ -709,7 +942,8 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
     warnings = "".join(f"<li>{_esc(warning)}</li>" for warning in snapshot["warnings"])
     notes = "".join(f"<li>{_esc(note)}</li>" for note in snapshot.get("notes") or [])
     data = json.dumps({"nodes": snapshot["nodes"], "links": snapshot["links"],
-                       "faces": faces(snapshot, latest.get("raw") or {}, faceplates, layouts)}).replace("</", "<\\/")
+                       "faces": faces(snapshot, latest.get("raw") or {}, faceplates, layouts),
+                       **_editor_data(snapshot, latest.get("raw") or {}, faceplates, layouts, devices)}).replace("</", "<\\/")
 
     rows = "".join(
         f'<tr><td>{_esc(row["switch"])}</td><td>{_esc(row["port"])}</td><td>{_esc(row["device"])}</td>'
@@ -743,9 +977,11 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         + (f'<ul class="notes">{notes}</ul>' if notes else "")
         + '<div class="cab-head"><span class="cab-sum">' + _esc(_summary(snapshot, latest.get("raw") or {})) + '</span>'
         '<div class="views seg" role="group" aria-label="View"><button type="button" data-view="faceplates" '
-        'aria-pressed="true">Front panels</button><button type="button" data-view="diagram" aria-pressed="false">'
+        'aria-pressed="true">Panels</button><button type="button" data-view="diagram" aria-pressed="false">'
         'Map</button></div></div>'
-        f'<section id="faceplates"><h2>Front panels</h2>{_faceplates(snapshot, latest.get("raw") or {}, faceplates, layouts)}</section>'
+        f'<section id="faceplates"><h2>Panels</h2><div class="lay-bar"><button type="button" id="new-box">New box</button>'
+        '<span class="when">for a machine that can\'t report its ports (a NAS, a printer)</span></div><div id="new-box-host"></div>'
+        f'{_faceplates(snapshot, latest.get("raw") or {}, faceplates, layouts)}</section>'
         + '<section id="diagram" hidden><h2>Map</h2>'
         '<div class="legend"><span><i style="background:var(--muted)"></i>100M</span>'
         '<span><i style="background:var(--blue)"></i>1G</span><span><i style="background:var(--teal)"></i>2.5G</span>'
@@ -764,4 +1000,4 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         f'<section id="changes"><h2>Changes since the previous scan</h2>{change_html}</section>'
     )
 
-    return render_page("Cabling", CABLING_STYLE + body + DIAGRAM_SCRIPT, active="cabling")
+    return render_page("Cabling", CABLING_STYLE + body + DIAGRAM_SCRIPT + EDITOR_SCRIPT, active="cabling")

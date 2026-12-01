@@ -56,3 +56,12 @@ def test_save_is_one_write_and_keeps_other_layouts(isolated_cwd, monkeypatch):
     monkeypatch.setattr(local, "_write", lambda *args: (writes.append(1), real(*args))[1])
     layouts.save("box:b", {"name": "B", "rows": [["eno2"]], "extras": {}})
     assert len(writes) == 1 and set(layouts.load()) == {"box:a", "box:b"}
+
+
+def test_hand_port_labels_are_unique_and_never_a_reported_port():
+    extras = {"a": {"label": "IPMI", "device_id": ""}, "b": {"label": "IPMI ", "device_id": ""}}
+    rows = [["extra:a", "extra:b"]]
+    assert "two hand-added ports" in layouts.validate("box:a", {"name": "B", "rows": rows, "extras": extras})[1]
+    one = {"name": "B", "rows": [["eno1", "extra:a"]], "extras": {"a": {"label": "eno1", "device_id": ""}}}
+    assert layouts.validate("upd:pve1", one)[0] is not None
+    assert "already a port" in layouts.validate("upd:pve1", one, reported=["eno1"])[1]

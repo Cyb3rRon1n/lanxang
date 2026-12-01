@@ -187,3 +187,47 @@ def test_unseen_port_is_marked():
     panel = _panel(page, "srv:upd:pve1")
     assert panel.count(" unseen ") == 1 and 'title="eno9 · not seen' in panel
     assert '<details id="fp-srv:box:attic-nas"' in page and "<b>IPMI</b>" in _panel(page, "srv:box:attic-nas")
+
+
+def _data(page):
+    return json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])
+
+
+def test_edit_buttons_and_new_box_render():
+    saved = {"upd:pve1": {"name": "pve1", "rows": [["eno2"]], "extras": {}}}
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved)
+    assert 'data-edit="srv:upd:pve1"' in _panel(page, "srv:upd:pve1") and 'id="new-box"' in page
+    assert 'data-edit="s:core-switch"' not in page
+    assert "<h2>Panels</h2>" in page and ">Panels</button>" in page and "Front panels" not in page
+    back = _data(page)["backs"]["srv:upd:pve1"]
+    assert back["box"] == "upd:pve1" and back["saved"] and back["rows"] == [["eno2", "eno1"]]   # eno1 joins late
+
+
+def test_editor_hidden_when_yaml_wins():
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), faceplates={"pve1": [["eno1"]]})
+    assert "data-edit=" not in page and "srv:upd:pve1" not in _data(page)["backs"]
+    assert "set in cabling.yaml" in _panel(page, "srv:upd:pve1")
+
+
+def test_old_layout_offered_after_rename():
+    saved = {"upd:old-pve": {"name": "old-pve", "rows": [["eno2", "eno1"]], "extras": {}}}
+    data = _data(render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved))
+    assert data["old_layouts"] == saved and not data["backs"]["srv:upd:pve1"]["saved"]
+    data = _data(render_cabling_page(_with_server("old-pve"), [], True, now=datetime(2026, 1, 1, 13), layouts=saved))
+    assert data["old_layouts"] == {}                               # claimed again: nothing to offer
+
+
+def test_device_list_in_page_json():
+    devices = [{"id": 7, "name": "nas", "sightings": [{"mac": "aa:bb:cc:00:00:07"}]}, {"id": 3, "name": None,
+               "sightings": [{"ip": "192.0.2.9", "hostname": None}]}]
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), devices=devices)
+    assert _data(page)["devices"] == [{"id": "3", "name": "192.0.2.9"}, {"id": "7", "name": "nas"}]
+    assert "aa:bb:cc:00:00:07" not in page
+
+
+def test_hand_port_named_like_a_reported_port_gets_no_cable():
+    saved = {"upd:pve1": {"name": "pve1", "rows": [["eno1", "extra:x"]],
+                          "extras": {"x": {"label": "eno1", "device_id": ""}}}}
+    panel = _panel(render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved),
+                   "srv:upd:pve1")
+    assert panel.count("<small>core-switch gi5</small>") == 1

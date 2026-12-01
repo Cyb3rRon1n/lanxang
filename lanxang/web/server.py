@@ -564,7 +564,8 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
                 body = render_cabling_page(rows[0] if rows else None, changes, wiring.enabled,
                                            faceplates=load_cabling(wiring.cabling_file)["faceplates"],
                                            suggested=suggest.current(),
-                                           history=traffic.history(WiringStore().engine), layouts=layouts.load())
+                                           history=traffic.history(WiringStore().engine), layouts=layouts.load(),
+                                           devices=InventoryStore().devices())
             except Exception as error:
                 self.log_error("unhandled error in GET %s: %r", path, error)
                 self._send(500, "text/plain; charset=utf-8", "Internal error")

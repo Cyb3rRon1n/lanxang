@@ -17,6 +17,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 - The Cabling page shows a back panel for every server that reports its ports (name, speed and the other end of each
   cable, ports it no longer reports drawn as not seen) and for hand-made boxes; a hand-added port linked to a known
   device joins the map. Panels with no cable start folded.
+- Back panels have an in-page editor (**Edit layout**: drag ports or move them with arrow buttons, add gaps, rows
+  and hand-added ports linked to a device) and a **New box** button for machines without the Updates script. The
+  Cabling page's *Front panels* view is now called *Panels*.
 - Setup's AI assistant card has a **Security analyst** switch and a **Which model should I run?** panel: it finds the
   machine that runs your AI (GPU and memory, read over the Updates script, which now reports hardware; re-install it
   to get this), suggests a model that fits, and can download it, test it on your hardware and switch the analyst on.

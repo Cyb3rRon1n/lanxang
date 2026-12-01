@@ -25,8 +25,9 @@ def _text(value, limit):
     return isinstance(value, str) and 0 < len(value.strip()) <= limit
 
 
-def validate(box_id, layout):
-    """-> (clean layout, "") or (None, why)."""
+def validate(box_id, layout, reported=()):
+    """-> (clean layout, "") or (None, why). reported = the port names the machine reports: a hand-added port's
+    label must differ from them and from the box's other hand-added ports, so no two ports share a cable end."""
 
     if not isinstance(box_id, str) or not BOX_ID.fullmatch(box_id):
         return None, "bad box id"
@@ -55,7 +56,12 @@ def validate(box_id, layout):
             return None, "extra label must be 1-40 characters"
         if not isinstance(device, str) or len(device) > 80:
             return None, "bad extra device"
-        clean_extras[key] = {"label": label.strip(), "device_id": device}
+        label = label.strip()
+        if label in reported:
+            return None, f"{label} is already a port of this machine"
+        if any(other["label"] == label for other in clean_extras.values()):
+            return None, f"two hand-added ports are called {label}"
+        clean_extras[key] = {"label": label, "device_id": device}
 
     clean_rows, used = [], set()
 

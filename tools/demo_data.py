@@ -52,6 +52,7 @@ from lanxang.knowledge.store import KnowledgeStore                      # noqa: 
 from lanxang.monitoring import nas, ups                                 # noqa: E402
 from lanxang.monitoring.uptime import UptimeStore                       # noqa: E402
 from lanxang.posture.store import PostureStore                          # noqa: E402
+from lanxang.updates import UpdateStore                                  # noqa: E402
 from lanxang.wiring.scan import run_scan                                # noqa: E402
 from lanxang.wiring.store import WiringStore                            # noqa: E402
 from lanxang.wiring.unifi import parse_unifi, sightings                 # noqa: E402
@@ -163,6 +164,12 @@ for i, minutes in enumerate((30, 20, 10)):
     inventory.record_run("lan", [s for s in lan if i == 0 or s.ip != "192.0.2.30"], now=now - timedelta(minutes=minutes))
 inventory.record_run("proxmox", guests, now=now - timedelta(minutes=10))
 
+# pve1 reports its ports over the Updates script (two onboard, a two-port card), so it gets a back panel.
+UpdateStore().save("pve1", "ssh", {"ports": [
+    {"name": name, "mac": mac("Dell", 11) if name == "eno1" else f"02:00:5e:00:53:{n:02x}", "perm_mac": None,
+     "speed": 1000 if name == "eno1" else None, "up": name == "eno1", "bus": bus, "master": None, "master_mac": None}
+    for n, (name, bus) in enumerate([("eno1", "0000:00:1f.6"), ("eno2", "0000:00:1f.7"),
+                                     ("enp3s0f0", "0000:03:00.0"), ("enp3s0f1", "0000:03:00.1")], 0x40)]}, "", now)
 run_scan(settings, WiringStore(), inventory.devices(), env={}, now=now - timedelta(minutes=5),
          fetch=lambda *a, **k: parse_unifi(UNIFI_DEVICES, UNIFI_CLIENTS))
 
