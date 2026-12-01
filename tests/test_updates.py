@@ -174,6 +174,15 @@ def test_script_reads_amd_vram_from_sysfs(tmp_path):
     assert out["hardware"]["gpus"] == [{"name": "AMD GPU", "memory_mb": 16368, "used_mb": 1024}]
 
 
+@pytest.mark.parametrize("output", ["NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
+                                    "No devices were found", "NVIDIA GeForce RTX 4070, [N/A], [N/A]"])
+def test_script_ignores_nvidia_smi_failures(tmp_path, output):
+
+    out = _script(tmp_path, stubs={"nvidia-smi": f"echo '{output}'; exit 9"})
+
+    assert out["hardware"]["gpus"] == []
+
+
 def test_script_no_gpu(tmp_path):
 
     out = _script(tmp_path)
@@ -190,6 +199,8 @@ def test_parse_hardware_cleans_odd_values():
 
     assert len(odd["gpus"]) == 8 and odd["gpus"][0] == {"name": "GPU", "memory_mb": None, "used_mb": None}
     assert odd["ram_mb"] is None and odd["arch"] == "5"
+    nameless = parse(json.dumps({**base, "hardware": {"gpus": [{"name": None, "memory_mb": 1}, {"name": " "}]}}))
+    assert nameless["hardware"]["gpus"] == []
     assert parse(json.dumps({**base, "hardware": "x"}))["hardware"] is None
     assert parse(json.dumps(base))["hardware"] is None
 

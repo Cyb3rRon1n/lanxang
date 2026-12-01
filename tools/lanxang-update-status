@@ -95,9 +95,11 @@ gpu_list() {                            # one JSON object per GPU: NVIDIA via nv
     fi
     while IFS=, read -r name total used; do          # a here-document, so `first` survives the loop
         [ -n "$name" ] || continue
+        total=$(printf '%s' "$total" | tr -d ' ')
+        used=$(printf '%s' "$used" | tr -d ' ')
+        case "$total" in ''|*[!0-9]*) continue ;; esac   # a failure message or "[N/A]" is not a GPU
         [ "$first" = 1 ] || printf ', '
-        printf '{"name": %s, "memory_mb": %s, "used_mb": %s}' "$(json_str "$name")" \
-            "$(json_num "$(printf '%s' "$total" | tr -d ' ')")" "$(json_num "$(printf '%s' "$used" | tr -d ' ')")"
+        printf '{"name": %s, "memory_mb": %s, "used_mb": %s}' "$(json_str "$name")" "$(json_num "$total")" "$(json_num "$used")"
         first=0
     done <<EOF_SMI
 $smi
