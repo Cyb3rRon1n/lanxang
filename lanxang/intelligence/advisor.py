@@ -15,7 +15,8 @@ from lanxang.intelligence.evals import same_model
 from lanxang.posture.store import PostureStore
 
 STATUS = "ai_hardware"
-NO_GPU = "no GPU visible from where Lanxang runs (normal in Docker)"
+NO_GPU = ("no GPU visible from Lanxang's container - list this machine under Updates (Setup \u2192 Updates) or "
+          "choose below")
 LOOPBACK = {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
 
 # (key, label, gb, unified): the dropdown for a machine Lanxang can't read.
@@ -41,10 +42,25 @@ def is_unified(gpus):
     return any(name in (gpu.get("name") or "").lower() for gpu in gpus for name in UNIFIED_NAMES)
 
 
+# An AMD chip built into the CPU (an APU) reports only the small slice of RAM the firmware sets aside as "VRAM",
+# while models really load into the shared pool. The kernel files don't name the chip, so this is a guess: a tiny
+# VRAM figure next to a lot of RAM. It misreads a machine with an old low-end AMD card and 32 GB+ of RAM as
+# unified, and misses an APU whose firmware reserves 4 GB or more; the "Not right?" choice covers both.
+APU_VRAM_MB = 4096
+APU_RAM_MB = 32 * 1024
+
+
+def likely_apu(gpus, ram_mb):
+
+    return bool(ram_mb and ram_mb >= APU_RAM_MB) and any(
+        gpu.get("name") == "AMD GPU" and gpu.get("memory_mb") is not None and gpu["memory_mb"] < APU_VRAM_MB
+        for gpu in gpus)
+
+
 def _hardware(gpus, ram_mb, source, machine, now):
 
-    return {"gpus": gpus, "ram_mb": ram_mb, "unified": is_unified(gpus), "source": source, "machine": machine,
-            "at": now.isoformat(timespec="seconds")}
+    return {"gpus": gpus, "ram_mb": ram_mb, "unified": is_unified(gpus) or likely_apu(gpus, ram_mb),
+            "source": source, "machine": machine, "at": now.isoformat(timespec="seconds")}
 
 
 def local_ips():
@@ -64,6 +80,32 @@ def _same_machine(a, b):
         return False
 
 
+def _is_this_machine(address, ips):
+    """An Updates address that points back at the machine Lanxang runs on (by name, loopback or IP)."""
+
+    address = address.lower()
+    if address in LOOPBACK or address in ips:
+        return True
+    if address in {socket.gethostname().lower(), socket.getfqdn().lower()}:
+        return True
+    try:
+        return socket.gethostbyname(address) in ips
+    except OSError:
+        return False
+
+
+def this_machine_host(settings):
+    """
+    The Updates entry for the machine Lanxang itself runs on, or None. The shipped compose file runs Lanxang in a
+    container on the host network, so Ollama on "localhost" is the same box, but the container can't see its GPU;
+    reading that box over SSH (as Updates already does) gets the real numbers.
+    """
+
+    ips = local_ips()
+
+    return next((host for host in settings.updates.hosts if _is_this_machine(host.host, ips)), None)
+
+
 def target(settings):
     """("local", None) | ("ssh", UpdateHost) | ("none", reason): which machine runs the AI, and can Lanxang read it."""
 
@@ -78,7 +120,11 @@ def target(settings):
 
 
 def _nvidia(run):
-    """GPUs from nvidia-smi; a line whose total isn't a number (a failure message, [N/A]) isn't a GPU."""
+    """
+    GPUs from nvidia-smi; a line whose total isn't a number (a failure message, [N/A]) isn't a GPU - except a
+    unified-memory chip (GB10), which has no VRAM of its own and reports "[N/A]". It is kept with memory unknown, so
+    its name marks the machine as unified.
+    """
 
     try:
         result = run(["nvidia-smi", "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"],
@@ -89,8 +135,11 @@ def _nvidia(run):
     for line in (result.stdout or "").splitlines()[:8]:
         name, _, rest = line.partition(",")
         total, _, used = rest.partition(",")
-        if name.strip() and total.strip().isdigit():
-            gpus.append({"name": name.strip(), "memory_mb": int(total), "used_mb": int(used) if used.strip().isdigit() else None})
+        name, total, used = name.strip(), total.strip(), used.strip()
+        if name and total.isdigit():
+            gpus.append({"name": name, "memory_mb": int(total), "used_mb": int(used) if used.isdigit() else None})
+        elif name and total == "[N/A]" and is_unified([{"name": name}]):
+            gpus.append({"name": name, "memory_mb": None, "used_mb": None})
 
     return gpus
 
@@ -144,25 +193,38 @@ def read_local(run=subprocess.run, root="", now=None):
     return _hardware(gpus, _ram_mb(root), "local", "this machine", now or utcnow()), None
 
 
+def _read_ssh(host, now, updates, check):
+    """An Updates machine read now; the answer is saved to the Updates store too."""
+
+    from lanxang.updates import UpdateStore, collect
+
+    payload, error = (check or collect.check_ssh)(host)
+    (updates or UpdateStore()).save(host.name, "ssh", payload or {}, error, now)
+    if error:
+        return None, f"couldn't read {host.name}: {error}"
+    found_hw = payload.get("hardware")
+    if found_hw is None:
+        return None, f"update lanxang-update-status on {host.name} to report its GPU and memory"
+
+    return _hardware(found_hw["gpus"], found_hw["ram_mb"], "ssh", host.name, now), None
+
+
 def detect(settings, *, now, store=None, updates=None, check=None, local=None):
-    """(Hardware, None) or (None, reason). An ssh machine is refreshed now and saved to the Updates store too."""
+    """
+    (Hardware, None) or (None, reason). A local read that sees no GPU from inside a container falls back to this
+    same machine's Updates entry over SSH, when there is one.
+    """
 
     kind, found = target(settings)
     if kind == "none":
         return None, found
     if kind == "local":
         hardware, reason = (local or (lambda: read_local(now=now)))()
+        same = this_machine_host(settings) if reason == NO_GPU else None
+        if same is not None:
+            hardware, reason = _read_ssh(same, now, updates, check)
     else:
-        from lanxang.updates import UpdateStore, collect
-
-        payload, error = (check or collect.check_ssh)(found)
-        (updates or UpdateStore()).save(found.name, "ssh", payload or {}, error, now)
-        if error:
-            return None, f"couldn't read {found.name}: {error}"
-        found_hw = payload.get("hardware")
-        if found_hw is None:
-            return None, f"update lanxang-update-status on {found.name} to report its GPU and memory"
-        hardware, reason = _hardware(found_hw["gpus"], found_hw["ram_mb"], "ssh", found.name, now), None
+        hardware, reason = _read_ssh(found, now, updates, check)
     if hardware is None:
         return None, reason
     (store or PostureStore()).set_status(STATUS, True, hardware, now)
@@ -208,7 +270,7 @@ def usable_gb(hw):
 
     if hw.get("unified"):
         return UNIFIED_SHARE * _ram_gb(hw)
-    total = sum(gpu["memory_mb"] for gpu in hw.get("gpus") or []) / 1024
+    total = sum(gpu.get("memory_mb") or 0 for gpu in hw.get("gpus") or []) / 1024
 
     return max(total - HEADROOM_GB, 0.0) if total else 0.0
 
@@ -227,7 +289,7 @@ def fit(memory_gb, hw):
 def free_gb(hw):
     """GPU memory nobody is using right now; None when the machine doesn't report usage."""
 
-    gpus = [gpu for gpu in hw.get("gpus") or [] if gpu.get("used_mb") is not None]
+    gpus = [gpu for gpu in hw.get("gpus") or [] if gpu.get("used_mb") is not None and gpu.get("memory_mb") is not None]
     if not gpus:
         return None
 
@@ -284,18 +346,20 @@ def _suggest(rows):
 def advise(hw, scorecard, own, installed):
     """
     What to run on this machine. `own` is own_results(); `installed` is Ollama's model names, None when it can't be
-    asked. Only the shipped scorecard's models are rated; an installed name outside it is listed as unrated.
+    asked. Only the shipped scorecard's models are rated; an installed name outside it is listed as unrated, with
+    the owner's own test result when there is one (shown only: a suggestion needs the scorecard's memory size).
     """
 
     rows = [_row(entry, hw, own, installed) for entry in scorecard]
     rows.sort(key=lambda row: ({"fits": 0, "slow": 1}.get(row["fit"], 2), -row["overall"]))
     suggested, runner_up, why = _suggest(rows)
-    unrated = [name for name in installed or [] if not any(_named(name, entry["model"]) for entry in scorecard)]
+    unrated = [{"name": name, "own": own.get(name)} for name in installed or []
+               if not any(_named(name, entry["model"]) for entry in scorecard)]
     busy = None
     free = free_gb(hw)
     if suggested and free is not None and suggested["memory_gb"] > free:
         used = sum(gpu.get("used_mb") or 0 for gpu in hw["gpus"]) / 1024
-        busy = f"{used:.1f} GB is in use by other programs right now; loading may fail until they finish."
+        busy = f"{used:.1f} GB was in use by other programs at the last check; loading may fail while they run."
 
     return {"usable_gb": usable_gb(hw), "rows": rows, "suggested": suggested, "runner_up": runner_up, "why": why,
             "unrated": unrated, "busy_warning": busy}

@@ -97,7 +97,15 @@ gpu_list() {                            # one JSON object per GPU: NVIDIA via nv
         [ -n "$name" ] || continue
         total=$(printf '%s' "$total" | tr -d ' ')
         used=$(printf '%s' "$used" | tr -d ' ')
-        case "$total" in ''|*[!0-9]*) continue ;; esac   # a failure message or "[N/A]" is not a GPU
+        case "$total" in
+            ''|*[!0-9]*)
+                # A unified-memory chip (GB10) has no VRAM of its own and reports "[N/A]": keep it, memory unknown.
+                # Same names as UNIFIED_NAMES in lanxang/intelligence/advisor.py. Any other "[N/A]" or a failure
+                # message is not a GPU.
+                [ "$total" = "[N/A]" ] || continue
+                printf '%s' "$name" | grep -qiE 'gb10|radeon 8060s|radeon 8050s|radeon 890m' || continue
+                total= ;;
+        esac
         [ "$first" = 1 ] || printf ', '
         printf '{"name": %s, "memory_mb": %s, "used_mb": %s}' "$(json_str "$name")" "$(json_num "$total")" "$(json_num "$used")"
         first=0

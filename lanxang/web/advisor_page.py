@@ -34,14 +34,17 @@ def installed_models(host):
 
 
 def _describe(hw):
-    """"RTX 4070 12 GB + RTX 3060 Ti 8 GB", or the plain words for a machine with no GPU list."""
+    """
+    "RTX 4070 12 GB + RTX 3060 Ti 8 GB", or the plain words for a machine with no GPU list. A unified machine also
+    names its shared pool, since that (not the GPU's own figure) is what a model gets.
+    """
 
-    gpus = [f"{gpu['name'].replace('NVIDIA GeForce ', '')} {round(gpu['memory_mb'] / 1024)} GB" for gpu in hw["gpus"]]
+    gpus = [gpu["name"].replace("NVIDIA GeForce ", "")
+            + ("" if gpu.get("memory_mb") is None else f" {round(gpu['memory_mb'] / 1024)} GB") for gpu in hw["gpus"]]
+    ram = f"{round(hw['ram_mb'] / 1024)} GB " if hw.get("ram_mb") else ""
 
     if gpus:
-        return " + ".join(gpus)
-
-    ram = f"{round(hw['ram_mb'] / 1024)} GB " if hw.get("ram_mb") else ""
+        return " + ".join(gpus) + (f", {ram}unified memory" if hw.get("unified") and ram else "")
 
     return ram + ("unified memory" if hw.get("unified") else "memory, no GPU")
 
@@ -87,6 +90,7 @@ def build_view(settings, now, reason=None, installed=None, ask=True):
 
     return {"hardware": shown, "reason": reason, "advice": advice, "job": jobs.JOBS.state(),
             "model": settings.intelligence.model, "analyst": settings.intelligence.analyst,
+            "analyst_locked": local.locked(("intelligence", "analyst")),
             "installed_known": names is not None, "pending": hw is not None and not ask, "host": settings.intelligence.ollama_host,
             "choices": [{"key": key, "label": label} for key, label, *_ in advisor.MANUAL],
             "categories": evals.CATEGORY_NAMES}
@@ -143,7 +147,9 @@ def _use(body):
 
     local.save_settings({"intelligence": changes})
 
-    return 200, {"ok": True, "message": f"Using {model}." + note}
+    # The page copies these into the AI card's form, so its next Save doesn't put the old model back.
+    return 200, {"ok": True, "message": f"Using {model}." + note, "model": model,
+                 "analyst": load_config().intelligence.analyst}
 
 
 def handle_post(path, body):
@@ -222,6 +228,7 @@ STYLE = """
 .advisor dl { margin:.3rem 0 .3rem 1rem; display:grid; grid-template-columns:max-content 1fr; gap:.1rem .8rem; }
 .advisor dd { margin:0; }
 .advisor > details > summary { cursor:pointer; margin:.4rem 0; }
+.advisor details.adv-choose > summary { color:var(--muted); }
 .advisor select { width:auto; max-width:100%; }
 #adv-dialog { background:var(--surface); color:var(--text); border:1px solid var(--line2); border-radius:10px;
   max-width:min(26rem, 92vw); }
@@ -248,7 +255,7 @@ SCRIPT = """
     node.addEventListener("click", onclick);
     return node;
   };
-  const send = async (path, body) => {
+  const send = async (path, body, then) => {
     try {
       const response = await fetch("/api/advisor" + path, {method: body === undefined ? "GET" : "POST",
         credentials: "same-origin", headers: {"Content-Type": "application/json"},
@@ -257,6 +264,7 @@ SCRIPT = """
       if (!response.ok) { message = data.error || ("Failed: " + response.status +
         (response.status === 401 || response.status === 403 ? " (session expired? reload the page)" : "")); failed = true; }
       else { failed = false; message = data.message || ""; if (data.hardware !== undefined) view = data; if (data.job) view.job = data.job; }
+      if (!failed && then) then(data);
     } catch (error) { message = "Request failed: " + error; failed = true; }
     draw();
     watch();
@@ -295,6 +303,17 @@ SCRIPT = """
     dialog.showModal();
   };
 
+  // "Use for analyst" saved the model: copy it into the AI card's form above, or that form's next Save (it still
+  // holds the old values) would quietly put the old model back.
+  const used = (data) => {
+    const form = document.querySelector('form[data-card="ai"]');
+    const input = form && form.querySelector('[name="model"]'), box = form && form.querySelector('[name="analyst"]');
+    if (input && !input.disabled) input.value = data.model;
+    if (box && !box.disabled) box.checked = !!data.analyst;
+    view.model = data.model;
+    view.analyst = !!data.analyst;
+  };
+
   const hardware = (box) => {
     const hw = view.hardware, line = el("div", null, "adv-line");
     if (hw) {
@@ -309,16 +328,19 @@ SCRIPT = """
     }
     line.appendChild(button("Detect again", () => { message = "Detecting..."; failed = false; draw(); send("/detect", {}); }));
     box.appendChild(line);
-    if (view.reason) {
-      box.appendChild(el("p", view.reason, "adv-warn"));
-      const pick = el("select");
-      pick.setAttribute("aria-label", "What the AI machine has");
-      for (const choice of view.choices) { const o = el("option", choice.label); o.value = choice.key; pick.appendChild(o); }
-      const row = el("div", null, "adv-line");
-      row.appendChild(pick);
-      row.appendChild(button("Save", () => send("/choose", {key: pick.value}), "primary"));
-      box.appendChild(row);
-    }
+    if (view.reason) box.appendChild(el("p", view.reason, "adv-warn"));
+    // Always there, so a wrong detection can be corrected too; open only when there is nothing to correct.
+    const choose = el("details", null, "adv-choose");
+    choose.open = !!view.reason || !hw;
+    choose.appendChild(el("summary", "Not right? Choose what the AI machine has:"));
+    const pick = el("select");
+    pick.setAttribute("aria-label", "What the AI machine has");
+    for (const choice of view.choices) { const o = el("option", choice.label); o.value = choice.key; pick.appendChild(o); }
+    const row = el("div", null, "adv-line");
+    row.appendChild(pick);
+    row.appendChild(button("Save", () => send("/choose", {key: pick.value}), "primary"));
+    choose.appendChild(row);
+    box.appendChild(choose);
   };
 
   const job = (box) => {
@@ -376,10 +398,13 @@ SCRIPT = """
     const busy = view.job.running;
     const buttons = el("div", null, "buttons");
     if (top.installed === false) { const b = button("Download", () => ask(top)); b.disabled = busy; buttons.appendChild(b); }
-    const test = button("Test on my hardware", () => send("/test", {model: top.model})); test.disabled = busy;
+    // Not installed: every case would fail, holding the job slot for minutes. Unknown (null): let it try.
+    const test = button("Test on my hardware", () => send("/test", {model: top.model}));
+    test.disabled = busy || top.installed === false;
+    if (top.installed === false) test.title = "Download it first";
     buttons.appendChild(test);
-    if (!(view.model === top.model && view.analyst)) {
-      buttons.appendChild(button("Use for analyst", () => send("/use", {model: top.model, analyst: true}), "primary"));
+    if (!(view.model === top.model && (view.analyst || view.analyst_locked))) {
+      buttons.appendChild(button("Use for analyst", () => send("/use", {model: top.model, analyst: true}, used), "primary"));
     }
     card.appendChild(buttons);
     box.appendChild(card);
@@ -402,10 +427,11 @@ SCRIPT = """
         for (const row of rest) more.appendChild(rowBox(row));
         root.appendChild(more);
       }
-      for (const name of advice.unrated) {
+      for (const {name, own} of advice.unrated) {
         const line = el("div", null, "adv-line");
-        line.appendChild(el("span", name + ": Not rated yet - test it"));
-        const test = button("Test", () => send("/test", {model: name})); test.disabled = view.job.running;
+        line.appendChild(el("span", name + ": " + (own ? "measured on your machine: " + own.overall + " " + own.label +
+          (own.date ? ", " + own.date : "") : "Not rated yet - test it")));
+        const test = button(own ? "Test again" : "Test", () => send("/test", {model: name})); test.disabled = view.job.running;
         line.appendChild(test);
         root.appendChild(line);
       }

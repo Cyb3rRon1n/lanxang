@@ -183,6 +183,20 @@ def test_script_ignores_nvidia_smi_failures(tmp_path, output):
     assert out["hardware"]["gpus"] == []
 
 
+def test_script_keeps_a_unified_chip_without_a_vram_figure(tmp_path):
+
+    smi = "printf 'NVIDIA GB10, [N/A], [N/A]\\n'"
+    out = _script(tmp_path, {"proc/meminfo": "MemTotal:       131072000 kB\n"}, {"nvidia-smi": smi})
+
+    assert out["hardware"]["gpus"] == [{"name": "NVIDIA GB10", "memory_mb": None, "used_mb": None}]
+
+    from lanxang.intelligence import advisor
+
+    hw = parse(json.dumps({"package_manager": "apt", **out}))["hardware"]
+    hardware = advisor._hardware(hw["gpus"], hw["ram_mb"], "ssh", "spark", datetime(2026, 12, 1))
+    assert hardware["unified"] is True and advisor.usable_gb(hardware) == 0.75 * 128000 / 1024
+
+
 def test_script_no_gpu(tmp_path):
 
     out = _script(tmp_path)

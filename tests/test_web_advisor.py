@@ -1,3 +1,6 @@
+import json
+import shutil
+import subprocess
 from datetime import datetime
 
 import pytest
@@ -172,3 +175,98 @@ def test_script_copy_and_poll_guards():
     for text in ('"Fits, slow"', "Ollama didn't answer, so Download is unavailable; showing ratings only.",
                  "Signed out - reload the page", "if (view.pending) refresh()"):
         assert text in advisor_page.SCRIPT
+
+
+def test_use_answers_with_what_the_form_should_now_hold(isolated_cwd):
+    status, payload = post("/api/advisor/use", {"model": "qwen3:14b", "analyst": True})
+    assert status == 200 and payload["model"] == "qwen3:14b" and payload["analyst"] is True
+
+    (isolated_cwd / "lanxang.yaml").write_text("intelligence:\n  analyst: false\n")
+    assert post("/api/advisor/use", {"model": "qwen3:8b", "analyst": True})[1]["analyst"] is False
+    assert api.handle("GET", "/api/advisor")[1]["analyst_locked"] is True
+
+
+def test_unified_chip_without_a_vram_figure_reads_plainly():
+    hw = {"gpus": [{"name": "NVIDIA GB10", "memory_mb": None, "used_mb": None}], "ram_mb": 131072, "unified": True,
+          "source": "ssh", "machine": "spark", "at": NOW.isoformat()}
+    advisor_page.PostureStore().set_status(advisor.STATUS, True, hw, NOW)
+    view = api.handle("GET", "/api/advisor")[1]
+
+    assert view["hardware"]["line"] == "NVIDIA GB10, 128 GB unified memory, detected over SSH"
+    assert view["advice"]["usable_gb"] == 96
+
+
+def test_script_copy_for_the_review_fixes():
+
+    for text in ("Not right? Choose what the AI machine has:", "choose.open = !!view.reason || !hw",
+                 '"Download it first"', "test.disabled = busy || top.installed === false",
+                 '"measured on your machine: "', "form[data-card=\"ai\"]", "input.value = data.model",
+                 "box.checked = !!data.analyst"):
+        assert text in advisor_page.SCRIPT
+
+
+# --- the panel script under a real JS engine, on a tiny fake DOM
+
+NODE_DOM = r"""
+"use strict";
+class Node {
+  constructor(tag) { this.tag = tag; this.children = []; this.listeners = {}; this.className = ""; this.textContent = "";
+    this.value = ""; this.disabled = false; this.checked = false; this.open = false; this.title = ""; this.dataset = {};
+    this.attrs = {}; }
+  appendChild(kid) { this.children.push(kid); return kid; }
+  replaceChildren(...kids) { this.children = kids; }
+  setAttribute(name, value) { this.attrs[name] = value; }
+  addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+  click() { return Promise.all((this.listeners.click || []).map((fn) => fn({}))); }
+  all() { return [this, ...this.children.flatMap((kid) => kid.all())]; }
+}
+const root = new Node("div"), modelInput = new Node("input"), analystBox = new Node("input"), form = new Node("form");
+modelInput.value = "old:1b";
+form.querySelector = (sel) => sel === '[name="model"]' ? modelInput : sel === '[name="analyst"]' ? analystBox : null;
+global.document = {hidden: false, addEventListener() {}, createElement: (tag) => new Node(tag),
+  getElementById: (id) => id === "advisor" ? root : null,
+  querySelector: (sel) => sel === 'form[data-card="ai"]' ? form : null};
+const check = (ok, what) => { if (!ok) { console.error("FAIL: " + what); process.exit(1); } };
+const find = (text) => root.all().find((n) => n.textContent === text);
+const has = (part) => root.all().some((n) => (n.textContent || "").includes(part));
+"""
+
+NODE_CHECKS = r"""
+const sent = [];
+global.fetch = async (url, options) => { sent.push(url);
+  return {ok: true, status: 200, json: async () => ({ok: true, message: "Using top:8b.", model: "top:8b", analyst: true})}; };
+(async () => {
+  const choose = root.all().find((n) => n.tag === "details" && n.className === "adv-choose");
+  check(choose && !choose.open, "the Not right? choice is there, collapsed, after a good detection");
+  const test = find("Test on my hardware");
+  check(test.disabled && test.title === "Download it first", "Test waits for the download");
+  check(has("mine:7b: measured on your machine: 71 Usable, 2026-12-01"), "an unrated model shows its own result");
+  check(has("other:3b: Not rated yet - test it"), "an untested unrated model invites a test");
+  await find("Use for analyst").click();
+  check(sent[0] === "/api/advisor/use", "Use posts /use");
+  check(modelInput.value === "top:8b" && analystBox.checked, "the AI card form now holds the new model");
+  check(!find("Use for analyst"), "the Use button is gone for the model in use");
+  console.log("OK");
+})().catch((e) => { console.error("FAIL: " + (e.stack || e)); process.exit(1); });
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_panel_script_under_node(tmp_path):
+    row = {"model": "top:8b", "memory_gb": 6, "overall": 90, "label": "Recommended", "median_seconds": 3,
+           "fit": "fits", "installed": False, "own": None, "scores": {}, "measured_on": "x", "date": "2026-11-01"}
+    view = {"hardware": {"source": "ssh", "line": "RTX 4070 12 GB, detected over SSH", "at": NOW.isoformat(),
+                         "at_text": "now"},
+            "reason": None, "model": "old:1b", "analyst": False, "analyst_locked": False, "installed_known": True,
+            "pending": False, "host": "http://192.0.2.5:11434", "categories": {},
+            "choices": [{"key": "12", "label": "12 GB GPU"}],
+            "job": {"kind": None, "running": False},
+            "advice": {"suggested": row, "runner_up": None, "why": None, "busy_warning": None, "rows": [row],
+                       "unrated": [{"name": "mine:7b", "own": {"overall": 71, "label": "Usable", "date": "2026-12-01"}},
+                                   {"name": "other:3b", "own": None}]}}
+    seed = f"root.dataset.view = {json.dumps(json.dumps(view))};\n"
+    path = tmp_path / "advisor.js"
+    path.write_text(NODE_DOM + seed + advisor_page.SCRIPT + NODE_CHECKS)
+    result = subprocess.run([shutil.which("node"), str(path)], capture_output=True, text=True, timeout=10)
+
+    assert result.returncode == 0 and "OK" in result.stdout, result.stdout + result.stderr[:500]

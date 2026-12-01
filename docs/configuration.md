@@ -124,10 +124,15 @@ The Anthropic provider reads its API key from the `ANTHROPIC_API_KEY` environmen
 **Picking a model from Setup.** Setup → AI assistant has a **Security analyst** switch and a **Which model should I run?**
 panel. It finds the machine that runs your AI (from `ollama_host`: this machine, a machine listed under Updates, or
 you choose its memory from a list: CPU only, 6 to 48 GB GPU, or 64-128 GB shared memory), keeps 1.5 GB of GPU memory
-free, and marks each model *Fits* or *Fits, slow*. It suggests one, warns if the GPU is busy, and has **Detect
-again**, **Download** (asks first, shows progress, one at a time), **Test on my hardware** (the test below) and **Use
-for analyst** (saves the model and turns the analyst on). Inside Docker the GPU usually isn't visible to Lanxang, so
-list that machine under Updates, or choose its memory.
+free, and marks each model *Fits* or *Fits, slow*. Unified-memory machines (NVIDIA GB10, AMD Ryzen AI Max and
+other APUs) count 75% of RAM instead. It suggests one, warns if other programs were using GPU memory at the last
+check, and has **Detect again**, **Download** (asks first, shows progress, one at a time), **Test on my hardware**
+(the test below; download the model first) and **Use for analyst** (saves the model and turns the analyst on). A
+model Lanxang has no rating for shows your own test result once you have run one. **Not right? Choose what the AI
+machine has** is always there to correct a wrong detection. Inside Docker the GPU usually isn't visible to Lanxang:
+when Ollama runs on the same machine, Lanxang reads it over SSH through that machine's Updates entry (its address,
+host name or one of its IPs). Without one, the panel says "no GPU visible from Lanxang's container - list this
+machine under Updates (Setup → Updates) or choose below"; do either.
 
 **How good is my model at this?** `lanxang analyst test` runs 20 made-up incidents through it (a refused brute
 force, a new device, an expiring certificate, a port open to the internet, a quiet day, a device whose name tries to

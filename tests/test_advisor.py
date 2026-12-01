@@ -49,7 +49,9 @@ def test_read_local_in_container_without_gpu_gives_reason_not_cpu_only(tmp_path)
     def run(*args, **kwargs):
         raise FileNotFoundError("nvidia-smi")
 
-    assert advisor.read_local(run=run, root=str(tmp_path)) == (None, "no GPU visible from where Lanxang runs (normal in Docker)")
+    assert advisor.read_local(run=run, root=str(tmp_path)) == (
+        None, "no GPU visible from Lanxang's container - list this machine under Updates (Setup \u2192 Updates) or "
+              "choose below")
 
 
 def test_read_local_reads_gpu_ram_and_cpu_only_outside_container(tmp_path):
@@ -196,7 +198,15 @@ def test_installed_unrated_listed():
     result = _suggested(_hw(), installed=["llama3.1:latest", "mymodel:7b"])
     rows = {row["model"]: row for row in result["rows"]}
     assert rows["llama3.1:8b"]["installed"] is False
-    assert result["unrated"] == ["llama3.1:latest", "mymodel:7b"]
+    assert result["unrated"] == [{"name": "llama3.1:latest", "own": None}, {"name": "mymodel:7b", "own": None}]
+
+
+def test_unrated_model_carries_the_owners_own_test_result():
+    own = {"mymodel:7b": {"overall": 71, "label": "Usable", "date": "2026-12-01"}}
+    result = _suggested(_hw(), own=own, installed=["mymodel:7b"])
+
+    assert result["unrated"] == [{"name": "mymodel:7b", "own": own["mymodel:7b"]}]
+    assert all(row["model"] != "mymodel:7b" for row in result["rows"])      # shown, never suggested
 
 
 def test_quantised_tag_is_not_the_rated_model():
@@ -212,7 +222,8 @@ def test_ollama_unreachable_still_rates():
 
 def test_busy_warning():
     result = _suggested(_hw(used=7838))
-    assert result["busy_warning"] == "7.7 GB is in use by other programs right now; loading may fail until they finish."
+    assert result["busy_warning"] == ("7.7 GB was in use by other programs at the last check; loading may fail "
+                                      "while they run.")
     assert _suggested(_hw(used=0))["busy_warning"] is None
 
 
@@ -227,3 +238,83 @@ def test_own_results_from_real_store(temp_db):
     store.set_status("analyst_test:qwen3:8b", True, {"overall": 88, "label": "Recommended"}, NOW)
     store.set_status("analyst_test:broken", True, {"model": "broken"}, NOW)
     assert advisor.own_results(store.statuses()) == {"qwen3:8b": {"overall": 88, "label": "Recommended", "date": "2026-12-01"}}
+
+
+# --- the container fallback: Ollama on localhost, Lanxang in Docker, the same machine listed under Updates
+
+
+def _docker_settings(*hosts):
+    return Settings("http://localhost:11434", list(hosts))
+
+
+def test_container_without_gpu_reads_this_machine_over_ssh(temp_db, monkeypatch):
+    monkeypatch.setattr(advisor.socket, "gethostname", lambda: "gpu-box")
+    monkeypatch.setattr(advisor.socket, "getfqdn", lambda: "gpu-box.example.org")
+    other = UpdateHost(name="nas", host="192.0.2.40")
+    same = UpdateHost(name="this one", host="GPU-Box.example.org")
+    payload = {"hardware": {"gpus": [{"name": "RTX 4070", "memory_mb": 12282, "used_mb": 0}], "ram_mb": 32000}}
+    asked = []
+
+    hardware, reason = advisor.detect(_docker_settings(other, same), now=NOW, local=lambda: (None, advisor.NO_GPU),
+                                      check=lambda host: (asked.append(host.name), (payload, None))[1])
+
+    assert reason is None and asked == ["this one"]
+    assert hardware["source"] == "ssh" and hardware["machine"] == "this one"
+
+
+def test_container_fallback_matches_one_of_lanxangs_own_ips(temp_db, monkeypatch):
+    monkeypatch.setattr(advisor.socket, "gethostname", lambda: "lanxang")
+    monkeypatch.setattr(advisor.socket, "getfqdn", lambda: "lanxang")
+
+    assert advisor.this_machine_host(_docker_settings(UpdateHost(name="me", host="192.0.2.9"))).name == "me"
+    assert advisor.this_machine_host(_docker_settings(UpdateHost(name="nas", host="192.0.2.40"))) is None
+
+
+def test_container_without_matching_host_gives_the_actionable_reason(temp_db, monkeypatch):
+    monkeypatch.setattr(advisor.socket, "gethostname", lambda: "lanxang")
+    monkeypatch.setattr(advisor.socket, "getfqdn", lambda: "lanxang")
+
+    def never(host):
+        raise AssertionError("no SSH without a matching host")
+
+    hardware, reason = advisor.detect(_docker_settings(UpdateHost(name="nas", host="192.0.2.40")), now=NOW,
+                                      local=lambda: (None, advisor.NO_GPU), check=never)
+
+    assert hardware is None and "list this machine under Updates (Setup \u2192 Updates) or choose below" in reason
+
+
+# --- unified memory
+
+
+def test_gb10_with_no_vram_figure_is_kept_and_unified(tmp_path):
+    (tmp_path / "proc").mkdir()
+    (tmp_path / "proc/meminfo").write_text("MemTotal:       131072000 kB\n")
+
+    def smi(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, stdout="NVIDIA GB10, [N/A], [N/A]\nRTX 4070, [N/A], [N/A]\n")
+
+    hardware, _ = advisor.read_local(run=smi, root=str(tmp_path), now=NOW)
+
+    assert hardware["gpus"] == [{"name": "NVIDIA GB10", "memory_mb": None, "used_mb": None}]
+    assert hardware["unified"] is True
+    assert advisor.usable_gb(hardware) == pytest.approx(0.75 * 128000 / 1024)
+    assert advisor.free_gb(hardware) is None
+
+
+def test_small_amd_vram_with_lots_of_ram_is_a_likely_apu(tmp_path):
+    (tmp_path / "proc").mkdir()
+    (tmp_path / "proc/meminfo").write_text("MemTotal:       65536000 kB\n")
+    card = tmp_path / "sys/class/drm/card0/device"
+    card.mkdir(parents=True)
+    (card / "mem_info_vram_total").write_text(str(512 * 1048576))
+
+    def none(*args, **kwargs):
+        raise FileNotFoundError
+
+    hardware, _ = advisor.read_local(run=none, root=str(tmp_path), now=NOW)
+
+    assert hardware["unified"] is True and advisor.usable_gb(hardware) == pytest.approx(0.75 * 64000 / 1024)
+
+    amd = [{"name": "AMD GPU", "memory_mb": 512, "used_mb": None}]
+    assert not advisor.likely_apu(amd, 16 * 1024)                                       # too little RAM to say
+    assert not advisor.likely_apu([{"name": "AMD GPU", "memory_mb": 16368, "used_mb": None}], 65536)   # a real card
