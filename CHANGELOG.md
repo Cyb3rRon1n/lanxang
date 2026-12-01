@@ -79,6 +79,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   "last reading 2 h ago" (or "last reading failed") instead of "no recent data" over numbers it still shows. The
   Ingress and VPN egress tiles, cloudflared ("tunnel") and gluetun ("VPN gateway") carry plain-word subtitles, and
   the "1 hour" window is now "Last 60 min" so it can't be mistaken for "This hour".
+- Trends' storage "full in" date needs at least 3 days of history and a rise of a point or more; before that it says
+  "not enough history yet" instead of projecting a date from a few hours.
 
 ## 1.6.0 - 2026-11-25
 

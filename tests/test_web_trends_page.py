@@ -16,7 +16,7 @@ def test_trends_charts_from_samples_and_proxmox_scans():
         {"name": "tpl", "status": "stopped", "template": True}]}) for h in range(10, -1, -1)]
     html = render_trends_page(samples, scans, "24h", NOW, "media-server", {"proxmox": "pve-host"})
     for text in ("media-server", "pve-host (Proxmox)", "Storage growth", "media array", "pve-host bulk", "<ellipse", "Containers",
-                 "fileserver", 'href="/trends?window=7d"', "full in", 'data-ask="Will any disk', "<polyline"):
+                 "fileserver", 'href="/trends?window=7d"', "not enough history yet", 'data-ask="Will any disk', "<polyline"):
         assert text in html, text
     assert ">tpl<" not in html and "Hottest sensor" in html and "°C" in html
 
@@ -26,5 +26,9 @@ def test_trends_empty_and_growth_estimates():
     assert "Collecting history" in html and 'href="/trends?window=7d" aria-current="page">7 days</a>' in html
     rising = [(NOW - timedelta(days=d), 90 - d) for d in range(10, -1, -1)]     # +1%/day from 90%
     assert "full in ~10 days" in _growth(rising) and "soon" in _growth(rising)
-    assert "not growing" in _growth([(NOW - timedelta(hours=h), 50) for h in range(11, -1, -1)])
-    assert "needs a few more hours" in _growth([(NOW, 50)] * 3)
+    assert "not growing" in _growth([(NOW - timedelta(days=d), 50) for d in range(5, -1, -1)])
+    assert "not enough history yet" in _growth([(NOW, 50)] * 3)
+    six_hours = [(NOW - timedelta(hours=h), 60 + (6 - h)) for h in range(6, -1, -1)]   # steep, but only 6 h of it
+    assert "not enough history yet" in _growth(six_hours) and "full in" not in _growth(six_hours)
+    wobble = [(NOW - timedelta(days=d), 50 + 0.05 * (5 - d)) for d in range(5, -1, -1)]   # +0.25 points in 5 days
+    assert "not growing" in _growth(wobble) and "full in" not in _growth(wobble)

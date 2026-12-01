@@ -82,17 +82,19 @@ def _chart(title, series, since, now, unit="%", ymax=100.0, thresholds=(75, 90),
 
 
 def _growth(points):
-    """Least-squares slope (%/day) -> 'full in ~N days' when there is enough history and it is rising."""
+    """Least-squares slope (%/day) -> 'full in ~N days' only with 3+ days of history and a real rise (a point or
+    more over the span); a few hours' wobble would otherwise give a confident, wrong date."""
 
-    if len(points) < 6 or (points[-1][0] - points[0][0]) < timedelta(hours=6):
-        return '<div class="grow muted">growth: needs a few more hours of history</div>'
+    span = (points[-1][0] - points[0][0]).total_seconds() / 86400 if points else 0
+    if len(points) < 6 or span < 3:
+        return '<div class="grow muted">full date: not enough history yet (needs 3 days)</div>'
     t0 = points[0][0]
     xs = [(t - t0).total_seconds() / 86400 for t, _ in points]
     ys = [v for _, v in points]
     mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
     den = sum((x - mx) ** 2 for x in xs)
     slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den if den else 0
-    if slope <= 0.01:
+    if slope <= 0.01 or slope * span < 1:
         return '<div class="grow muted">not growing</div>'
     days = (100 - ys[-1]) / slope
     soon = days < 60
