@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from lanxang.fleet.manager import _ssh_args, get_client
+from lanxang.wiring import normalize_mac
 
 SCRIPT = "/usr/local/bin/lanxang-update-status"
 KEY_PATH = Path("inventory/updates_ed25519")            # Lanxang's own key, made on first use
@@ -137,6 +138,24 @@ def parse_hardware(value):
     }
 
 
+def parse_ports(value):
+    """The script's wired ports, cleaned: entries without a name and a valid MAC are dropped, at most 32."""
+
+    ports = []
+    for item in value if isinstance(value, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name, mac = _text(item.get("name"), 40), normalize_mac(item.get("mac"))
+        if not name or not mac:
+            continue
+        ports.append({"name": name, "mac": mac, "perm_mac": normalize_mac(item.get("perm_mac")),
+                      "speed": _int(item.get("speed")), "up": item.get("up") is True,
+                      "bus": _text(item.get("bus"), 40), "master": _text(item.get("master"), 40),
+                      "master_mac": normalize_mac(item.get("master_mac"))})
+
+    return ports[:32]
+
+
 def parse(text):
     """The script's JSON, checked field by field: anything missing or odd becomes None, never an exception later.
     Raises UpdateError when it isn't the script's JSON at all."""
@@ -165,6 +184,7 @@ def parse(text):
         "running_kernel": _text(data.get("running_kernel")),
         "newest_kernel": _text(data.get("newest_kernel")),
         "hardware": parse_hardware(data.get("hardware")),
+        "ports": parse_ports(data.get("ports")),
     }
 
 
