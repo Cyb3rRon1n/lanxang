@@ -11,7 +11,7 @@ from urllib.parse import quote, urlencode
 from lanxang.devices.store import CONNECTIONS, KINDS, STATES
 from lanxang.web.icons import icon
 from lanxang.wiring import wiring_node
-from lanxang.web.render import section_tabs, ask_chips, _esc, empty_state, plural, render_page, when
+from lanxang.web.render import section_tabs, ask_chips, ask_item, _esc, empty_state, plural, render_page, when
 
 
 ACTIONS_SCRIPT = """
@@ -153,14 +153,14 @@ def render_triage_page(triage, hints=None):
         + (_button(f"Merge into {device['suggested_merge_name']}", f"/api/devices/{device['id']}/merge",
                    {"into": device["suggested_merge_id"]}) if device.get("suggested_merge_name") else "")
         + _button("Ignore", f"/api/devices/{device['id']}", {"state": "ignored"})
-        + f"<a href=\"/devices/{device['id']}\">details</a></div></td></tr>"
+        + f"<a href=\"/devices/{device['id']}\">details</a>" + _ask_device(device, hints.get(device['id'])) + "</div></td></tr>"
         for device in triage["new"]
     )
 
     quiet_rows = "".join(
         f"<tr><td><a href=\"/devices/{device['id']}\">{_esc(device['name'])}</a></td>"
         f"<td>{_esc(device['ip'] or '-')}</td><td>{_when(device['last_seen'])}</td><td>"
-        + _button("Ignore", f"/api/devices/{device['id']}", {"state": "ignored"}) + "</td></tr>"
+        + _button("Ignore", f"/api/devices/{device['id']}", {"state": "ignored"}) + _ask_device(device) + "</td></tr>"
         for device in triage["quiet"]
     )
 
@@ -219,6 +219,21 @@ def _tile(device):
     sub = " \u00b7 ".join(x for x in (device["ip"], _sources(device)) if x)
     return (f'<a class="tile" data-row href="/devices/{device["id"]}"><span class="ddot {_esc(device["status"])}"></span>'
             f'<span class="t"><div>{_esc(device["name"])}</div><div class="sub">{_esc(sub or "-")}</div></span></a>')
+
+
+def _ask_device(device, hint=None):
+    """The per-device "Ask" button: a new device asks what it is, a quiet one why it went quiet, the rest for a summary."""
+
+    name = device["name"] or device["ip"] or f"device {device['id']}"
+    if device["state"] == "new":
+        maker = ((hint or {}).get("clues") or {}).get("maker")
+        detail = ", ".join(x for x in (device["ip"] if device["ip"] != name else "", maker) if x)
+        question = f"What is {name}" + (f" ({detail})" if detail else "") + "? Is it safe?"
+    elif device["status"] == "quiet":
+        question = f"Why did {name} go quiet?"
+    else:
+        question = f"Tell me about {name}."
+    return ask_item(question, name)
 
 
 def _name_and_kind(device, hint):
@@ -286,11 +301,11 @@ def render_devices_page(devices, hints=None):
         + _button("Keep", f"/api/devices/{d['id']}", {"state": "known"}, "primary", name_from=f"name-{d['id']}",
                   kind_from=f"kind-{d['id']}")
         + _button("Ignore", f"/api/devices/{d['id']}", {"state": "ignored"})
-        + f' <a href="/devices/{d["id"]}">details</a>' + _clues(d, hints.get(d["id"])) + '</div>' for d in new)
+        + f' <a href="/devices/{d["id"]}">details</a>' + _ask_device(d, hints.get(d["id"])) + _clues(d, hints.get(d["id"])) + '</div>' for d in new)
     rows += "".join(
         f'<div class="attn-row" data-row data-label="{_esc(d["name"])}"><span class="ddot quiet"></span><a href="/devices/{d["id"]}">{_esc(d["name"])}</a>'
         f'<span class="muted">gone quiet \u00b7 last seen {_when(d["last_seen"])}</span>'
-        + _button("Ignore", f"/api/devices/{d['id']}", {"state": "ignored"}) + "</div>" for d in quiet)
+        + _button("Ignore", f"/api/devices/{d['id']}", {"state": "ignored"}) + _ask_device(d) + "</div>" for d in quiet)
     shown = 8   # the rest fold so the page doesn't start with a wall of IPs
     row_list = rows.split('<div class="attn-row"')[1:]
     rows = "".join('<div class="attn-row"' + r for r in row_list[:shown])
@@ -419,7 +434,7 @@ def _status_header(device, wired):
         model = f'<div class="model">{_esc(wired[0])}</div>' if wired[0] else ""
         button = f'<a class="btn secondary" href="{_esc(wired[1])}">{_esc(wired[2])}</a>'
 
-    return f'<div class="card dhead"><div class="facts">{"".join(facts)}{model}</div>{button}</div>'
+    return f'<div class="card dhead"><div class="facts">{"".join(facts)}{model}</div>{button}{_ask_device(device)}</div>'
 
 
 def render_device_page(device, devices, ports=None, wiring=None, suggestion=None):

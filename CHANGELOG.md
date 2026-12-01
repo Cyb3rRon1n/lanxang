@@ -6,6 +6,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- An empty chat shows starter questions (only ones the configured tools can answer; one click asks), and alerts,
+  devices and containers have a small **Ask** button that fills the chat with a question about that item.
 - Each chat reply has a collapsed **How I got this** line listing the lookups the model made (tool, arguments,
   how much came back, or why it failed). Setup's AI card has a **What the AI is told** section showing the chat
   instructions, the tools offered and the security analyst's instructions.

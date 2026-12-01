@@ -7,7 +7,7 @@ import re
 
 from lanxang.config.local import config_name
 from lanxang.web.icons import icon
-from lanxang.web.render import _esc, empty_state, render_page, when
+from lanxang.web.render import _esc, ask_item, empty_state, render_page, when
 from lanxang.clock import utcnow
 
 SOURCES = {"lan": "LAN watch", "host": "Host health", "certs": "Certificates", "wiring": "Cabling",
@@ -85,7 +85,8 @@ def _row(alert, now, kind):
                 + f'<select class="sm" id="{pick}" name="days" aria-label="Mute {what} for"><option value="1">1 day</option>'
                   f'<option value="7">7 days</option><option value="0">always</option></select>'
                   f'<button class="sm" data-post="/api/alerts/{alert["id"]}/mute" data-pick="{pick}" '
-                  f'title="No messages about {what}; it still shows here">Mute {what}</button></div>')
+                  f'title="No messages about {what}; it still shows here">Mute {what}</button>'
+                + ask_item(f"Why am I getting this alert: {alert['title']}? What should I do?", alert["title"]) + "</div>")
     acked = '<span class="acked">acknowledged</span>' if alert["acked_at"] and kind != "resolved" else ""
 
     mark, word = SEVERITY[kind]
