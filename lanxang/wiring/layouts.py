@@ -28,7 +28,7 @@ def _text(value, limit):
 def validate(box_id, layout):
     """-> (clean layout, "") or (None, why)."""
 
-    if not isinstance(box_id, str) or not BOX_ID.match(box_id):
+    if not isinstance(box_id, str) or not BOX_ID.fullmatch(box_id):
         return None, "bad box id"
 
     if not isinstance(layout, dict):
@@ -48,7 +48,7 @@ def validate(box_id, layout):
     clean_extras = {}
 
     for key, extra in extras.items():
-        if not isinstance(key, str) or not EXTRA_ID.match(key) or not isinstance(extra, dict):
+        if not isinstance(key, str) or not EXTRA_ID.fullmatch(key) or not isinstance(extra, dict):
             return None, "bad extra id"
         label, device = extra.get("label"), extra.get("device_id") or ""
         if not _text(label, MAX_LABEL):
@@ -57,7 +57,7 @@ def validate(box_id, layout):
             return None, "bad extra device"
         clean_extras[key] = {"label": label.strip(), "device_id": device}
 
-    clean_rows = []
+    clean_rows, used = [], set()
 
     for row in rows:
         if not isinstance(row, list) or len(row) > MAX_ITEMS:
@@ -67,10 +67,13 @@ def validate(box_id, layout):
                 return None, "items must be text"
             if item == "-":
                 continue
+            if item in used:
+                return None, f"{item[:40]} is placed twice"
+            used.add(item)
             if item.startswith("extra:"):
                 if item[6:] not in clean_extras:
                     return None, f"{item} has no entry in extras"
-            elif not PORT.match(item[4:] if item.startswith("sfp:") else item):
+            elif not PORT.fullmatch(item[4:] if item.startswith("sfp:") else item):
                 return None, f"bad port name {item[:40]!r}"
         clean_rows.append(list(row))
 
@@ -97,10 +100,13 @@ def load():
 
 
 def save(box_id, layout):
-    """Replace the saved layout (a plain merge would keep removed extras)."""
+    """Replace the saved layout in one write (a plain merge would keep removed extras)."""
 
-    local.save_settings({"cabling": {"layouts": {box_id: None}}})
-    local.save_settings({"cabling": {"layouts": {box_id: layout}}})
+    data = local.read_settings()
+    cabling = data.get("cabling") if isinstance(data.get("cabling"), dict) else {}
+    saved = cabling.get("layouts") if isinstance(cabling.get("layouts"), dict) else {}
+    data["cabling"] = {**cabling, "layouts": {**saved, box_id: layout}}
+    local.write_settings(data)
 
 
 def delete(box_id):

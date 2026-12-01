@@ -54,3 +54,9 @@ def test_extra_items_render_with_their_label():
     cell = layout["ports"][1]
     assert cell["name"] == "extra:a1" and cell["label"] == "Mgmt" and cell["extra"] is True
     assert cell["up"] is False and cell["speed"] == 0
+
+
+def test_late_ports_are_in_numeric_order():
+    ports = {name: {"up": True} for name in ["eno1", "eno10", "eno2"]}
+    layout = physical_layout(ports, [["eno1"]], extras={})
+    assert [p["name"] for p in layout["ports"]] == ["eno1", "eno2", "eno10"]

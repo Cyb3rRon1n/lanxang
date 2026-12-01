@@ -41,7 +41,8 @@ def _from_rows(ports, rows, extras=None):
 
     if extras is not None:      # a saved layout: ports it doesn't place yet join the last row
         placed_names = {item[4:] if item.startswith("sfp:") else item for row in rows for item in row}
-        late = sorted(name for name in ports if name not in placed_names and not LOGICAL.match(name))
+        late = sorted((name for name in ports if name not in placed_names and not LOGICAL.match(name)),
+                      key=lambda name: (int(NUMBER.search(name).group(1)) if NUMBER.search(name) else 0, name))
         if late:
             if not rows:
                 rows.append([])
