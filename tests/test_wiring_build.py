@@ -195,3 +195,17 @@ def test_server_on_a_unifi_port_and_an_snmp_port_is_one_box():
     assert sorted((l["via"], l["a_port"], l["b_port"]) for l in snap["links"] if l["b"] == "srv:upd:pve1") == \
         [("fdb", "gi6", "eno1"), ("unifi", "Port 6", "eno2")]
     assert next(n for n in snap["nodes"] if n["id"] == "srv:upd:pve1")["behind"] == []
+
+
+def test_lldp_chassis_of_another_nic_does_not_rename_the_cable():
+    lldp = {"port": "15", "chassis_mac": "aa:bb:cc:00:00:01", "chassis": "", "remote_port": "",
+            "remote_port_mac": "aa:bb:cc:00:00:02", "remote_port_desc": "uplink to core", "sys_name": "pve1"}
+    switch = _server_switch([("14", "aa:bb:cc:00:00:01"), ("15", "aa:bb:cc:00:00:02")], [lldp])
+    snap = build_wiring([switch], None, INVENTORY, NO_CABLING, servers=PVE1)
+    assert {l["a_port"]: l["b_port"] for l in snap["links"] if l["b"] == "srv:upd:pve1"} == {"14": "eno1", "15": "eno2"}
+
+
+def test_server_without_name_or_host_still_builds():
+    bare = {"upd:pve1": {"ports": PVE1["upd:pve1"]["ports"]}}
+    snap = build_wiring([_server_switch([("14", "aa:bb:cc:00:00:01")])], None, INVENTORY, NO_CABLING, servers=bare)
+    assert [(n["name"], n["ip"]) for n in snap["nodes"] if n["kind"] == "server"] == [("upd:pve1", "")]

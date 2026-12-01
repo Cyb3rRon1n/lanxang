@@ -156,21 +156,26 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
     def server_node(box_id, mac):
         server, node_id = servers[box_id], f"srv:{box_id}"
         if node_id not in nodes:
-            device = next((d for d in devices if server["host"] and d.get("ip") == server["host"]), None) \
+            host = server.get("host") or ""
+            device = next((d for d in devices if host and d.get("ip") == host), None) \
                 or next((inventory[p["mac"]] for p in server.get("ports") or [] if p.get("mac") in inventory), None)
-            add_node(node_id, server["name"], "server", server["host"], mac, (device or {}).get("id"))
+            add_node(node_id, server.get("name") or box_id, "server", host, mac, (device or {}).get("id"))
             nodes[node_id].update(macs=[m for m, (box, _) in owners.items() if box == box_id], box=box_id)
         return nodes[node_id]
 
     def server_end(candidates, lldp=None):
-        """(server node, its port name) for the first candidate MAC a server reported, else (None, None)."""
+        """(server node, its port name) for the first candidate MAC a server reported, else (None, None).
+        When LLDP on that cable comes from the same server, its port MAC or port name beats the guess."""
         mac = next((mac for mac in candidates if mac in owners), None)
         if mac is None:
             return None, None
         box_id, port = owners[mac]
-        if lldp and lldp[0] == mac:
+        if lldp and owners.get(lldp[0], (None,))[0] == box_id:
+            chassis, port_mac, remotes = lldp
+            if owners.get(port_mac, (None,))[0] == box_id:
+                port = owners[port_mac][1]
             names = {p["name"] for p in servers[box_id].get("ports") or []}
-            port = next((remote for remote in lldp[1] if remote in names), port)
+            port = next((remote for remote in remotes if remote in names), port)
         return server_node(box_id, mac), port
 
     def add_behind(server, macs):
@@ -255,7 +260,7 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
 
             if target is None:
                 if neighbor["chassis_mac"]:
-                    lldp_host[(node_id, neighbor["port"])] = (neighbor["chassis_mac"],
+                    lldp_host[(node_id, neighbor["port"])] = (neighbor["chassis_mac"], neighbor["remote_port_mac"],
                                                               (remote_port, neighbor["remote_port"]))
                     if neighbor.get("caps"):      # a switch/router/AP Lanxang can't read yet: Setup suggests it
                         name, device_id, ip = name_for(neighbor["chassis_mac"])
@@ -325,7 +330,8 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
             lldp = lldp_host.get((node_id, port))
             preferred = lldp[0] if lldp else None
             physical = [mac for mac in macs if not is_virtual_mac(mac)] or macs
-            server, server_port = server_end([preferred, *physical], lldp)
+            # The cable's own MACs name the server port; the LLDP chassis MAC (one per box, any NIC) only as a last resort.
+            server, server_port = server_end([*physical, preferred], lldp)
             if server:
                 add_behind(server, macs)
                 add_link(node_id, port, server["id"], server_port, "fdb")
