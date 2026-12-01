@@ -161,5 +161,6 @@ def test_services_tree_uses_kind_names_and_one_state_rule_for_quiet_machines():
     page = render_network_page(topo, ROUTES, graph, CHECKED)
     assert '<span class="kind">Container host</span>' in page and '<span class="kind">Computer</span>' in page
     assert ">container-host<" not in page and ">workstation<" not in page
+    assert '<section class="nlane" id="machines">' in page          # Overview's "watched machines" links here
     machines = page[page.index("Other machines"):]
     assert '<span class="dot warn"></span>printer' in machines        # the same "!" as the tree, not a red cross

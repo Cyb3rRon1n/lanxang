@@ -87,6 +87,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 - Services: a machine that stopped answering shows the same orange "!" under Other machines as in the device tree
   (it was a red cross there), and kinds read "Computer", "Container host", "Virtual machine" instead of internal
   codes (`workstation`, `container-host`, `vm`, `lxc`).
+- Overview: the box that also lists Proxmox guests is "Containers and Proxmox guests"; "13 LAN hosts" (which read
+  like a different count from Devices) is now "13 watched machines", the `map.hosts` entries, linking to Services'
+  Machines list; the raw snapshot folds under "Advanced: raw snapshot".
 
 ## 1.6.0 - 2026-11-25
 

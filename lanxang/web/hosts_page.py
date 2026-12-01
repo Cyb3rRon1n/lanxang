@@ -109,7 +109,9 @@ def _counts(topology, guests):
     lan = len(topology.get("lan") or [])
     items = [f'<a href="#containers">{plural(containers, "container")}</a>' if containers else "",
              f'<a href="#guests">{plural(len(guests), "Proxmox guest")}</a>' if guests else "",
-             f'<a href="/devices">{plural(lan, "LAN host")}</a>' if lan else ""]
+             # map.hosts only, not every device: link to where Services lists them, and say what they are
+             f'<a href="/map#machines" title="Machines listed under map.hosts, checked every scan">'
+             f'{plural(lan, "watched machine")}</a>' if lan else ""]
     items = [item for item in items if item]
 
     return f'<p class="counts">{" · ".join(items)}</p>' if items else ""
@@ -233,7 +235,8 @@ def render_hosts_summary(hosts, storage, topology, history=None, updates=None):
             + f'<div class="hgrid">{boxes}'
             + (f'<section class="hbox"><h2>Storage &amp; RAID</h2>{store}</section>' if store else "")
             + "</div>"
-            + '<section class="hbox chipset" id="containers"><h2>Containers on this host</h2>' + (_container_chips(topology)
+            + '<section class="hbox chipset" id="containers"><h2>' + ("Containers and Proxmox guests" if guests else "Containers on this host")
+            + "</h2>" + (_container_chips(topology)
                or '<p class="muted">No container snapshot yet.</p>')
             + (f'<h3 id="guests">Proxmox guests ({len(guests)})</h3>{guest_chips}' if guests else "") + "</section>"
             + render_updates(updates))

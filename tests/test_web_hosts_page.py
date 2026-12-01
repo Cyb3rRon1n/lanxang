@@ -27,10 +27,14 @@ def test_overview_short_list_and_raw_disclosure():
     html = render_hosts_summary(HOSTS, STORAGE, TOPOLOGY)
     assert '<a href="#containers">1 container</a>' in html
     assert '<a href="#guests">1 Proxmox guest</a>' in html
-    assert '<a href="/devices">2 LAN hosts</a>' in html
+    # map.hosts, the machines checked for reachability - not every device, so it links to where they're listed
+    assert '<a href="/map#machines" title="Machines listed under map.hosts, checked every scan">2 watched machines</a>' in html
+    assert "LAN host" not in html
+    assert "<h2>Containers and Proxmox guests</h2>" in html and "Containers on this host" not in html
+    assert "<h2>Containers on this host</h2>" in render_hosts_summary(HOSTS, STORAGE, {**TOPOLOGY, "proxmox": {}})
 
     page = render_overview_page({"system": {"os": "Linux"}}, None, html)
-    assert '<details class="raw"><summary>Raw snapshot</summary>' in page
+    assert '<details class="raw"><summary>Advanced: raw snapshot</summary>' in page
 
 
 def test_build_history_maps_host_and_proxmox_node():

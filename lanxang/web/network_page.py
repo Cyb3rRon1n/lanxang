@@ -268,7 +268,7 @@ def render_network_page(topology, routes, graph, evidence=None, auth_name="authe
            + (f', {routes_by["unknown"]} Lanxang can\'t tell yet' if routes_by["unknown"] else "")
            + '.</p>' if routes else "")
         + lanes_html
-        + '<section class="nlane"><h2>' + icon("server") + 'Machines</h2><div class="machines">' + machines + "</div></section>"
+        + '<section class="nlane" id="machines"><h2>' + icon("server") + 'Machines</h2><div class="machines">' + machines + "</div></section>"
         + '<section class="nlane"><h2>' + icon("plug") + 'Devices by connection</h2>' + _tree(graph) + "</section>"
     )
 
