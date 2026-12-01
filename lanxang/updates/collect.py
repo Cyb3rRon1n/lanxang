@@ -120,6 +120,22 @@ def _time(value):
     return moment.isoformat(timespec="seconds")
 
 
+def parse_hardware(value):
+    """The script's hardware object, cleaned; None when missing or not an object."""
+
+    if not isinstance(value, dict):
+        return None
+    gpus = value.get("gpus")
+
+    return {
+        "gpus": [{"name": _text(g.get("name"), 80), "memory_mb": _int(g.get("memory_mb")),
+                  "used_mb": _int(g.get("used_mb"))} for g in gpus[:8] if isinstance(g, dict)]
+                if isinstance(gpus, list) else [],
+        "ram_mb": _int(value.get("ram_mb")),
+        "arch": _text(value.get("arch"), 80),
+    }
+
+
 def parse(text):
     """The script's JSON, checked field by field: anything missing or odd becomes None, never an exception later.
     Raises UpdateError when it isn't the script's JSON at all."""
@@ -147,6 +163,7 @@ def parse(text):
         "cache_age_hours": _int(data.get("cache_age_hours")),
         "running_kernel": _text(data.get("running_kernel")),
         "newest_kernel": _text(data.get("newest_kernel")),
+        "hardware": parse_hardware(data.get("hardware")),
     }
 
 

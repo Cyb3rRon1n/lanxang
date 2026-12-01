@@ -44,7 +44,7 @@ def _script(tmp_path, files=None, stubs=None):
     for tool in TOOLS:
         if shutil.which(tool):
             (bin_ / tool).symlink_to(shutil.which(tool))
-    _stub(bin_, "uname", "echo 6.8.0-40-generic")
+    _stub(bin_, "uname", 'if [ "$1" = -m ]; then echo x86_64; else echo 6.8.0-40-generic; fi')
     for name, body in (stubs or {}).items():
         _stub(bin_, name, body)
     for name, content in (files or {}).items():
@@ -154,6 +154,44 @@ def test_script_unsupported(tmp_path):
 
     assert out["package_manager"] == "unsupported" and out["os"] == "Alpine Linux v3.20"
     assert out["pending"] is None and out["reboot_required"] is None and out["auto_updates"] is None
+
+
+def test_script_reports_nvidia_gpus_and_ram(tmp_path):
+
+    smi = "printf 'NVIDIA GeForce RTX 4070, 12282, 7838\\nNVIDIA GeForce RTX 3060 Ti, 8192, 0\\n'"
+    out = _script(tmp_path, {"proc/meminfo": "MemTotal:       32768000 kB\nMemFree: 1 kB\n"}, {"nvidia-smi": smi})
+
+    assert out["hardware"] == {"gpus": [{"name": "NVIDIA GeForce RTX 4070", "memory_mb": 12282, "used_mb": 7838},
+                                        {"name": "NVIDIA GeForce RTX 3060 Ti", "memory_mb": 8192, "used_mb": 0}],
+                               "ram_mb": 32000, "arch": "x86_64"}
+
+
+def test_script_reads_amd_vram_from_sysfs(tmp_path):
+
+    out = _script(tmp_path, {"sys/class/drm/card0/device/mem_info_vram_total": "17163091968\n",
+                             "sys/class/drm/card0/device/mem_info_vram_used": "1073741824\n"})
+
+    assert out["hardware"]["gpus"] == [{"name": "AMD GPU", "memory_mb": 16368, "used_mb": 1024}]
+
+
+def test_script_no_gpu(tmp_path):
+
+    out = _script(tmp_path)
+
+    assert out["hardware"]["gpus"] == [] and out["hardware"]["ram_mb"] is None
+
+
+def test_parse_hardware_cleans_odd_values():
+
+    base = {"package_manager": "apt"}
+    odd = parse(json.dumps({**base, "hardware": {"gpus": [{"name": "GPU", "memory_mb": "big", "used_mb": -1}]
+                                                 + [{"name": "g", "memory_mb": 1}] * 19,
+                                                 "ram_mb": "lots", "arch": 5}}))["hardware"]
+
+    assert len(odd["gpus"]) == 8 and odd["gpus"][0] == {"name": "GPU", "memory_mb": None, "used_mb": None}
+    assert odd["ram_mb"] is None and odd["arch"] == "5"
+    assert parse(json.dumps({**base, "hardware": "x"}))["hardware"] is None
+    assert parse(json.dumps(base))["hardware"] is None
 
 
 # --- the parser and the sources
