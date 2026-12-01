@@ -18,6 +18,7 @@ from lanxang.web.render import _esc, plural, render_page
 from lanxang.wiring import traffic
 from lanxang.wiring.build import IDLE
 from lanxang.wiring.faceplate import physical_layout
+from lanxang.wiring.layouts import default_rows
 from lanxang.wiring.health import where
 from lanxang.clock import utcnow
 
@@ -60,6 +61,8 @@ CABLING_STYLE = """
 .fp .port.standby { border:2px dashed var(--muted); opacity:.7; }
 .fp .port.standby::before { content:"standby"; position:absolute; left:4px; bottom:1px; font-size:.5rem; color:var(--muted); }
 .fp .port.vlan-off { opacity:.15; }
+.fp.back { --pw:92px; --ph:62px; } .fp.back .port { width:86px; height:56px; }
+.fp .port.unseen { border:2px dashed var(--muted); opacity:.45; }
 .notes { margin:6px 0 12px; padding:6px 12px 6px 28px; color:var(--muted); font-size:.875rem; }
 .lag { border:1px solid var(--line); border-radius:6px; padding:1px 6px; margin-right:6px; }
 .fp .s100 { border-color:var(--muted); } .fp .s1g { border-color:var(--blue); } .fp .s25 { border-color:var(--teal); } .fp .s10g { border-color:var(--purple); }
@@ -416,21 +419,63 @@ def cabling_csv(snapshot):
     return out.getvalue()
 
 
-def _boxes(snapshot, raw):
-    """(node id, name, full port table) for every shown switch/gateway/AP - SNMP and UniFi alike."""
+def _boxes(snapshot, raw, layouts=None):
+    """(node id, name, full port table, back) for every shown switch/gateway/AP - SNMP and UniFi alike - with
+    back = None; then a back panel (back = {"rows", "extras"}) for every server the scan saw or drew and every
+    hand-made box."""
 
-    boxes = [(f"s:{switch['name']}", switch["name"], switch["ports"]) for switch in (raw.get("switches") or {}).values()]
-    boxes += [(f"u:{device['mac']}", device["name"], device["ports"])
+    boxes = [(f"s:{switch['name']}", switch["name"], switch["ports"], None)
+             for switch in (raw.get("switches") or {}).values()]
+    boxes += [(f"u:{device['mac']}", device["name"], device["ports"], None)
               for device in ((raw.get("unifi") or {}).get("devices") or []) if device.get("ports")]
-    shown = {node["id"] for node in snapshot["nodes"]}
+    shown = {node["id"]: node for node in snapshot["nodes"]}
+    boxes = [box for box in boxes if box[0] in shown]
 
-    return [box for box in boxes if box[0] in shown]
+    layouts, servers = layouts or {}, raw.get("servers") or {}
+    back_ids = dict.fromkeys([*servers, *(node_id[4:] for node_id in shown if node_id.startswith("srv:")),
+                              *(box_id for box_id in layouts if box_id.startswith("box:"))])
+    back = []
+
+    for box_id in back_ids:
+        node_id, saved = f"srv:{box_id}", layouts.get(box_id)
+        if box_id in servers:
+            reported = [port for port in servers[box_id].get("ports") or [] if not port.get("extra")]
+        else:                                      # a scan from before the servers were kept: its cable ends
+            reported = [{"name": link["b_port"], "up": link["up"], "speed": link["speed"]}
+                        for link in snapshot["links"] if link["b"] == node_id and link["b_port"]]
+        ports = {port["name"]: {"up": bool(port.get("up")), "speed": int(port.get("speed") or 0),
+                                "master": port.get("master")} for port in reported}
+        name = (shown.get(node_id) or servers.get(box_id) or saved or {}).get("name") or box_id
+        rows = {"rows": saved["rows"], "extras": saved["extras"]} if saved else {"rows": default_rows(reported), "extras": {}}
+        back.append((node_id, name, ports, rows))
+
+    return boxes + sorted(back, key=lambda box: box[1].lower())
 
 
-def faces(snapshot, raw, panels=None):
+def _layout(name, ports, back, panels):
+    """cabling.yaml's faceplate for this name wins; a back panel otherwise uses its saved (or default) rows."""
 
-    panels = panels or {}
-    return {node_id: physical_layout(ports, panels.get(name)) for node_id, name, ports in _boxes(snapshot, raw)}
+    if back is None or name in panels:
+        return physical_layout(ports, panels.get(name))
+    layout = physical_layout(ports, back["rows"] or [[]], back["extras"])
+    for cell in layout["ports"]:
+        if cell.get("extra"):
+            cell["name"] = cell["label"]           # a hand-added port's cable ends on its label (scan.hand_servers)
+
+    return layout
+
+
+def faces(snapshot, raw, panels=None, layouts=None):
+
+    out = {}
+    for node_id, name, ports, back in _boxes(snapshot, raw, layouts):
+        layout = _layout(name, ports, back, panels or {})
+        for cell in layout["ports"]:
+            if cell.get("extra"):
+                cell["label"] = cell["label"][:3]  # the diagram's port squares fit about three letters
+        out[node_id] = layout
+
+    return out
 
 
 def _poe_text(poe):
@@ -458,7 +503,7 @@ def _poe_summary(device, names, ports):
     return f" · PoE: {listed} ({powering or 'none'} powering{watts})"
 
 
-def _faceplates(snapshot, raw, panels=None):
+def _faceplates(snapshot, raw, panels=None, layouts=None):
 
     health = {}
     for issue in snapshot.get("health") or []:
@@ -473,12 +518,23 @@ def _faceplates(snapshot, raw, panels=None):
     devices = {d.get("name"): d for d in list((raw.get("switches") or {}).values())
                + list((raw.get("unifi") or {}).get("devices") or [])}
     html = []
-    for node_id, name, ports in _boxes(snapshot, raw):
-        layout = physical_layout(ports, (panels or {}).get(name))
+    for node_id, name, ports, back in _boxes(snapshot, raw, layouts):
+        layout = _layout(name, ports, back, panels or {})
         cells = []
         for cell in layout["ports"]:
             other, link = attached.get((node_id, cell["name"]), (None, None))
-            tip = " · ".join(filter(None, [cell["name"], _speed_text(cell["speed"]) if cell["up"] else "down", other,
+            if back is not None:
+                master = (ports.get(cell["name"]) or {}).get("master")
+                if not link and (node_id, master) in attached:      # a bond's cable ends on the bond's name
+                    other, link = attached[(node_id, master)]
+                if link:                           # the other end, as on a cable tag: "core-switch gi14"
+                    other = f'{other} {link["a_port"] if link["b"] == node_id else link["b_port"]}'.strip()
+                if cell.get("extra") and link:     # a hand-added port has no state of its own: its cable's
+                    cell.update(up=link["up"], speed=link["speed"])
+                cell = {**cell, "label": cell["name"]}
+            state_text = ("not seen" if cell.get("seen") is False else "added by hand" if cell.get("extra") and not link
+                          else _speed_text(cell["speed"]) if cell["up"] else "down")
+            tip = " · ".join(filter(None, [cell["name"], state_text, other,
                                            f"{link['patch']} {link['label']}".strip() if link else ""]))
             # Positioned like the front panel: x in port columns, row 0 = top (odd ports on rack switches).
             if cell["cage"]:
@@ -496,28 +552,35 @@ def _faceplates(snapshot, raw, panels=None):
             vlans = _vlans(info)
             standby = "standby " if info.get("stp") in IDLE and cell["up"] else ""
             pairs = _port_detail(cell, other, link, poe, info, issues)
-            cells.append(f'<button type="button" class="port {state}{poe_class}{standby}{"cage " if cell["cage"] else ""}{"up " if cell["up"] else ""}{_speed_class(cell["speed"])}" '
+            if cell.get("seen") is False:
+                pairs[1] = ("Status", "not seen: the machine no longer reports this port")
+            elif state_text == "added by hand":
+                pairs[1] = ("Status", "added by hand, not linked to a cable")
+            unseen = "unseen " if cell.get("seen") is False else ""
+            speed = f'<small>{_esc(state_text)}</small>' if back is not None and not cell.get("extra") else ""
+            cells.append(f'<button type="button" class="port {state}{poe_class}{standby}{unseen}{"cage " if cell["cage"] else ""}{"up " if cell["up"] else ""}{_speed_class(cell["speed"])}" '
                          + (f'data-vlans="{" ".join(map(str, vlans))}" ' if vlans else "") +
                          f'data-detail="{_esc(json.dumps(pairs))}" '
                          f'style="left:calc({cell["x"]:g} * var(--pw));top:calc({cell["row"]} * var(--ph))" '
-                         f'title="{_esc(tip)}"><b>{_esc(cell["label"])}</b><small>{_esc(other or "")}</small></button>')
+                         f'title="{_esc(tip)}"><b>{_esc(cell["label"])}</b>{speed}<small>{_esc(other or "")}</small></button>')
         logical = "".join(
             f'<span class="lag" title="{_esc(port)}">{_esc(port)}'
             f'{" · " + _esc(attached[(node_id, port)][0]) if (node_id, port) in attached else ""}</span>'
             for port in layout["logical"] if (node_id, port) in attached)
-        sockets = [cell for cell in layout["ports"] if not cell["cage"]]   # a combo cage is the same port
+        sockets = [cell for cell in layout["ports"] if not cell["cage"] and not cell.get("extra")]   # a combo cage is the same port
         up = sum(1 for cell in sockets if cell["up"])
         poe_note = ('<p class="when">Yellow = can supply PoE: solid with ' + icon("bolt") + 'when powering a device, '
                     'dashed when not.</p>' if any(p.get("poe") for p in ports.values()) else "")
-        model = (devices.get(name) or {}).get("model") if node_id.startswith("s:") else ""
-        html.append(f'<details open id="fp-{_esc(node_id)}"><summary>{_esc(name)} '
+        model = "back panel" if back is not None else (devices.get(name) or {}).get("model") if node_id.startswith("s:") else ""
+        cabled = back is None or any(node_id in (link["a"], link["b"]) for link in snapshot["links"])
+        html.append(f'<details{" open" if cabled else ""} id="fp-{_esc(node_id)}"><summary>{_esc(name)} '
                     + (f'<span class="when">· {_esc(model)}</span> ' if model else "") +
                     f'<span class="when">· {up}/{len(sockets)} ports up{_esc(_poe_summary(devices.get(name) or {}, [c["name"] for c in sockets], ports))}</span></summary>'
-                    f'<div class="fp-wrap"><div class="fp" data-box="{_esc(name)}" style="width:calc({layout["width"]:g} * var(--pw));'
+                    f'<div class="fp-wrap"><div class="fp{" back" if back is not None else ""}" data-box="{_esc(name)}" style="width:calc({layout["width"]:g} * var(--pw));'
                     f'height:calc({layout["rows"]} * var(--ph))">{"".join(cells)}</div></div>'
                     + (f'<p class="when">Port-channels: {logical}</p>' if logical else "") + poe_note + '</details>')
 
-    every = sorted({vlan for _, _, ports in _boxes(snapshot, raw) for info in ports.values() for vlan in _vlans(info)})
+    every = sorted({vlan for _, _, ports, _ in _boxes(snapshot, raw, layouts) for info in ports.values() for vlan in _vlans(info)})
     pick = ('<div class="cab-tools"><label for="vlan-filter">VLAN</label><select id="vlan-filter"><option value="">all</option>'
             + "".join(f'<option value="{vlan}">{vlan}</option>' for vlan in every) + '</select></div>'
             if len(every) > 1 else "")
@@ -612,13 +675,13 @@ def suggestion_banner(suggested):
 
 def _summary(snapshot, raw):
 
-    boxes = len(_boxes(snapshot, raw))
+    boxes = sum(1 for *_, back in _boxes(snapshot, raw) if back is None)
     problems = len(snapshot.get("health") or []) + len(snapshot["warnings"])
     return (f"{boxes} switch{'es' * (boxes != 1)} · {plural(len(snapshot['links']), 'cable')} · "
             + (f"{problems} to check" if problems else "nothing to check"))
 
 
-def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, suggested=(), history=None):
+def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, suggested=(), history=None, layouts=None):
 
     if not enabled:
         body = ('<p class="muted">The cabling map is off. Add a managed switch or a UniFi console on the '
@@ -646,7 +709,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
     warnings = "".join(f"<li>{_esc(warning)}</li>" for warning in snapshot["warnings"])
     notes = "".join(f"<li>{_esc(note)}</li>" for note in snapshot.get("notes") or [])
     data = json.dumps({"nodes": snapshot["nodes"], "links": snapshot["links"],
-                       "faces": faces(snapshot, latest.get("raw") or {}, faceplates)}).replace("</", "<\\/")
+                       "faces": faces(snapshot, latest.get("raw") or {}, faceplates, layouts)}).replace("</", "<\\/")
 
     rows = "".join(
         f'<tr><td>{_esc(row["switch"])}</td><td>{_esc(row["port"])}</td><td>{_esc(row["device"])}</td>'
@@ -682,7 +745,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         '<div class="views seg" role="group" aria-label="View"><button type="button" data-view="faceplates" '
         'aria-pressed="true">Front panels</button><button type="button" data-view="diagram" aria-pressed="false">'
         'Map</button></div></div>'
-        f'<section id="faceplates"><h2>Front panels</h2>{_faceplates(snapshot, latest.get("raw") or {}, faceplates)}</section>'
+        f'<section id="faceplates"><h2>Front panels</h2>{_faceplates(snapshot, latest.get("raw") or {}, faceplates, layouts)}</section>'
         + '<section id="diagram" hidden><h2>Map</h2>'
         '<div class="legend"><span><i style="background:var(--muted)"></i>100M</span>'
         '<span><i style="background:var(--blue)"></i>1G</span><span><i style="background:var(--teal)"></i>2.5G</span>'

@@ -10,7 +10,7 @@ import os
 import threading
 
 from lanxang.alerts import Text
-from lanxang.wiring import WiringError, traffic
+from lanxang.wiring import WiringError, normalize_mac, traffic
 from lanxang.wiring.build import build_wiring
 from lanxang.wiring.cabling import load_cabling
 from lanxang.wiring.health import alerts, assess, name_attached, poe_ports, where
@@ -44,6 +44,49 @@ def _servers(settings, store):
     except Exception:
         log.debug("cabling map: update-status ports not read", exc_info=True)
         return {}
+
+
+def hand_servers(layouts, devices):
+    """Hand-added ports linked to a known device, shaped like script ports (every MAC of the device names the
+    port) so matching treats them alike. A device linked from two boxes is left out of both (ambiguous)."""
+
+    inventory = {str(device.get("id")): device for device in devices}
+    links = [extra.get("device_id") for layout in layouts.values() for extra in layout["extras"].values()]
+    out = {}
+
+    for box_id, layout in layouts.items():
+        ports = []
+        for extra_id, extra in layout["extras"].items():
+            device = inventory.get(extra.get("device_id") or "")
+            if device is None or links.count(extra["device_id"]) > 1:
+                continue
+            macs = [normalize_mac(s.get("mac")) for s in device.get("sightings") or []]
+            ports += [{"name": extra["label"], "mac": mac, "perm_mac": None, "speed": None, "up": None, "bus": None,
+                       "master": None, "master_mac": None, "extra": extra_id}
+                      for mac in dict.fromkeys(filter(None, macs))]
+        if ports:
+            out[box_id] = {"name": layout["name"], "host": "", "ports": ports}
+
+    return out
+
+
+def _with_hand_ports(servers, devices):
+    """Script servers plus hand-made boxes; an updates machine's hand ports join its script ports."""
+
+    try:                                           # optional data: the map never fails over it
+        from lanxang.wiring import layouts
+        hand = hand_servers(layouts.load(), devices)
+    except Exception:
+        log.debug("cabling map: hand-added ports not read", exc_info=True)
+        return servers
+
+    for box_id, server in hand.items():
+        if box_id in servers:
+            servers[box_id] = {**servers[box_id], "ports": servers[box_id]["ports"] + server["ports"]}
+        else:
+            servers[box_id] = server
+
+    return servers
 
 
 def _send(settings, text, send, store=None):
@@ -100,8 +143,9 @@ def run_scan(settings, store, devices, env=None, now=None, collect=collect_switc
                 except Exception:
                     pass                           # the map never fails over the device list
 
+        raw["servers"] = _with_hand_ports(_servers(settings, store), devices)
         snapshot = build_wiring(list(raw["switches"].values()), raw["unifi"], devices,
-                                load_cabling(config.cabling_file), servers=_servers(settings, store))
+                                load_cabling(config.cabling_file), servers=raw["servers"])
 
         # cable health: this scan's counters against the earlier scans (stale sources have nothing new)
         stale = {name for name, source in sources.items() if not source["ok"]}
