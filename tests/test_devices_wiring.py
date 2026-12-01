@@ -1,4 +1,5 @@
 from lanxang.devices.wiring import effective_connection
+from lanxang.wiring import wiring_node
 
 
 def device(connection="unknown", kind="other", name="device", sightings=None):
@@ -76,3 +77,12 @@ def test_virtual_nic_prefix_match_is_case_insensitive():
 
     assert effective_connection(device(sightings=[{"mac": "52:54:00:AB:CD:EF".upper()}])) == ("unknown", False)
     assert effective_connection(device(sightings=[{"mac": "02:42:AC:11:00:02".lower()}])) == ("unknown", False)
+
+
+def test_second_nic_device_finds_the_server_node():
+
+    server = {"id": "srv:upd:pve1", "kind": "server", "name": "pve1", "ip": "192.0.2.11", "mac": "aa:bb:cc:00:00:01",
+              "macs": ["aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02"]}
+    nic = {"ip": "192.0.2.12", "sightings": [{"mac": "AA:BB:CC:00:00:02", "ip": "192.0.2.12"}]}
+
+    assert wiring_node(nic, {"nodes": [server]}) is server

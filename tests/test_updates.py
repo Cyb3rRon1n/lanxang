@@ -588,3 +588,54 @@ def test_ssh_env_adds_a_user_entry_only_when_the_uid_has_none(tmp_path):
 
     none = ssh_env({}, getpwuid=missing, wrapper="", tmp=tmp_path)
     assert "LD_PRELOAD" not in none
+
+
+def test_script_reports_wired_ports(tmp_path):
+    out = _script(tmp_path, {
+        "sys/class/net/eno1/address": "AA:BB:CC:00:00:01\n", "sys/class/net/eno1/carrier": "1\n",
+        "sys/class/net/eno1/speed": "1000\n", "sys/class/net/eno1/device/uevent": "PCI_SLOT_NAME=0000:00:1f.6\n",
+        "sys/class/net/eno1/master/uevent": "DEVTYPE=bridge\nINTERFACE=vmbr0\n",
+        "sys/class/net/eno1/master/address": "aa:bb:cc:00:00:01\n",
+        "sys/class/net/enp3s0f1/address": "aa:bb:cc:00:00:03\n", "sys/class/net/enp3s0f1/carrier": "0\n",
+        "sys/class/net/enp3s0f1/speed": "-1\n", "sys/class/net/enp3s0f1/device/uevent": "PCI_SLOT_NAME=0000:03:00.1\n",
+        "sys/class/net/wlp2s0/address": "aa:bb:cc:00:00:09\n", "sys/class/net/wlp2s0/device/uevent": "x\n",
+        "sys/class/net/wlp2s0/wireless/x": "", "sys/class/net/lo/address": "00:00:00:00:00:00\n",
+        "sys/class/net/vmbr0/address": "aa:bb:cc:00:00:01\n"})
+    assert out["ports"] == [
+        {"name": "eno1", "mac": "aa:bb:cc:00:00:01", "perm_mac": None, "speed": 1000, "up": True,
+         "bus": "0000:00:1f.6", "master": "vmbr0", "master_mac": "aa:bb:cc:00:00:01"},
+        {"name": "enp3s0f1", "mac": "aa:bb:cc:00:00:03", "perm_mac": None, "speed": None, "up": False,
+         "bus": "0000:03:00.1", "master": None, "master_mac": None}]
+
+
+def test_script_reports_bond_slaves_with_their_own_mac(tmp_path):
+    out = _script(tmp_path, {
+        "sys/class/net/eno1/address": "aa:bb:cc:00:00:10\n", "sys/class/net/eno1/bonding_slave/perm_hwaddr": "aa:bb:cc:00:00:11\n",
+        "sys/class/net/eno1/device/uevent": "PCI_SLOT_NAME=0000:01:00.0\n", "sys/class/net/eno1/master/uevent": "INTERFACE=bond0\n"})
+    assert out["ports"][0]["perm_mac"] == "aa:bb:cc:00:00:11" and out["ports"][0]["master"] == "bond0"
+
+
+def test_script_skips_wifi_known_only_by_phy80211_and_keeps_bond_slaves_without_a_device(tmp_path):
+    out = _script(tmp_path, {
+        "sys/class/net/wlan0/address": "aa:bb:cc:00:00:09\n", "sys/class/net/wlan0/device/uevent": "x\n",
+        "sys/class/net/wlan0/phy80211/name": "phy0\n",
+        "sys/class/net/eth1/address": "aa:bb:cc:00:00:12\n", "sys/class/net/eth1/bonding_slave/perm_hwaddr": "aa:bb:cc:00:00:13\n",
+        "sys/class/net/eth1/master/uevent": "INTERFACE=bond0\n"})
+    assert [(p["name"], p["perm_mac"], p["bus"], p["master"]) for p in out["ports"]] == \
+        [("eth1", "aa:bb:cc:00:00:13", None, "bond0")]
+
+
+def test_script_without_sysfs_reports_no_ports(tmp_path):
+    assert _script(tmp_path, {})["ports"] == []
+
+
+def test_parse_ports_cleans_odd_values():
+    base = {"package_manager": "apt"}
+    assert parse(json.dumps(base))["ports"] == []
+    ports = parse(json.dumps({**base, "ports": [
+        {"name": "eno1", "mac": "AA-BB-CC-00-00-01", "speed": "fast", "up": "yes"},
+        {"name": "", "mac": "aa:bb:cc:00:00:02"}, {"name": "eno3", "mac": "nope"}, "junk"] + [
+        {"name": f"p{i}", "mac": f"aa:bb:cc:00:01:{i:02x}"} for i in range(40)]}))["ports"]
+    assert ports[0] == {"name": "eno1", "mac": "aa:bb:cc:00:00:01", "perm_mac": None, "speed": None, "up": False,
+                        "bus": None, "master": None, "master_mac": None}
+    assert len(ports) == 32 and all(p["name"] for p in ports)

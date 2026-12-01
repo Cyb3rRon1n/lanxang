@@ -51,25 +51,43 @@ def diff_snapshots(previous, current):
         return []
 
     def attachments(snapshot):
+        """(box, port) -> (its name, {(switch name, switch port), ...}): bond members share one box port."""
         names = {node["id"]: node["name"] for node in snapshot["nodes"]}
-        hosts = {node["id"] for node in snapshot["nodes"] if node["kind"] in ("host", "unknown", "bridge")}
-        return ({link["b"]: (names.get(link["a"], link["a"]), link["a_port"], names.get(link["b"], link["b"]))
-                 for link in snapshot["links"] if link["b"] in hosts},
-                {link["id"]: link for link in snapshot["links"]})
+        hosts = {node["id"] for node in snapshot["nodes"] if node["kind"] in ("host", "unknown", "bridge", "server")}
+        ends = {}
+        for link in snapshot["links"]:
+            if link["b"] in hosts:
+                ends.setdefault((link["b"], link["b_port"]), (names.get(link["b"], link["b"]), {}))[1][
+                    (names.get(link["a"], link["a"]), link["a_port"])] = True
+        return ends, {link["id"]: link for link in snapshot["links"]}
 
     (old_at, old_links), (new_at, new_links) = attachments(previous), attachments(current)
     changes = []
 
-    for host, (switch, port, name) in new_at.items():
-        if host not in old_at:
-            changes.append({"type": "added", "text": f"{name} appeared on {switch} {port}"})
-        elif old_at[host][:2] != (switch, port):
-            changes.append({"type": "moved",
-                            "text": f"{name} moved: {old_at[host][0]} {old_at[host][1]} → {switch} {port}"})
+    # A server first seen as one box used to be plain hosts (one per MAC): that switch-over is not news,
+    # decided per server so the update script can be installed one machine at a time.
+    server_macs = {node["id"]: set(node.get("macs") or []) for node in current["nodes"] if node["id"].startswith("srv:")}
+    old_host_macs = {key[0][2:] for key in old_at if key[0].startswith("h:")}
+    renamed = {node_id for node_id, macs in server_macs.items() if macs & old_host_macs}
+    now_servers = set().union(*server_macs.values())
 
-    for host, (switch, port, name) in old_at.items():
-        if host not in new_at:
-            changes.append({"type": "removed", "text": f"{name} gone from {switch} {port}"})
+    def label(key, name):
+        return f"{name} {key[1]}" if key[1] else name
+
+    for key in [*new_at, *(key for key in old_at if key not in new_at)]:
+        name, new_ends = new_at.get(key) or (old_at[key][0], {})
+        old_ends = old_at.get(key, (name, {}))[1]
+        appeared, gone = [end for end in new_ends if end not in old_ends], [end for end in old_ends if end not in new_ends]
+        if len(appeared) == len(gone) == 1:
+            changes.append({"type": "moved", "text": f"{label(key, name)} moved: {gone[0][0]} {gone[0][1]} → "
+                                                     f"{appeared[0][0]} {appeared[0][1]}"})
+            continue
+        if key[0] not in renamed:
+            changes += [{"type": "added", "text": f"{label(key, name)} appeared on {switch} {port}"}
+                        for switch, port in appeared]
+        if not (key[0].startswith("h:") and key[0][2:] in now_servers):
+            changes += [{"type": "removed", "text": f"{label(key, name)} gone from {switch} {port}"}
+                        for switch, port in gone]
 
     for link_id, link in new_links.items():
         old = old_links.get(link_id)

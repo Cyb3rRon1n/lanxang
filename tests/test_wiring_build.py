@@ -1,4 +1,4 @@
-from lanxang.wiring.build import build_wiring
+from lanxang.wiring.build import build_wiring, server_macs
 from lanxang.wiring.unifi import parse_unifi
 
 DEVICES = [  # same shapes as tests/test_wiring_unifi.py
@@ -115,3 +115,111 @@ def test_named_device_beats_unnamed_bmc_on_the_same_port():
     snap = build_wiring([switch], None, inventory, {"panels": [], "ports": {}, "error": None})
     host = next(n for n in snap["nodes"] if n["kind"] == "host")
     assert host["name"] == "nas" and host["behind"] == ["192.0.2.98"]
+
+
+def _port(name, mac, master=None, perm_mac=None):
+    return {"name": name, "mac": mac, "perm_mac": perm_mac, "speed": 1000, "up": True, "bus": None,
+            "master": master, "master_mac": None}
+
+
+PVE1 = {"upd:pve1": {"name": "pve1", "host": "192.0.2.11",
+                     "ports": [_port("eno1", "aa:bb:cc:00:00:01"), _port("eno2", "aa:bb:cc:00:00:02")]}}
+NO_CABLING = {"panels": [], "ports": {}, "error": None}
+
+
+def _server_switch(fdb, neighbors=()):
+    ports = {str(n): {"index": n, "up": True, "speed": 1000, "alias": ""} for n in (14, 15)}
+    return dict(SWITCH, ports=ports, neighbors=list(neighbors),
+                fdb=[{"port": port, "mac": mac, "vlan": 1} for port, mac in fdb])
+
+
+def test_server_with_two_cables_is_one_box():
+    switch = _server_switch([("14", "aa:bb:cc:00:00:01"), ("15", "aa:bb:cc:00:00:02")])
+    snap = build_wiring([switch], None, INVENTORY, NO_CABLING, servers=PVE1)
+    servers = [n for n in snap["nodes"] if n["id"].startswith("srv:")]
+    assert [(n["id"], n["kind"], n["name"], n["ip"]) for n in servers] == [("srv:upd:pve1", "server", "pve1", "192.0.2.11")]
+    assert {"aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02"} <= set(servers[0]["macs"])
+    assert sorted((l["a_port"], l["b_port"]) for l in snap["links"] if l["b"] == "srv:upd:pve1") == \
+        [("14", "eno1"), ("15", "eno2")]
+    assert not [n for n in snap["nodes"] if n["id"].startswith("h:")]
+    assert set(servers[0]["ports"]) == {"eno1", "eno2"}
+
+
+def test_bridge_guests_stay_behind():
+    switch = _server_switch([("14", "aa:bb:cc:00:00:01")] + [("14", f"bc:24:11:00:00:0{i}") for i in range(1, 4)])
+    snap = build_wiring([switch], None, INVENTORY, NO_CABLING, servers=PVE1)
+    server = next(n for n in snap["nodes"] if n["id"] == "srv:upd:pve1")
+    assert _link(snap, "core-switch", "14")[0]["b"] == "srv:upd:pve1"
+    assert server["behind"] == ["nas-guest", "bc:24:11:00:00:02", "bc:24:11:00:00:03"]
+
+
+def test_bond_slaves_share_the_bond_name_unless_lldp_names_them():
+    bonded = {"upd:pve1": {"name": "pve1", "host": "192.0.2.11",
+                           "ports": [_port("eno1", "aa:bb:cc:00:00:10", "bond0"),
+                                     _port("eno2", "aa:bb:cc:00:00:10", "bond0")]}}
+    fdb = [("14", "aa:bb:cc:00:00:10"), ("15", "aa:bb:cc:00:00:10")]
+    snap = build_wiring([_server_switch(fdb)], None, INVENTORY, NO_CABLING, servers=bonded)
+    assert [l["b_port"] for l in snap["links"] if l["b"] == "srv:upd:pve1"] == ["bond0", "bond0"]
+
+    lldp = {"port": "15", "chassis_mac": "aa:bb:cc:00:00:10", "chassis": "", "remote_port": "eno2",
+            "remote_port_mac": None, "remote_port_desc": "", "sys_name": "pve1"}
+    snap = build_wiring([_server_switch(fdb, [lldp])], None, INVENTORY, NO_CABLING, servers=bonded)
+    assert {l["a_port"]: l["b_port"] for l in snap["links"] if l["b"] == "srv:upd:pve1"} == {"14": "bond0", "15": "eno2"}
+
+
+def test_server_without_a_cable_adds_nothing():
+    assert build_wiring([SWITCH], parse_unifi(DEVICES, CLIENTS), INVENTORY, CABLING, servers=PVE1) == _build()
+
+
+def test_servers_none_is_unchanged():
+    assert build_wiring([SWITCH], parse_unifi(DEVICES, CLIENTS), INVENTORY, CABLING, servers={}) == _build()
+
+
+def test_server_macs_rules():
+    servers = {"upd:a": {"name": "a", "host": "192.0.2.21",
+                         "ports": [_port("eno1", "aa:bb:cc:00:00:21", "bond0", perm_mac="aa:bb:cc:00:00:31"),
+                                   _port("eno2", "aa:bb:cc:00:00:21", "bond0", perm_mac="aa:bb:cc:00:00:32"),
+                                   dict(_port("eno3", "aa:bb:cc:00:00:23", "vmbr1"), master_mac="aa:bb:cc:00:00:43"),
+                                   _port("eno4", "aa:bb:cc:00:00:99")]},
+               "upd:b": {"name": "b", "host": "192.0.2.22", "ports": [_port("eth0", "aa:bb:cc:00:00:99")]}}
+    assert server_macs(servers) == {"aa:bb:cc:00:00:21": ("upd:a", "bond0"), "aa:bb:cc:00:00:23": ("upd:a", "eno3"),
+                                    "aa:bb:cc:00:00:31": ("upd:a", "eno1"), "aa:bb:cc:00:00:32": ("upd:a", "eno2"),
+                                    "aa:bb:cc:00:00:43": ("upd:a", "eno3")}
+
+
+def test_server_on_a_unifi_port_and_an_snmp_port_is_one_box():
+    switch = dict(SWITCH, fdb=SWITCH["fdb"] + [{"port": "gi6", "mac": "aa:bb:cc:00:00:01", "vlan": 1}])
+    clients = CLIENTS + [{"mac": "aa:bb:cc:00:00:02", "is_wired": True, "hostname": "pve1-eno2", "ip": "192.0.2.12",
+                          "sw_mac": "02:00:00:00:00:01", "sw_port": 6}]
+    snap = build_wiring([switch], parse_unifi(DEVICES, clients), INVENTORY, CABLING, servers=PVE1)
+    assert sorted((l["via"], l["a_port"], l["b_port"]) for l in snap["links"] if l["b"] == "srv:upd:pve1") == \
+        [("fdb", "gi6", "eno1"), ("unifi", "Port 6", "eno2")]
+    assert next(n for n in snap["nodes"] if n["id"] == "srv:upd:pve1")["behind"] == []
+
+
+def test_lldp_chassis_of_another_nic_does_not_rename_the_cable():
+    lldp = {"port": "15", "chassis_mac": "aa:bb:cc:00:00:01", "chassis": "", "remote_port": "",
+            "remote_port_mac": "aa:bb:cc:00:00:02", "remote_port_desc": "uplink to core", "sys_name": "pve1"}
+    switch = _server_switch([("14", "aa:bb:cc:00:00:01"), ("15", "aa:bb:cc:00:00:02")], [lldp])
+    snap = build_wiring([switch], None, INVENTORY, NO_CABLING, servers=PVE1)
+    assert {l["a_port"]: l["b_port"] for l in snap["links"] if l["b"] == "srv:upd:pve1"} == {"14": "eno1", "15": "eno2"}
+
+
+def test_server_without_name_or_host_still_builds():
+    bare = {"upd:pve1": {"ports": PVE1["upd:pve1"]["ports"]}}
+    snap = build_wiring([_server_switch([("14", "aa:bb:cc:00:00:01")])], None, INVENTORY, NO_CABLING, servers=bare)
+    assert [(n["name"], n["ip"]) for n in snap["nodes"] if n["kind"] == "server"] == [("upd:pve1", "")]
+
+
+def test_a_listed_vm_never_takes_its_hosts_unifi_cable():
+    vm1 = {"upd:vm1": {"name": "vm1", "host": "192.0.2.31", "ports": [_port("eth0", "bc:24:11:00:00:05")]}}
+    clients = CLIENTS + [{"mac": mac, "is_wired": True, "hostname": name, "ip": ip, "sw_mac": "02:00:00:00:00:01",
+                          "sw_port": 6}
+                         for mac, name, ip in (("bc:24:11:00:00:05", "vm1", "192.0.2.31"),
+                                               ("00:00:5e:00:53:20", "pve", "192.0.2.30"))]
+    snap = build_wiring([SWITCH], parse_unifi(DEVICES, clients), INVENTORY, CABLING, servers=vm1)
+    assert not [l for l in snap["links"] if l["b"] == "srv:upd:vm1"]
+
+    pve = dict(vm1, **{"upd:pve": {"name": "pve", "host": "192.0.2.30", "ports": [_port("eno1", "00:00:5e:00:53:20")]}})
+    snap = build_wiring([SWITCH], parse_unifi(DEVICES, clients), INVENTORY, CABLING, servers=pve)
+    assert [(l["a_port"], l["b"], l["b_port"]) for l in _link(snap, "gateway", "Port 6")] == [("Port 6", "srv:upd:pve", "eno1")]

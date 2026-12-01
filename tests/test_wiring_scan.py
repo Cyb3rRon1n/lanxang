@@ -1,3 +1,5 @@
+from datetime import datetime
+
 
 import pytest
 
@@ -87,3 +89,25 @@ def test_a_switch_not_read_keeps_its_cable_problems(temp_db, tmp_path):
         result = run_scan(settings, WiringStore(), [], env={}, collect=collect, send=sent.append)
         assert [i["kind"] for i in result["snapshot"]["health"]] == ["duplex"]
     assert len(sent) == 1 and "healthy again" not in sent[0]
+
+
+def test_scan_passes_update_ports_to_the_map(temp_db, tmp_path, monkeypatch):
+    from lanxang.updates import UpdateStore
+
+    def port(name, mac):
+        return {"name": name, "mac": mac, "perm_mac": None, "speed": 1000, "up": True, "bus": None,
+                "master": None, "master_mac": None}
+
+    UpdateStore().save("pve1", "ssh", {"ports": [port("eno1", "00:00:5e:00:53:01")]}, "", datetime(2026, 1, 1))
+    settings = LanxangConfig(wiring=_settings(tmp_path).wiring, updates={"hosts": [{"name": "pve1", "host": "192.0.2.11"}]})
+    result = run_scan(settings, WiringStore(), [], env={}, collect=lambda *a, **k: SWITCH_RESULT)
+    server = next(n for n in WiringStore().latest(1)[0]["snapshot"]["nodes"] if n["id"] == "srv:upd:pve1")
+    assert server["ip"] == "192.0.2.11" and result["snapshot"]["links"][0]["b_port"] == "eno1"
+
+    def broken(*a, **k):
+        raise RuntimeError("database locked")
+
+    monkeypatch.setattr("lanxang.updates.UpdateStore.rows", broken)
+    run_scan(settings, WiringStore(), [], env={}, collect=lambda *a, **k: SWITCH_RESULT)
+    latest = WiringStore().latest(5)
+    assert len(latest) == 2 and not [n for n in latest[0]["snapshot"]["nodes"] if n["id"].startswith("srv:")]

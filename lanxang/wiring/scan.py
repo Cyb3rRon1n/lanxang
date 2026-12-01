@@ -5,6 +5,7 @@ source's last good raw input (marked stale), build, save. Shared by
 clicks (or a click during a CLI run in the same process) from overlapping.
 """
 
+import logging
 import os
 import threading
 
@@ -18,11 +19,31 @@ from lanxang.wiring.unifi import fetch_unifi
 from lanxang.clock import utcnow
 
 
+log = logging.getLogger(__name__)
 _LOCK = threading.Lock()
 
 
 class WiringBusy(Exception):
     """A scan is already running."""
+
+
+def servers_from_updates(rows, hosts=()):
+    """Linux machines that reported their ports (Updates), shaped for build_wiring; the rest are left out."""
+
+    addresses = {host.name: host.host for host in hosts}
+
+    return {f"upd:{name}": {"name": name, "host": addresses.get(name, ""), "ports": row["payload"]["ports"]}
+            for name, row in rows.items() if (row.get("payload") or {}).get("ports")}
+
+
+def _servers(settings, store):
+
+    try:                                           # optional data: the map never fails over it
+        from lanxang.updates import UpdateStore
+        return servers_from_updates(UpdateStore(getattr(store, "engine", None)).rows(), settings.updates.hosts)
+    except Exception:
+        log.debug("cabling map: update-status ports not read", exc_info=True)
+        return {}
 
 
 def _send(settings, text, send, store=None):
@@ -80,7 +101,7 @@ def run_scan(settings, store, devices, env=None, now=None, collect=collect_switc
                     pass                           # the map never fails over the device list
 
         snapshot = build_wiring(list(raw["switches"].values()), raw["unifi"], devices,
-                                load_cabling(config.cabling_file))
+                                load_cabling(config.cabling_file), servers=_servers(settings, store))
 
         # cable health: this scan's counters against the earlier scans (stale sources have nothing new)
         stale = {name for name, source in sources.items() if not source["ok"]}
