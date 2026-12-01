@@ -38,8 +38,9 @@ CABLING_STYLE = """
 .warn { margin:6px 0 12px; padding:8px 12px 8px 28px; border:1px solid var(--warn-line); border-radius:8px; color:var(--warn-text); font-size:.875rem; }
 #diagram .frame { overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--deep); }
 #diagram .frame:fullscreen { border:0; border-radius:0; }
-#wiring-svg { display:block; touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab; }
+#wiring-svg { display:block; touch-action:pan-y; user-select:none; -webkit-user-select:none; cursor:grab; }
 #wiring-svg.panning { cursor:grabbing; }
+#wiring-svg.zoomed { touch-action:none; }   /* a fitted map lets a finger scroll the page; a zoomed one pans */
 .map-tools { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; padding:6px 6px 0; }
 .map-tools button { min-width:2.25rem; padding:2px 8px; background:var(--surface); }
 .map-tools button[hidden] { display:none; }
@@ -163,6 +164,7 @@ DIAGRAM_SCRIPT = r"""
     view.x = vw >= map.w ? map.x - (vw - map.w) / 2 : Math.min(Math.max(view.x, map.x), map.x + map.w - vw);
     view.y = vh >= map.h ? map.y - (vh - map.h) / 2 : Math.min(Math.max(view.y, map.y), map.y + map.h - vh);
     svg.setAttribute("viewBox", [view.x, view.y, vw, vh].join(" "));
+    svg.classList.toggle("zoomed", view.k > fitScale() + 1e-6);
   }
   function size(k) {                             // the frame grows with the zoom up to most of the screen
     W = frame.clientWidth;
@@ -191,11 +193,11 @@ DIAGRAM_SCRIPT = r"""
     else if (what === "fit") { fit(); }
     else if (what === "actual") { zoomTo(1, W / 2, 0); }
     else if (what === "full") {
-      if (full()) { document.exitFullscreen(); } else { frame.requestFullscreen().catch(function () {}); }
+      if (full()) { document.exitFullscreen().catch(function () {}); } else { frame.requestFullscreen().catch(function () {}); }
     }
   }
-  function refit() {                             // a new frame width, screen height or full screen: fit again
-    var now = [frame.clientWidth, window.innerHeight, full() && frame.clientHeight].join();
+  function refit() {                             // a new frame width or full screen: fit again (not the window height:
+    var now = [frame.clientWidth, full() && frame.clientHeight].join();   // a phone's address bar would undo the zoom)
     if (now !== seen && frame.clientWidth) { seen = now; fit(); }
   }
   if (frame && tools) {
@@ -250,6 +252,8 @@ DIAGRAM_SCRIPT = r"""
     function lift(event) { delete pointers[event.pointerId]; if (!Object.keys(pointers).length) { svg.classList.remove("panning"); } }
     svg.addEventListener("pointerup", lift);
     svg.addEventListener("pointercancel", lift);
+    svg.addEventListener("lostpointercapture", lift);
+    window.addEventListener("pointerup", lift);    // released outside the map before a drag started
     svg.addEventListener("click", function (event) { if (moved) { event.stopPropagation(); moved = false; } }, true);
   }
 
@@ -786,11 +790,11 @@ def _layout(name, ports, back, panels):
     return layout
 
 
-def _fit(label):
+def _fit(label, room=3):
     """The map's port squares hold three characters: a longer label is cut ("IPMI" -> "IP…"); the square's
     tooltip keeps the whole name."""
 
-    return label if len(label) <= 3 else label[:2] + "\u2026"
+    return label if len(label) <= room else label[:room - 1] + "\u2026"
 
 
 def faces(snapshot, raw, panels=None, layouts=None):
@@ -804,7 +808,8 @@ def faces(snapshot, raw, panels=None, layouts=None):
             if cell.get("extra"):
                 cell["label"] = _fit(cell["label"])
             elif cell["name"] in short:            # enp5s0 / enp6s0 would both be "0"; the tooltip keeps the name
-                cell["label"] = ("SFP " if cell["cage"] else "") + _fit(short[cell["name"]])
+                cell["label"] = ("SFP " + _fit(short[cell["name"]], 2) if cell["cage"]   # drawn "S" + label
+                                 else _fit(short[cell["name"]]))
         out[node_id] = layout
 
     return out
@@ -1124,7 +1129,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         '<span><i style="background:var(--purple)"></i>10G</span><span>thick orange = over half full, red = over 80%</span><span>dashed = down</span><span>dotted grey = standby</span>'
         '<span>click a box for its ports</span>'
         '<button id="wiring-export" type="button">Export SVG</button></div>'
-        '<div class="frame" tabindex="0" aria-label="Cabling map: drag to move it, Ctrl+wheel or + and - to zoom, 0 to fit">'
+        '<div class="frame" tabindex="0" role="region" aria-label="Cabling map: drag to move it, Ctrl+wheel or + and - to zoom, 0 to fit">'
         '<div class="map-tools" role="group" aria-label="Map zoom">'
         '<button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>'
         '<button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out (-)">\u2212</button>'

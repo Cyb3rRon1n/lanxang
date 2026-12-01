@@ -281,6 +281,8 @@ def test_long_map_labels_are_cut_to_the_square():
     from lanxang.web.cabling_page import _fit
 
     assert _fit("1") == "1" and _fit("0f1") == "0f1" and _fit("IPMI") == "IP…"
+    assert _fit("0f1", 2) == "0…" and _fit("1", 2) == "1"     # an SFP cage is drawn "S" + label
+    assert 'role="region" aria-label="Cabling map' in render_cabling_page(_latest(), [], True, now=datetime(2026, 1, 1, 13))
     saved = {"box:attic-nas": {"name": "attic-nas", "rows": [["extra:mgmt"]],
                                "extras": {"mgmt": {"label": "IPMI", "device_id": ""}}}}
     page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved)

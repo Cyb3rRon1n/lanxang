@@ -268,7 +268,9 @@ def _cabling_layout(path, body):
              *(s.get("name") for key, s in servers.items() if key != box),
              *(layout["name"] for key, layout in saved.items() if key != box)]
     wanted = body.get("name").strip().lower() if isinstance(body.get("name"), str) else None
-    if wanted and wanted in {str(name).strip().lower() for name in taken if name}:
+    current = {str(name).strip().lower() for name in ((servers.get(box) or {}).get("name"), (saved.get(box) or {}).get("name"))
+               if name} if box is not None else set()
+    if wanted and wanted not in current and wanted in {str(name).strip().lower() for name in taken if name}:
         return 400, {"error": "a box with that name already exists"}
     if box is None:
         box = layouts.new_box_id(body.get("name"), {**saved, **servers})

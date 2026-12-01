@@ -106,3 +106,10 @@ def test_rename_cannot_take_an_existing_name(isolated_cwd, temp_db):
                   "extras": {"a": {"label": "eth0", "device_id": ""}}})[0] == 200
     assert _post({"box": "upd:pve1", "name": "pve1", "rows": [["eno1"]], "extras": {}})[0] == 200
     assert layouts.load()[box]["name"] == "Attic NAS"
+
+
+def test_box_whose_name_already_clashes_can_still_save(isolated_cwd, temp_db):
+    WiringStore().save({"nodes": [], "links": [], "warnings": [], "panels": []},
+                       {"switches": {"pve1": {"name": "pve1"}}, "unifi": None, "servers": PVE}, {},
+                       datetime(2026, 1, 1, 13), keep=2)
+    assert _post({"box": "upd:pve1", "name": "pve1", "rows": [["eno1"]], "extras": {}})[0] == 200
