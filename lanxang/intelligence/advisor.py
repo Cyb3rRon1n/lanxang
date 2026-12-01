@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
 
+from lanxang.intelligence.evals import same_model
 from lanxang.posture.store import PostureStore
 
 STATUS = "ai_hardware"
@@ -188,3 +189,120 @@ def saved(store=None):
     status = (store or PostureStore()).statuses().get(STATUS)
 
     return status["detail"] if status and status["ok"] else None
+
+
+# Room the operating system, the display and Ollama's own overhead keep for themselves.
+HEADROOM_GB = 1.5
+UNIFIED_SHARE = 0.75
+RAM_RESERVE_GB = 4
+
+
+def _ram_gb(hw):
+    """RAM in GB; unknown (a GPU size picked by hand) counts as none, so a guess never promises spill-over room."""
+
+    return (hw.get("ram_mb") or 0) / 1024
+
+
+def usable_gb(hw):
+    """Memory a model can really use: a share of the shared pool, or all GPU memory minus headroom."""
+
+    if hw.get("unified"):
+        return UNIFIED_SHARE * _ram_gb(hw)
+    total = sum(gpu["memory_mb"] for gpu in hw.get("gpus") or []) / 1024
+
+    return max(total - HEADROOM_GB, 0.0) if total else 0.0
+
+
+def fit(memory_gb, hw):
+    """"fits" in GPU memory, "slow" when it must spill into RAM, None when it can't run here at all."""
+
+    usable = usable_gb(hw)
+    if memory_gb <= usable:
+        return "fits"
+    spill = _ram_gb(hw) - RAM_RESERVE_GB if hw.get("unified") else usable + max(_ram_gb(hw) - RAM_RESERVE_GB, 0)
+
+    return "slow" if memory_gb <= spill else None
+
+
+def free_gb(hw):
+    """GPU memory nobody is using right now; None when the machine doesn't report usage."""
+
+    gpus = [gpu for gpu in hw.get("gpus") or [] if gpu.get("used_mb") is not None]
+    if not gpus:
+        return None
+
+    return sum(gpu["memory_mb"] - gpu["used_mb"] for gpu in gpus) / 1024
+
+
+def own_results(statuses):
+    """The owner's own test runs ({model: result}) from posture statuses saved as analyst_test:<model>."""
+
+    found = {}
+    for source, row in statuses.items():
+        if source.startswith("analyst_test:") and row.get("ok", True) and isinstance(row.get("detail"), dict):
+            found[source.partition(":")[2]] = {**row["detail"], "date": row["updated_at"].date().isoformat()}
+
+    return found
+
+
+def _row(entry, hw, own, installed):
+
+    mine = own.get(entry["model"])
+    rated = mine or entry
+
+    return {"model": entry["model"], "memory_gb": entry["memory_gb"], "overall": rated["overall"],
+            "label": rated["label"], "median_seconds": rated.get("median_seconds", entry.get("median_seconds")),
+            "fit": fit(entry["memory_gb"], hw),
+            "installed": None if installed is None else any(_named(name, entry["model"]) for name in installed),
+            "own": {"overall": mine["overall"], "label": mine["label"], "date": mine.get("date")} if mine else None}
+
+
+def _named(name, model):
+
+    return same_model({"name": name}, model) or same_model({"name": model}, name)
+
+
+def _rated_as(name, model):
+    """An installed name the scorecard speaks for: the exact model, or the family's default (<name>:latest)."""
+
+    base = name.partition(":")[0]
+
+    return _named(name, model) or (name.endswith(":latest") and base == model.partition(":")[0])
+
+
+def _suggest(rows):
+    """(suggested, runner_up, why): the best Recommended that fits, else the best Usable that fits."""
+
+    fits = [row for row in rows if row["fit"] == "fits"]
+    best = [row for row in fits if row["label"] == "Recommended"]
+    why = None
+    if not best:
+        best = [row for row in fits if row["label"] == "Usable"]
+        why = "No Recommended model fits; this is the best that does (Usable)."
+    if not best:
+        return None, None, "No rated model fits this machine's memory."
+    top = max(best, key=lambda row: row["overall"])
+    faster = [row for row in best if row is not top and row["median_seconds"] is not None
+              and (top["median_seconds"] is None or row["median_seconds"] < top["median_seconds"])]
+
+    return top, min(faster, key=lambda row: row["median_seconds"]) if faster else None, why
+
+
+def advise(hw, scorecard, own, installed):
+    """
+    What to run on this machine. `own` is own_results(); `installed` is Ollama's model names, None when it can't be
+    asked. Only the shipped scorecard's models are rated; an installed name outside it is listed as unrated.
+    """
+
+    rows = [_row(entry, hw, own, installed) for entry in scorecard]
+    rows.sort(key=lambda row: ({"fits": 0, "slow": 1}.get(row["fit"], 2), -row["overall"]))
+    suggested, runner_up, why = _suggest(rows)
+    unrated = [name for name in installed or [] if not any(_rated_as(name, entry["model"]) for entry in scorecard)]
+    busy = None
+    free = free_gb(hw)
+    if suggested and free is not None and suggested["memory_gb"] > free:
+        used = sum(gpu.get("used_mb") or 0 for gpu in hw["gpus"]) / 1024
+        busy = f"{used:.1f} GB is in use by other programs right now; loading may fail until they finish."
+
+    return {"usable_gb": usable_gb(hw), "rows": rows, "suggested": suggested, "runner_up": runner_up, "why": why,
+            "unrated": unrated, "busy_warning": busy}

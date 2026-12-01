@@ -18,13 +18,7 @@ import requests
 
 from lanxang.config.models import LanxangConfig
 from lanxang.intelligence import evals
-
-
-def same_model(row, model):
-    """An Ollama /api/tags or /api/ps row names this model; a bare name also matches <name>:latest."""
-
-    wanted = {model} if ":" in model else {model, f"{model}:latest"}
-    return bool({row.get("name"), row.get("model")} & wanted)
+from lanxang.intelligence.evals import same_model
 
 
 def present(host, model):

@@ -115,3 +115,104 @@ def test_gb10_is_unified():
     assert advisor.is_unified([{"name": "NVIDIA GB10"}])
     assert advisor.is_unified([{"name": "AMD Radeon 8060S"}])
     assert not advisor.is_unified([{"name": "RTX 4070"}])
+
+
+def _hw(gpu_mb=12282, ram_mb=32768, used=None, unified=False):
+
+    gpus = [{"name": "GPU", "memory_mb": gpu_mb, "used_mb": used}] if gpu_mb else []
+    return {"gpus": gpus, "ram_mb": ram_mb, "unified": unified}
+
+
+def _entry(model, gb, overall, label, seconds=1.0):
+
+    return {"model": model, "memory_gb": gb, "overall": overall, "label": label, "median_seconds": seconds}
+
+
+def _suggested(hw, own=None, installed=None):
+
+    from lanxang.intelligence import evals
+
+    return advisor.advise(hw, evals.load_scorecard(), own or {}, installed)
+
+
+def test_usable_one_gpu():
+    assert advisor.usable_gb(_hw()) == pytest.approx(10.49, abs=0.01)
+
+
+def test_usable_two_gpus_summed():
+    hw = {"gpus": [{"memory_mb": 12282}, {"memory_mb": 8192}], "ram_mb": None, "unified": False}
+    assert advisor.usable_gb(hw) == pytest.approx(18.49, abs=0.01)
+
+
+def test_usable_unified():
+    assert advisor.usable_gb(_hw(0, 131072, unified=True)) == 96.0
+
+
+def test_usable_cpu_only():
+    assert advisor.usable_gb(_hw(0, 8192)) == 0.0
+
+
+def test_fit_labels():
+    assert advisor.fit(6.0, _hw()) == "fits"
+    assert advisor.fit(11.7, _hw()) == "slow"
+    assert advisor.fit(40, _hw(ram_mb=8192)) is None
+    assert advisor.fit(40, _hw(0, 65536, unified=True)) == "fits"
+    assert advisor.fit(58, _hw(0, 65536, unified=True)) == "slow"
+
+
+def test_suggest_on_4070_is_llama31():
+    result = _suggested(_hw())
+    assert result["suggested"]["model"] == "llama3.1:8b"
+    assert result["runner_up"] is None
+
+
+def test_own_result_beats_shipped():
+    own = {"qwen3:8b": {"overall": 88, "label": "Recommended", "date": "2026-12-01"}}
+    result = _suggested(_hw(), own)
+    assert result["suggested"]["model"] == "qwen3:8b"
+    assert result["suggested"]["own"]["overall"] == 88
+
+
+def test_no_recommended_fits_falls_back_to_usable():
+    result = _suggested(_hw(6144, None))
+    assert result["suggested"]["model"] == "qwen3:4b"
+    assert result["why"] == "No Recommended model fits; this is the best that does (Usable)."
+
+
+def test_nothing_fits():
+    result = _suggested(_hw(0, 4096))
+    assert result["suggested"] is None
+    assert "no rated model fits" in result["why"].lower()
+
+
+def test_faster_runner_up():
+    card = [_entry("a", 5, 90, "Recommended", 2.0), _entry("b", 5, 85, "Recommended", 1.0)]
+    result = advisor.advise(_hw(), card, {}, None)
+    assert result["suggested"]["model"] == "a"
+    assert result["runner_up"]["model"] == "b"
+
+
+def test_installed_unrated_listed():
+    result = _suggested(_hw(), installed=["llama3.1:latest", "mymodel:7b"])
+    rows = {row["model"]: row for row in result["rows"]}
+    assert rows["llama3.1:8b"]["installed"] is False
+    assert result["unrated"] == ["mymodel:7b"]
+    assert advisor.advise(_hw(), [_entry("llama3.1:latest", 5, 80, "Usable")], {}, ["llama3.1"])["rows"][0]["installed"]
+
+
+def test_ollama_unreachable_still_rates():
+    result = _suggested(_hw())
+    assert result["rows"] and result["unrated"] == []
+    assert {row["installed"] for row in result["rows"]} == {None}
+
+
+def test_busy_warning():
+    result = _suggested(_hw(used=7838))
+    assert result["busy_warning"] == "7.7 GB is in use by other programs right now; loading may fail until they finish."
+    assert _suggested(_hw(used=0))["busy_warning"] is None
+
+
+def test_own_results_from_statuses():
+    statuses = {"analyst_test:qwen3:8b": {"ok": True, "detail": {"overall": 88, "label": "Recommended"}, "updated_at": NOW},
+                "ai_hardware": {"ok": True, "detail": {}, "updated_at": NOW}}
+    assert advisor.own_results(statuses) == {"qwen3:8b": {"overall": 88, "label": "Recommended", "date": "2026-12-01"}}
