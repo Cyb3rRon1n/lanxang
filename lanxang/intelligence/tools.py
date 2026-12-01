@@ -229,7 +229,8 @@ def _posture_handler(config: LanxangConfig):
 
         store = PostureStore()
 
-        posture_rows = [key for key in store.statuses() if not key.startswith("analyst_test:")]  # analyst ratings share the table
+        # model ratings share the table
+        posture_rows = [key for key in store.statuses() if not key.startswith(("analyst_test:", "chat_test:"))]
         if not config.posture.enabled or not posture_rows:
             return _not_set_up("Turn on posture.enabled (Setup page, Security card), then run lanxang posture watch.")
 

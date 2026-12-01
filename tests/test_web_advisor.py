@@ -74,7 +74,7 @@ def test_rows_carry_scores_and_where_they_were_measured():
     rows = api.handle("GET", "/api/advisor")[1]["advice"]["rows"]
 
     assert set(rows[0]["scores"]) == {"correct", "facts", "mentions", "calm", "reliable"}
-    assert rows[0]["measured_on"] and rows[0]["date"]
+    assert rows[0]["measured_on"] and rows[0]["date"] and "chat" in rows[0] and "chat_scores" in rows[0]
 
 
 def test_detect_reports_the_reason(monkeypatch):
@@ -240,7 +240,10 @@ global.fetch = async (url, options) => { sent.push(url);
   check(choose && !choose.open, "the Not right? choice is there, collapsed, after a good detection");
   const test = find("Test on my hardware");
   check(test.disabled && test.title === "Download it first", "Test waits for the download");
-  check(has("mine:7b: measured on your machine: 71 Usable, 2026-12-01"), "an unrated model shows its own result");
+  check(has("mine:7b: measured on your machine: 71 Usable, 2026-12-01, chat 64 Usable"), "an unrated model shows its own results");
+  check(has("Chat 80 Recommended") && has("chat measured on your machine: 80 Recommended"), "rows show the chat rating");
+  check(has("analyst Recommended 90/100, chat Recommended 80/100"), "the suggestion names both ratings");
+  check(find("Looks things up") && find("70"), "the chat categories are listed");
   check(has("other:3b: Not rated yet - test it"), "an untested unrated model invites a test");
   await find("Use for analyst").click();
   check(sent[0] === "/api/advisor/use", "Use posts /use");
@@ -254,15 +257,17 @@ global.fetch = async (url, options) => { sent.push(url);
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_panel_script_under_node(tmp_path):
     row = {"model": "top:8b", "memory_gb": 6, "overall": 90, "label": "Recommended", "median_seconds": 3,
-           "fit": "fits", "installed": False, "own": None, "scores": {}, "measured_on": "x", "date": "2026-11-01"}
+           "fit": "fits", "installed": False, "own": None, "scores": {}, "measured_on": "x", "date": "2026-11-01",
+           "chat": {"overall": 80, "label": "Recommended", "own": True}, "chat_scores": {"tools": 70}}
     view = {"hardware": {"source": "ssh", "line": "RTX 4070 12 GB, detected over SSH", "at": NOW.isoformat(),
                          "at_text": "now"},
             "reason": None, "model": "old:1b", "analyst": False, "analyst_locked": False, "installed_known": True,
             "pending": False, "host": "http://192.0.2.5:11434", "categories": {},
-            "choices": [{"key": "12", "label": "12 GB GPU"}],
+            "chat_categories": {"tools": "Looks things up"}, "choices": [{"key": "12", "label": "12 GB GPU"}],
             "job": {"kind": None, "running": False},
             "advice": {"suggested": row, "runner_up": None, "why": None, "busy_warning": None, "rows": [row],
-                       "unrated": [{"name": "mine:7b", "own": {"overall": 71, "label": "Usable", "date": "2026-12-01"}},
+                       "unrated": [{"name": "mine:7b", "own": {"overall": 71, "label": "Usable", "date": "2026-12-01"},
+                                    "own_chat": {"overall": 64, "label": "Usable"}},
                                    {"name": "other:3b", "own": None}]}}
     seed = f"root.dataset.view = {json.dumps(json.dumps(view))};\n"
     path = tmp_path / "advisor.js"

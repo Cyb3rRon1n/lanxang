@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
 
-from lanxang.intelligence.evals import same_model
+from lanxang.intelligence.evals import LABELS, same_model
 from lanxang.posture.store import PostureStore
 
 STATUS = "ai_hardware"
@@ -296,19 +296,28 @@ def free_gb(hw):
     return sum(gpu["memory_mb"] - gpu["used_mb"] for gpu in gpus) / 1024
 
 
-def own_results(statuses):
-    """The owner's own test runs ({model: result}) from posture statuses saved as analyst_test:<model>."""
+def own_results(statuses, prefix="analyst_test"):
+    """The owner's own test runs ({model: result}) from posture statuses saved as <prefix>:<model>
+    (analyst_test, or chat_test for the chat suite)."""
 
     found = {}
     for source, row in statuses.items():
-        if source.startswith("analyst_test:") and row.get("ok", True) and isinstance(row.get("detail"), dict) \
+        if source.startswith(prefix + ":") and row.get("ok", True) and isinstance(row.get("detail"), dict) \
                 and {"overall", "label"} <= row["detail"].keys():
             found[source.partition(":")[2]] = {**row["detail"], "date": row["updated_at"].date().isoformat()}
 
     return found
 
 
-def _row(entry, hw, own, installed):
+def _chat(entry, own_chat):
+    """The chat rating: the owner's own chat test, else the scorecard's, else None (not measured)."""
+
+    mine = own_chat.get(entry["model"])
+    rated = mine or entry.get("chat")
+    return {"overall": rated["overall"], "label": rated["label"], "own": bool(mine)} if rated else None
+
+
+def _row(entry, hw, own, installed, own_chat):
 
     mine = own.get(entry["model"])
     rated = mine or entry
@@ -317,7 +326,18 @@ def _row(entry, hw, own, installed):
             "label": rated["label"], "median_seconds": rated.get("median_seconds", entry.get("median_seconds")),
             "fit": fit(entry["memory_gb"], hw),
             "installed": None if installed is None else any(_named(name, entry["model"]) for name in installed),
-            "own": {"overall": mine["overall"], "label": mine["label"], "date": mine.get("date")} if mine else None}
+            "own": {"overall": mine["overall"], "label": mine["label"], "date": mine.get("date")} if mine else None,
+            "chat": _chat(entry, own_chat)}
+
+
+def _overall_label(row):
+    """(label, score) a suggestion goes by: the weaker of the analyst and chat labels and the mean score, since
+    one model serves both; the analyst's alone while chat isn't measured."""
+
+    if not row["chat"]:
+        return row["label"], row["overall"]
+    label = max(row["label"], row["chat"]["label"], key=LABELS.index)
+    return label, (row["overall"] + row["chat"]["overall"]) / 2
 
 
 def _named(name, model):
@@ -329,31 +349,33 @@ def _suggest(rows):
     """(suggested, runner_up, why): the best Recommended that fits, else the best Usable that fits."""
 
     fits = [row for row in rows if row["fit"] == "fits"]
-    best = [row for row in fits if row["label"] == "Recommended"]
+    best = [row for row in fits if _overall_label(row)[0] == "Recommended"]
     why = None
     if not best:
-        best = [row for row in fits if row["label"] == "Usable"]
+        best = [row for row in fits if _overall_label(row)[0] == "Usable"]
         why = "No Recommended model fits; this is the best that does (Usable)."
     if not best:
-        return None, None, "No rated model fits this machine's memory."
-    top = max(best, key=lambda row: row["overall"])
+        return None, None, ("No model that fits rates Usable or better." if fits
+                            else "No rated model fits this machine's memory.")
+    top = max(best, key=lambda row: _overall_label(row)[1])
     faster = [row for row in best if row is not top and row["median_seconds"] is not None
               and (top["median_seconds"] is None or row["median_seconds"] < top["median_seconds"])]
 
     return top, min(faster, key=lambda row: row["median_seconds"]) if faster else None, why
 
 
-def advise(hw, scorecard, own, installed):
+def advise(hw, scorecard, own, installed, own_chat=None):
     """
     What to run on this machine. `own` is own_results(); `installed` is Ollama's model names, None when it can't be
     asked. Only the shipped scorecard's models are rated; an installed name outside it is listed as unrated, with
     the owner's own test result when there is one (shown only: a suggestion needs the scorecard's memory size).
     """
 
-    rows = [_row(entry, hw, own, installed) for entry in scorecard]
-    rows.sort(key=lambda row: ({"fits": 0, "slow": 1}.get(row["fit"], 2), -row["overall"]))
+    own_chat = own_chat or {}
+    rows = [_row(entry, hw, own, installed, own_chat) for entry in scorecard]
+    rows.sort(key=lambda row: ({"fits": 0, "slow": 1}.get(row["fit"], 2), -_overall_label(row)[1]))
     suggested, runner_up, why = _suggest(rows)
-    unrated = [{"name": name, "own": own.get(name)} for name in installed or []
+    unrated = [{"name": name, "own": own.get(name), "own_chat": own_chat.get(name)} for name in installed or []
                if not any(_named(name, entry["model"]) for entry in scorecard)]
     busy = None
     free = free_gb(hw)

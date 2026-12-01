@@ -7,6 +7,9 @@ Each model must already be pulled on that Ollama; a model that is missing, will 
 skipped with a warning and gets no entry. For each one: warm it up, run the eval suite, read how much memory the
 loaded model took (Ollama /api/ps, at Ollama's default context), store the entry and write the merged scorecard
 (the same model is replaced), then unload it and rest. Prints a Markdown table for docs/hardware.md at the end.
+
+--suite chat runs the chat suite instead and stores it as the "chat" part of a model's existing entry (the
+analyst run supplies the memory figure, so measure the analyst first).
 """
 
 import argparse
@@ -18,7 +21,7 @@ import requests
 
 from lanxang.config.models import LanxangConfig
 from lanxang.intelligence import evals
-from lanxang.intelligence.evals import same_model
+from lanxang.intelligence.evals import chat, same_model
 
 
 def present(host, model):
@@ -71,29 +74,46 @@ def usable(result, memory_gb):
 
 def table(entries):
 
-    rows = ["| Model | Memory | Score | Rating | Seconds per brief |", "|---|---|---|---|---|"]
-    rows += [f"| `{e['model']}` | {e['memory_gb']} GB | {e['overall']}/100 | {e['label']} | {e['median_seconds']} |"
-             for e in entries]
+    def chatted(e):
+        return f"{e['chat']['overall']}/100 {e['chat']['label']}" if e.get("chat") else "-"
+
+    rows = ["| Model | Memory | Analyst | Chat | Seconds per brief |", "|---|---|---|---|---|"]
+    rows += [f"| `{e['model']}` | {e['memory_gb']} GB | {e['overall']}/100 {e['label']} | {chatted(e)} | "
+             f"{e['median_seconds']} |" for e in entries]
     return "\n".join(rows)
+
+
+def chat_entry(result):
+
+    keep = ("overall", "label", "scores", "median_seconds", "grounding_failures", "suite_version")
+    return {key: result[key] for key in keep}
 
 
 def measure(args, model, entries):
     """Run the suite on one warmed model and, when the result may ship, write the merged scorecard."""
 
+    if args.suite == "chat" and model not in entries:
+        print(f"skip {model}: no analyst entry yet (measure --suite analyst first)", flush=True)
+        return
+    suite = chat if args.suite == "chat" else evals
     settings = LanxangConfig(intelligence={"provider": "ollama", "model": model, "ollama_host": args.host})
-    result = evals.run(settings, pause=args.pause, progress=lambda done, total, row: print(
+    result = suite.run(settings, pause=args.pause, progress=lambda done, total, row: print(
         f"{model} {done}/{total} {row['id']}: {row['seconds']}s {row['problem'][:200] or 'ok'}", flush=True))
     memory = loaded_gb(args.host, model)
     reason = usable(result, memory)
     if reason:
         print(f"skip {model}: {reason}, not stored", flush=True)
         return
-    entries[model] = evals.scorecard_entry(result, memory, args.measured_on, date.today().isoformat())
+    if args.suite == "chat":
+        entries[model] = {**entries[model], "chat": chat_entry(result)}
+    else:
+        kept = {"chat": entries[model]["chat"]} if entries.get(model, {}).get("chat") else {}
+        entries[model] = {**evals.scorecard_entry(result, memory, args.measured_on, date.today().isoformat()), **kept}
     ordered = sorted(entries.values(), key=lambda entry: -entry["overall"])
     temporary = evals.SCORECARD.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(ordered, indent=2, ensure_ascii=False) + "\n")
     temporary.replace(evals.SCORECARD)
-    print(f"{model}: {result['overall']}/100 - {result['label']}", flush=True)
+    print(f"{model} ({args.suite}): {result['overall']}/100 - {result['label']}", flush=True)
 
 
 def main(argv=None):
@@ -102,6 +122,7 @@ def main(argv=None):
     parser.add_argument("--host", required=True, help="Ollama address, e.g. http://192.0.2.5:11434")
     parser.add_argument("--measured-on", required=True, help='The GPU, e.g. "RTX 4070 12 GB"')
     parser.add_argument("--pause", type=float, default=10.0, help="seconds between cases")
+    parser.add_argument("--suite", choices=("analyst", "chat"), default="analyst", help="which test suite to run")
     parser.add_argument("--rest", type=float, default=60.0, help="seconds between models")
     parser.add_argument("models", nargs="+")
     args = parser.parse_args(argv)

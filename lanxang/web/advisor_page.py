@@ -14,6 +14,7 @@ from lanxang.config import local
 from lanxang.config.loader import load_config
 from lanxang.config.local import config_name
 from lanxang.intelligence import advisor, evals, jobs
+from lanxang.intelligence.evals import chat
 from lanxang.posture.store import PostureStore
 from lanxang.web.render import _esc, _moment, friendly_time
 
@@ -71,12 +72,15 @@ def build_view(settings, now, reason=None, installed=None, ask=True):
         if names is None and ask:
             names = installed_models(settings.intelligence.ollama_host)
         scorecard = evals.load_scorecard()
-        advice = advisor.advise(hw, scorecard, advisor.own_results(store.statuses()), names)
+        statuses = store.statuses()
+        advice = advisor.advise(hw, scorecard, advisor.own_results(statuses), names,
+                                advisor.own_results(statuses, chat.STATUS))
         by_model = {entry["model"]: entry for entry in scorecard}
 
         for row in advice["rows"]:
             entry = by_model[row["model"]]
-            row.update(scores=entry["scores"], measured_on=entry["measured_on"], date=entry["date"])
+            row.update(scores=entry["scores"], measured_on=entry["measured_on"], date=entry["date"],
+                       chat_scores=(entry.get("chat") or {}).get("scores"))
 
     shown = None
 
@@ -93,7 +97,7 @@ def build_view(settings, now, reason=None, installed=None, ask=True):
             "analyst_locked": local.locked(("intelligence", "analyst")),
             "installed_known": names is not None, "pending": hw is not None and not ask, "host": settings.intelligence.ollama_host,
             "choices": [{"key": key, "label": label} for key, label, *_ in advisor.MANUAL],
-            "categories": evals.CATEGORY_NAMES}
+            "categories": evals.CATEGORY_NAMES, "chat_categories": chat.CATEGORY_NAMES}
 
 
 def get(query=""):
@@ -371,7 +375,8 @@ SCRIPT = """
     head.appendChild(el("b", row.model));
     head.appendChild(el("span", row.memory_gb + " GB"));
     head.appendChild(el("span", fitText(row.fit), "adv-tag" + (row.fit === "fits" ? " good" : "")));
-    head.appendChild(el("span", row.overall + " " + row.label));
+    head.appendChild(el("span", "Analyst " + row.overall + " " + row.label));
+    head.appendChild(el("span", row.chat ? "Chat " + row.chat.overall + " " + row.chat.label : "Chat not measured", row.chat ? "" : "muted"));
     if (row.installed) head.appendChild(el("span", "installed", "adv-tag"));
     box.appendChild(head);
     const list = el("dl");
@@ -380,9 +385,20 @@ SCRIPT = """
       list.appendChild(el("dd", String(row.scores[key])));
     }
     box.appendChild(list);
+    if (row.chat_scores) {
+      box.appendChild(el("p", "Chat", "muted"));
+      const chatList = el("dl");
+      for (const key of Object.keys(view.chat_categories)) {
+        chatList.appendChild(el("dt", view.chat_categories[key]));
+        chatList.appendChild(el("dd", String(row.chat_scores[key])));
+      }
+      box.appendChild(chatList);
+    }
     box.appendChild(el("p", "measured on " + row.measured_on + ", " + row.date, "muted"));
     if (row.own) box.appendChild(el("p", "measured on your machine: " + row.own.overall + " " + row.own.label +
       (row.own.date ? ", " + row.own.date : ""), "muted"));
+    if (row.chat && row.chat.own) box.appendChild(el("p", "chat measured on your machine: " + row.chat.overall + " " +
+      row.chat.label, "muted"));
     return box;
   };
 
@@ -391,7 +407,8 @@ SCRIPT = """
     if (!top) { box.appendChild(el("p", advice.why || "No rated model fits.", "adv-warn")); return; }
     const card = el("div", null, "adv-pick");
     card.appendChild(el("b", top.model));
-    card.appendChild(el("span", " - " + top.label + ", " + top.overall + "/100, " + top.memory_gb + " GB" +
+    card.appendChild(el("span", " - analyst " + top.label + " " + top.overall + "/100" +
+      (top.chat ? ", chat " + top.chat.label + " " + top.chat.overall + "/100" : "") + ", " + top.memory_gb + " GB" +
       (top.median_seconds !== null ? ", about " + top.median_seconds + " s per answer" : "")));
     if (advice.why) card.appendChild(el("p", advice.why, "muted"));
     if (advice.busy_warning) card.appendChild(el("p", advice.busy_warning, "adv-warn"));
@@ -427,10 +444,11 @@ SCRIPT = """
         for (const row of rest) more.appendChild(rowBox(row));
         root.appendChild(more);
       }
-      for (const {name, own} of advice.unrated) {
+      for (const {name, own, own_chat} of advice.unrated) {
         const line = el("div", null, "adv-line");
         line.appendChild(el("span", name + ": " + (own ? "measured on your machine: " + own.overall + " " + own.label +
-          (own.date ? ", " + own.date : "") : "Not rated yet - test it")));
+          (own.date ? ", " + own.date : "") + (own_chat ? ", chat " + own_chat.overall + " " + own_chat.label : "") :
+          "Not rated yet - test it")));
         const test = button(own ? "Test again" : "Test", () => send("/test", {model: name})); test.disabled = view.job.running;
         line.appendChild(test);
         root.appendChild(line);

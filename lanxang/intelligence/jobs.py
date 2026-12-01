@@ -108,10 +108,11 @@ def _publish(event_type, payload):
 class Jobs:
 
     def __init__(self, connection=_connect, run=None, provider=None, thread_factory=threading.Thread,
-                 publish=_publish, pause=TEST_PAUSE):
+                 publish=_publish, pause=TEST_PAUSE, chat_run=None):
 
         self.connection = connection
         self.run = run
+        self.chat_run = chat_run
         self.provider = provider
         self.thread_factory = thread_factory
         self.publish = publish
@@ -211,26 +212,38 @@ class Jobs:
         self.publish("atlas.ai.model_pull", {"model": model, "host": host, "result": "done"})
 
     def _test(self, settings, model):
+        """Both suites, analyst then chat, as one job: one progress bar over every case, each result saved."""
 
         from lanxang.intelligence import evals
+        from lanxang.intelligence.evals import chat
         from lanxang.intelligence.providers import AIProviderError, get_provider
         from lanxang.posture.store import PostureStore
 
         settings.intelligence.model = model
         self.publish("atlas.ai.model_test", {"model": model, "result": "started"})
-
-        def progress(done, total, row):
-            self._update(percent=int(done * 100 / total), detail=f"{done}/{total} cases")
+        suites = [("analyst_test", self.run or evals.run, len(evals.load_cases())),
+                  (chat.STATUS, self.chat_run or chat.run, len(chat.load()["cases"]))]
+        total = sum(size for *_, size in suites)
+        results = {}
 
         try:
             provider = self.provider or get_provider(settings.intelligence)
-            result = (self.run or evals.run)(settings, provider=provider, pause=self.pause, progress=progress)
+            offset = 0
 
-            if not evals.reached(result):
-                problem = result["cases"][0]["problem"][:200] if result["cases"] else "no cases"
-                raise JobError(f"could not get an answer from {model}: {problem}")
+            for status, run, size in suites:
 
-            PostureStore().set_status(f"analyst_test:{model}", True, result, utcnow())
+                def progress(done, _total, row, offset=offset):
+                    self._update(percent=int((offset + done) * 100 / total), detail=f"{offset + done}/{total} cases")
+
+                result = run(settings, provider=provider, pause=self.pause, progress=progress)
+
+                if not evals.reached(result):
+                    problem = result["cases"][0]["problem"][:200] if result["cases"] else "no cases"
+                    raise JobError(f"could not get an answer from {model}: {problem}")
+
+                PostureStore().set_status(f"{status}:{model}", True, result, utcnow())
+                results[status] = result
+                offset += size
 
         except Exception as error:
             reason = str(error) if isinstance(error, (JobError, AIProviderError)) else f"unexpected error: {error}"
@@ -239,8 +252,10 @@ class Jobs:
             return
 
         self._finish()
+        analyst, chatted = results["analyst_test"], results[chat.STATUS]
         self.publish("atlas.ai.model_test", {"model": model, "result": "done",
-                                             "overall": result["overall"], "label": result["label"]})
+                                             "overall": analyst["overall"], "label": analyst["label"],
+                                             "chat_overall": chatted["overall"], "chat_label": chatted["label"]})
 
 
 JOBS = Jobs()

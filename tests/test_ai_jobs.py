@@ -74,8 +74,14 @@ PULL = [{"status": "pulling manifest"},
         {"status": "success"}]
 
 
+def _chat(settings, provider, pause, progress):
+    progress(15, 15, {})
+    return {"model": "m", "overall": 70, "label": "Usable", "cases": [{"problem": ""}]}
+
+
 def jobs(events=None, **kwargs):
     kwargs.setdefault("thread_factory", Inline)
+    kwargs.setdefault("chat_run", _chat)
     return Jobs(publish=lambda kind, payload: events.append((kind, payload)) if events is not None else None, **kwargs)
 
 
@@ -172,15 +178,36 @@ def test_test_job_saves_only_when_reached(temp_db):
     job = jobs(events, run=run, provider=object())
     job.start_test(config, "m:1")
     state = job.state()
-    assert state["error"] is None and state["percent"] == 15 and state["detail"] == "3/20 cases"
-    assert "analyst_test:m:1" in PostureStore().statuses()
+    assert state["error"] is None and state["percent"] == 100 and state["detail"] == "35/35 cases"
+    assert {"analyst_test:m:1", "chat_test:m:1"} <= PostureStore().statuses().keys()
     assert seen == ["m:1"] and config.intelligence.model != "m:1"
-    assert events[-1] == ("atlas.ai.model_test", {"model": "m:1", "result": "done", "overall": 80, "label": "good"})
+    assert events[-1] == ("atlas.ai.model_test", {"model": "m:1", "result": "done", "overall": 80, "label": "good",
+                                                  "chat_overall": 70, "chat_label": "Usable"})
 
     bad = jobs(run=lambda settings, provider, pause, progress: _result("error: refused"), provider=object())
     bad.start_test(config, "m:2")
     assert "error: refused" in bad.state()["error"]
     assert "analyst_test:m:2" not in PostureStore().statuses()
+
+
+def test_test_job_progress_runs_across_both_suites(temp_db):
+    seen = []
+
+    def run(settings, provider, pause, progress):
+        progress(20, 20, {})
+        return _result("")
+
+    def chat_run(settings, provider, pause, progress):
+        progress(1, 15, {})
+        seen.append(job.state()["detail"])
+        return {"model": "m", "overall": 50, "label": "Not suited", "cases": [{"problem": "error: refused"}]}
+
+    job = jobs(run=run, chat_run=chat_run, provider=object())
+    job.start_test(LanxangConfig(), "m:3")
+    assert seen[-1] == "21/35 cases"
+    assert "error: refused" in job.state()["error"]
+    statuses = PostureStore().statuses()
+    assert "analyst_test:m:3" in statuses and "chat_test:m:3" not in statuses
 
 
 def test_start_failure_frees_the_slot():
