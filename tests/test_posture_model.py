@@ -77,11 +77,22 @@ def test_stale_sources_grey_out_bands(temp_db):
     store.set_status("conntrack", False, {"error": "Operation not permitted"}, NOW)
     bands = {b["id"]: b for b in build_posture(store, NOW)["bands"]}
     assert bands["direct"]["stale"] and not bands["inbound"]["stale"]
-    assert bands["direct"]["failed"] and bands["direct"]["read_at"] == "2026-10-08T13:00:00"   # newest traffic hour
+    assert bands["direct"]["failed"] and bands["direct"]["read_at"] is None and bands["direct"]["traffic_at"] is None
     store.set_status("conntrack", True, {"flows": 3}, NOW - timedelta(hours=3))    # an old good reading: say when
     bands = {b["id"]: b for b in build_posture(store, NOW)["bands"]}
     assert bands["direct"]["stale"] and not bands["direct"]["failed"]
     assert bands["direct"]["read_at"] == (NOW - timedelta(hours=3)).isoformat()
+
+
+def test_a_lane_with_no_collector_reading_says_when_traffic_was_last_seen(temp_db):
+    store = PostureStore(temp_db)
+    store.record_flows([{"source": "sonarr", "band": "direct", "dest_ip": "203.0.113.75", "dest_port": 443,
+                         "proto": "tcp", "asn": 64500, "org": "EXAMPLE-NET", "cc": "US", "bytes_out": 1,
+                         "bytes_in": 1, "new_conn": True}], NOW - timedelta(minutes=10))
+    store.set_status("tunnel", True, {"connections": 4}, NOW)    # something is set, but conntrack never reported
+    direct = {b["id"]: b for b in build_posture(store, NOW)["bands"]}["direct"]
+    assert direct["stale"] and not direct["failed"] and direct["read_at"] is None
+    assert direct["traffic_at"] == "2026-10-08T13:00:00"         # the hour of the newest traffic: "last traffic seen"
 
 
 def test_plain_word_subtitles(temp_db):

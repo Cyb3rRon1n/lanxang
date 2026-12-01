@@ -236,13 +236,21 @@ def _ask_device(device, hint=None):
     return ask_item(question, name)
 
 
-def _name_and_kind(device, hint):
-    """The name box (filled with the suggestion while the name is still just the IP) and a kind picker."""
+def _suggested(device, hint):
+    """(name, kind) to fill in: the identify suggestion only where nobody has chosen yet - the name while it is still
+    the IP, the kind while the name is unset and the kind is still "other". A choice someone made is never replaced."""
 
-    name = device["name"]
-    if hint and hint["name"] and name in (device.get("ip"), "", None):
-        name = hint["name"]
-    kind = (hint or {}).get("kind") or device["kind"]
+    hint = hint or {}
+    unnamed = device["name"] in (device.get("ip"), "", None)
+    name = hint.get("name") if unnamed and hint.get("name") else device["name"]
+    kind = hint.get("kind") if unnamed and device["kind"] == "other" and hint.get("kind") else device["kind"]
+    return name, kind
+
+
+def _name_and_kind(device, hint):
+    """The name box and kind picker, filled with the suggestion where nobody has chosen yet (_suggested)."""
+
+    name, kind = _suggested(device, hint)
     options = "".join(f'<option value="{k}"{" selected" if k == kind else ""}>{_esc(KIND_NAMES.get(k, k))}</option>'
                       for k in KINDS)
     label = _esc(device["ip"] or device["name"])
@@ -462,13 +470,13 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
     by_name = sorted((other for other in devices if other["id"] != device["id"]), key=lambda d: str(d["name"]).lower())
     uplinks = "".join(_choice(other, other["id"] == device["uplink_id"]) for other in by_name
                       if other["kind"] in ("network", "server") or other["id"] == device["uplink_id"] or is_router(other))
-    # the name box and kind show the identify suggestion while the name is still just the IP, as on Devices
-    name, kind = device["name"], device["kind"]
-    suggested = bool(hint and hint.get("name") and name in (device.get("ip"), "", None))
-    if suggested:
-        name = hint["name"]
-    kind = (hint or {}).get("kind") or kind
+    # the identify suggestion fills only what nobody has chosen (as on Devices); otherwise it is just shown
+    name, kind = _suggested(device, hint)
     note = '<div class="hint">Suggested; Save to keep it</div>'
+    hint_kind = (hint or {}).get("kind")
+    kind_note = (note if kind != device["kind"] else
+                 f'<div class="hint">Lanxang suggests: {_esc(KIND_NAMES.get(hint_kind, hint_kind))}</div>'
+                 if hint_kind and hint_kind != kind else "")
     guess = '<div class="hint">Guessed wireless</div>' if device["connection_guessed"] else ""
 
     def field(label, name, control, full=False):
@@ -477,9 +485,9 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
     form = (
         f"<form id=\"edit\" class=\"dform\" data-original=\"{original}\" "
         "onsubmit=\"this.querySelector('[data-form]').click(); return false\">"
-        + field("Name", "name", f"<input id=\"dev-name\" name=\"name\" value=\"{_esc(name)}\">{note if suggested else ''}")
+        + field("Name", "name", f"<input id=\"dev-name\" name=\"name\" value=\"{_esc(name)}\">{note if name != device['name'] else ''}")
         + field("Kind", "kind", f"<select id=\"dev-kind\" name=\"kind\">{_options(KINDS, kind, KIND_NAMES)}</select>"
-                + (note if kind != device["kind"] else ""))
+                + kind_note)
         + field("State", "state", f"<select id=\"dev-state\" name=\"state\">{_options(STATES, device['state'])}</select>")
         + field("Connection", "connection",
                 f"<select id=\"dev-connection\" name=\"connection\">{_options(CONNECTIONS, connection)}</select>{guess}")

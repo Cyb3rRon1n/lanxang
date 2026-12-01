@@ -40,11 +40,14 @@ def _fresh(statuses, name, now):
 
 
 def _reading(statuses, *names, traffic=()):
-    """A band's newest good reading among its sources, else the hour of its newest recorded traffic:
-    {"read_at": ISO or None, "failed": the latest reading failed}."""
+    """What a quiet lane can still say: {"read_at": newest good reading (ISO) or None, "failed": the collector's
+    latest reading failed, "traffic_at": with no reading at all, the hour of the band's newest recorded traffic}.
+    The store keeps only each collector's latest reading, so a failed one has no "last good" time to show."""
     found = [statuses[n] for n in names if statuses.get(n)]
-    good = [st["updated_at"] for st in found if st["ok"]] or [f["hour"] for f in traffic]
-    return {"read_at": max(good).isoformat() if good else None, "failed": bool(found) and not any(st["ok"] for st in found)}
+    good = [st["updated_at"] for st in found if st["ok"]]
+    hours = [f["hour"] for f in traffic] if not found else []
+    return {"read_at": max(good).isoformat() if good else None, "failed": bool(found) and not good,
+            "traffic_at": max(hours).isoformat() if hours else None}
 
 
 def _strip(statuses, routes, review, now):

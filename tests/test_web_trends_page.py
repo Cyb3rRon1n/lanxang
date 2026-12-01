@@ -32,3 +32,12 @@ def test_trends_empty_and_growth_estimates():
     assert "not enough history yet" in _growth(six_hours) and "full in" not in _growth(six_hours)
     wobble = [(NOW - timedelta(days=d), 50 + 0.05 * (5 - d)) for d in range(5, -1, -1)]   # +0.25 points in 5 days
     assert "not growing" in _growth(wobble) and "full in" not in _growth(wobble)
+
+
+def test_storage_forecast_uses_the_stored_history_not_just_the_window():
+    pts = lambda days: [(NOW - timedelta(hours=h), {"storage": {"media array": 90 - h / 24}}) for h in range(days * 24, -1, -2)]
+    day = [(t, p) for t, p in pts(10) if t >= NOW - timedelta(days=1)]
+    alone = render_trends_page(day, [], "24h", NOW)
+    assert "not enough history yet" in alone                                    # a day of data on its own
+    html = render_trends_page(day, [], "24h", NOW, history=(pts(10), []))      # but 10 days are stored
+    assert "full in ~10 days" in html and "not enough history yet" not in html

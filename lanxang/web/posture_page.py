@@ -263,8 +263,10 @@ function lanes(data) {
                               if (e.source.startsWith("src:")) bytes[e.source] = (bytes[e.source] || 0) + e.bytes; });
   return data.bands.map((band) => {
     const lane = el("section", undefined, "lane " + band.id + (band.stale ? " stale" : ""));
-    lane.append(el("h3", band.label + (!band.stale ? "" : band.read_at ? " · last reading " + ago(band.read_at)
-                                       : band.failed ? " · last reading failed" : " · no reading yet")));
+    lane.append(el("h3", band.label + (!band.stale ? "" : band.failed ? " · last reading failed"
+                                       : band.read_at ? " · last reading " + ago(band.read_at)
+                                       : band.traffic_at ? " · last traffic seen " + ago(band.traffic_at)
+                                       : " · no reading yet")));
     const row = el("div", undefined, "cols");
     const byX = {};
     data.nodes.filter((n) => n.band === band.id).forEach((n) => (byX[n.x] = byX[n.x] || []).push(n));

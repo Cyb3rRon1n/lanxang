@@ -414,7 +414,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             scan_minutes=scan_minutes, seen=seen,
             viewer_zone=viewer_zone,
             posture=posture, hosts=hosts,
-            events=interesting_events(safe("events", lambda: query.recent_events(200, exclude=["atlas.host.sample"])) or []),
+            events=interesting_events(safe("events", lambda: query.recent_events(200)) or []),
             storage=storage, trends=safe("trends", lambda: build_trends(PostureStore(), now, display)),
             analysis=safe("analysis", query.latest_analysis), now=now,
             access_reviews=safe("access reviews", lambda: AccessStore().places("review"), "sign-ins") or [],
@@ -495,8 +495,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             window = (parse_qs(self.path.partition("?")[2]).get("changes") or ["24h"])[0]
             window = window if window in changes_feed.WINDOWS else "24h"
             # host samples come every scan: fetched on their own so they can't fill the window and cut it short
-            events = sorted(query.recent_events(300, exclude=["atlas.host.sample"])
-                            + query.recent_events(100, only=["atlas.host.sample"]),
+            events = sorted(query.recent_events(300) + query.recent_events(100, only=["atlas.host.sample"]),
                             key=lambda e: e.created_at, reverse=True)
             now = utcnow()
             feed = changes_feed.collect(now, window, self._change_sources(query))
@@ -539,7 +538,14 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
                            len(query.events_since(["atlas.proxmox.scan.completed"], start))) >= MIN_POINTS:
                         longer = key
                         break
-            body = render_trends_page(samples, scans, window, now, topology.get("host") or "this host", names, longer)
+            # the storage "full in" estimate uses the whole stored history, whatever window is on screen
+            full = max(TREND_WINDOWS, key=TREND_WINDOWS.get)
+            start = now - timedelta(days=TREND_WINDOWS[full])
+            history = ((samples, scans) if window == full else
+                       (query.events_since(["atlas.host.sample"], start),
+                        query.events_since(["atlas.proxmox.scan.completed"], start)))
+            body = render_trends_page(samples, scans, window, now, topology.get("host") or "this host", names, longer,
+                                      history)
         elif path == "/map":
             topology = query.latest_topology()
             from lanxang.posture.exposure import evidence

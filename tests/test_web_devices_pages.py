@@ -376,3 +376,7 @@ def test_device_page_shows_identify_hints_like_the_list():
     assert '<option value="tv" selected>' in html and "made by <b>Example Electronics</b>" in html
     named = render_device_page(device(8, "my-tv"), [device(8, "my-tv")], hint=hint)
     assert 'value="my-tv"' in named                              # a name someone chose is never replaced
+    assert '<option value="tv" selected>' not in named and '<option value="other" selected>' in named
+    assert "Lanxang suggests: TV or streamer" in named and "Save to keep it" not in named   # shown, not pre-selected
+    kinded = device(9, "192.168.50.9", kind="server")
+    assert '<option value="server" selected>' in render_device_page(kinded, [kinded], hint=hint)
