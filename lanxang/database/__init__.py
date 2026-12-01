@@ -19,6 +19,9 @@ DEVICE_COLUMN_MIGRATIONS = {
 ALERT_COLUMN_MIGRATIONS = {
     "acked_at": "DATETIME",
 }
+ALERT_QUIET_COLUMN_MIGRATIONS = {
+    "reason": "VARCHAR NOT NULL DEFAULT ''",
+}
 
 # Images built from main between the rename and 1.0 wrote lanxang.* event types; stored names stay atlas.*.
 # A range (not LIKE, which is case-insensitive) so the check reads ix_events_type_time and takes no write lock.
@@ -113,6 +116,7 @@ def initialize_database(engine=None):
 
     _migrate_table(engine, "devices", DEVICE_COLUMN_MIGRATIONS)
     _migrate_table(engine, "alerts", ALERT_COLUMN_MIGRATIONS)
+    _migrate_table(engine, "alert_quiet", ALERT_QUIET_COLUMN_MIGRATIONS)
 
     # Indexes for tables that existed before them (create_all only indexes new tables): the newest event of a
     # type (Home, Overview) and the trimming of old rows would otherwise read the whole table.

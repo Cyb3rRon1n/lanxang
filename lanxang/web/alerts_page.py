@@ -4,6 +4,7 @@ being watched, and what resolved in the last week. Each row links to the page to
 """
 
 import re
+from datetime import timedelta
 
 from lanxang.config.local import config_name
 from lanxang.web.icons import icon
@@ -35,6 +36,13 @@ STYLE = """<style>
 .alerts .quiet li { display:list-item; border:0; padding:2px 0; }
 .alerts .quiet-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:.8125rem; }
 .alerts .quiet-form label { display:inline-flex; gap:3px; align-items:center; }
+.alerts .expect summary { list-style:none; cursor:pointer; text-align:left; } .alerts .expect summary::-webkit-details-marker { display:none; }
+.alerts li:has(.expect[open]) { flex-wrap:wrap; } .alerts li:has(.expect[open]) .acts { width:100%; }
+.alerts .expect summary { display:inline-block; } .alerts .expect[open] { flex-basis:100%; text-align:right; }
+.alerts .expect form { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px; width:100%; }
+.alerts .expect input[name=reason] { flex:1; min-width:12rem; }
+.alerts .expected { color:var(--muted); font-size:.8125rem; margin-top:2px; overflow-wrap:anywhere; }
+.alerts .soon { color:var(--warn-text); font-weight:600; }
 @media (max-width: 640px) { .alerts li { flex-wrap:wrap; } .alerts .acts { width:100%; justify-content:flex-start; } }
 </style>"""
 
@@ -54,6 +62,19 @@ document.addEventListener("click", async (event) => {
          alertError.textContent = data.error || ("Failed: " + response.status); }
 });
 const alertError = document.getElementById("alert-error");
+document.addEventListener("submit", async (event) => {
+  const form = event.target.closest("form[data-expect]");
+  if (!form) return;
+  event.preventDefault();
+  const button = form.querySelector("button[type=submit]");
+  button.disabled = true;
+  const response = await fetch(form.dataset.expect, {method: "POST", credentials: "same-origin",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({reason: form.reason.value, days: Number(form.days.value)})});
+  if (response.ok) location.reload();
+  else { button.disabled = false; const data = await response.json().catch(() => ({}));
+         alertError.textContent = data.error || ("Failed: " + response.status); }
+});
 document.getElementById("quiet-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
@@ -67,7 +88,7 @@ document.getElementById("quiet-form")?.addEventListener("submit", async (event) 
 });
 </script>"""
 
-ACTION = re.compile(r"^/api/alerts/(?:(\d+)/(ack|mute)|(pause|resume)|quiet/(\d+)/remove)$")
+ACTION = re.compile(r"^/api/alerts/(?:(\d+)/(ack|mute|expect)|(pause|resume)|quiet/(\d+)/remove)$")
 QUIET_REMOVE = re.compile(r"^/api/alerts/quiet-hours/(\d+)/remove$")
 
 
@@ -86,14 +107,30 @@ def _row(alert, now, kind):
                   f'<option value="7">7 days</option><option value="0">always</option></select>'
                   f'<button class="sm" data-post="/api/alerts/{alert["id"]}/mute" data-pick="{pick}" '
                   f'title="No messages about {what}; it still shows here">Mute {what}</button>'
+                + ("" if alert.get("expected") else _expect_form(alert, what))
                 + ask_item(f"Why am I getting this alert: {alert['title']}? What should I do?", alert["title"]) + "</div>")
     acked = '<span class="acked">acknowledged</span>' if alert["acked_at"] and kind != "resolved" else ""
+    rule = alert.get("expected") if kind != "resolved" else None
+    expected = (f'<div class="expected">expected: {_esc(rule["reason"])} (per you on {_esc(_day(rule["since"]))})</div>'
+                if rule else "")
 
     mark, word = SEVERITY[kind]
     return (f'<li class="{kind}"><span class="sev">{icon(mark)}{word}</span><div class="body"><b>{_esc(alert["title"])}</b>{acked}'
-            + (f'<div class="detail">{_esc(alert["detail"])}</div>' if alert["detail"] else "")
+            + (f'<div class="detail">{_esc(alert["detail"])}</div>' if alert["detail"] else "") + expected
             + f'<div class="meta">{_esc(SOURCES.get(alert["source"], alert["source"]))} · <span{_opened(alert)}>{said}</span></div>'
             f'</div>{link}</li>')
+
+
+def _expect_form(alert, what):
+    """"This is expected": a one-line reason and how long; same scope as Mute."""
+
+    return (f'<details class="expect"><summary class="btn sm" title="Normal for {what}: no messages, and the AI is '
+            f'told your reason">This is expected</summary><form data-expect="/api/alerts/{alert["id"]}/expect">'
+            f'<input name="reason" maxlength="120" required aria-label="Why is this expected?" '
+            f'placeholder="Why? e.g. it powers off at night">'
+            f'<select class="sm" name="days" aria-label="Expected for"><option value="7">7 days</option>'
+            f'<option value="30" selected>30 days</option><option value="90">90 days</option></select>'
+            f'<button class="sm primary" type="submit">Save</button></form></details>')
 
 
 # Status is never colour alone: each row's mark is an icon plus a word.
@@ -134,6 +171,14 @@ def _opened(alert):
 
     moment = parse(alert["opened_at"]) if alert.get("opened_at") else None
     return f' title="Opened {_esc(stamp(moment, render.DISPLAY))}"' if moment else ""
+
+
+def _day(moment):
+
+    from lanxang.clock import local
+    from lanxang.web import render
+
+    return local(moment, render.DISPLAY)[0].date().isoformat()
 
 
 def _clock(moment, now):
@@ -187,12 +232,23 @@ def _controls(listing, now, notify=None):
     rules = listing.get("muted") or []
     muted = "".join(
         f'<li class="watch"><span class="sev"></span><div class="body"><b>{_esc(rule["label"])}</b><div class="meta">'
-        f'muted {"until " + _esc(_clock(rule["until"], now)) if rule["until"] else "always"}</div></div>'
-        f'<div class="acts"><button class="sm" data-post="/api/alerts/quiet/{rule["id"]}/remove">Unmute</button></div></li>'
+        + (_expected_meta(rule, now) if rule.get("reason") else
+           f'muted {"until " + _esc(_clock(rule["until"], now)) if rule["until"] else "always"}')
+        + f'</div></div><div class="acts"><button class="sm" data-post="/api/alerts/quiet/{rule["id"]}/remove">'
+        f'{"Remove" if rule.get("reason") else "Unmute"}</button></div></li>'
         for rule in rules)
 
     return bar + _quiet_hours(notify, now) + '<p id="alert-error" class="bad" role="status"></p>' + (
         f'<details><summary>Muted ({len(rules)})</summary><ul>{muted}</ul></details>' if rules else "")
+
+
+def _expected_meta(rule, now):
+
+    from lanxang.alerts import ENDING_SOON_DAYS
+
+    soon = rule["until"] is not None and rule["until"] - now <= timedelta(days=ENDING_SOON_DAYS)
+    return (f'expected until {_esc(_clock(rule["until"], now))}: {_esc(rule["reason"])}'
+            + (' · <span class="soon">ending soon - still expected?</span>' if soon else ""))
 
 
 def handle_post(path, body):
@@ -223,6 +279,12 @@ def handle_post(path, body):
         return 200, {"ok": True}
     if action == "ack":
         return (200, {"ok": True}) if store.ack(int(alert_id), now) else (404, {"error": "no such alert"})
+    if action == "expect":
+        try:
+            found = store.expect(int(alert_id), body.get("reason"), body.get("days"), now)
+        except ValueError:
+            return 400, {"error": "Say why in 1 to 120 characters, and pick 7, 30 or 90 days."}
+        return (200, {"ok": True}) if found else (404, {"error": "no such alert"})
     days = body.get("days")
     if not isinstance(days, int) or isinstance(days, bool) or not 0 <= days <= 365:
         return 400, {"error": "mute for 1 to 365 days, or 0 for always"}
@@ -234,7 +296,8 @@ def render_alerts_page(listing, now, notify=None):
     body = (STYLE + '<div class="alerts"><p class="muted">Everything Lanxang\'s checks found, in one place. Problems '
             'also send an alert to your channels; watched items only show here. An item resolves by itself when '
             'the check stops seeing it. <b>Acknowledge</b> says you\'ve seen it; <b>Mute</b> stops messages about '
-            'it (or its device) but keeps it listed.</p>' + _controls(listing, now, notify)
+            'it (or its device) but keeps it listed; <b>This is expected</b> does the same for 7 to 90 days with '
+            'your reason, which the AI assistant also sees.</p>' + _controls(listing, now, notify)
             + _sections(listing, now)
             + "</div>" + SCRIPT)
 

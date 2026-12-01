@@ -235,7 +235,8 @@ def _daily_sources():
     return {"alerts": lambda at, days: AlertStore().listing(at, days), "devices": InventoryStore().devices,
             "changes": lambda since: [(at, kind, payload) for kind in changes_feed.CHANGE_EVENTS
                                       for at, payload in query.events_since([kind], since)],
-            "routes": PostureStore().routes_at, "updates": _updates_line}
+            "routes": PostureStore().routes_at, "updates": _updates_line,
+            "expected": lambda at: AlertStore().expected(at)}
 
 
 def _updates_line():
@@ -247,14 +248,27 @@ def _updates_line():
     return summary_line(overview(load_config(), utcnow()))
 
 
-def _analyst_daily(settings, body, now):
+def _expected_facts(sources, now):
+    """The owner's active expected rules for the brief, dates only; [] when unreadable - never fails the brief."""
+
+    try:
+        rules = sources["expected"](now) if "expected" in sources else []
+    except Exception:
+        return []
+    day = lambda moment: moment.date().isoformat() if moment else None
+    return [{"title": r["title"], "reason": r["reason"], "since": day(r["since"]), "until": day(r["until"]),
+             "seen_today": r["seen_today"], "ending_soon": r["ending_soon"]} for r in rules]
+
+
+def _analyst_daily(settings, body, now, sources=None):
     """The daily summary with the analyst's brief on top (the plain summary stays underneath), or None."""
 
     from lanxang.intelligence import analyst
 
     if not analyst.enabled(settings):
         return None
-    known = analyst.facts([], access=analyst.access_facts(settings, now - timedelta(days=1)), daily=body)
+    known = analyst.facts([], access=analyst.access_facts(settings, now - timedelta(days=1)), daily=body,
+                          expected=_expected_facts(sources or {}, now))
     result = analyst.brief(settings, known)
     return analyst.render(result, body) if result else None
 
@@ -272,12 +286,13 @@ def run_daily(settings, store, now, *, send=None, sources=None):
         return None
     today, last = local(now, tz).date(), detail.get("date")
     fresh = last and (today - date.fromisoformat(last)).days <= BASELINE_DAYS      # off for weeks: start over
-    body, quiet = build_daily(settings, now, sources or _daily_sources(), detail.get("quiet") if fresh else None)
+    sources = sources or _daily_sources()
+    body, quiet = build_daily(settings, now, sources, detail.get("quiet") if fresh else None)
     text = Text(body, "summary:daily") if body else None
     if text is not None:
         if not allowed(store, text, now):
             return None                                # quiet hours or paused: tried again on the next scan
-        text = Text(_analyst_daily(settings, body, now) or body, "summary:daily")
+        text = Text(_analyst_daily(settings, body, now, sources) or body, "summary:daily")
         if send:
             send(text)
         elif notify.configured(settings.notify):

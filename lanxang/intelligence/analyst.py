@@ -33,7 +33,9 @@ PROMPT = (
     "You are the security analyst for a home or small-office network, writing to its owner, who is not an expert. "
     "You get JSON facts: alert messages Lanxang just raised (messages), the devices they mention (devices), who "
     "reached the public services (access, when set up) and, for the morning summary, the plain daily summary "
-    "(daily). Decide what matters and answer in JSON:\n"
+    "(daily) and the problems the owner marked as expected, with their reason (expected). Expected problems are "
+    "normal per the owner: mention one only if it was seen today in a way its reason doesn't explain, or it is "
+    "ending_soon (then ask whether it is still expected). Decide what matters and answer in JSON:\n"
     "- verdict: fine (nothing needs the owner), watch (worth a look, not urgent) or act (do something today).\n"
     "- headline: one plain sentence, at most 12 words.\n"
     "- lines: 1 to 4 short sentences on what happened and why it matters; group related alerts.\n"
@@ -65,14 +67,18 @@ def enabled(settings):
     return settings.intelligence.analyst and settings.intelligence.provider != "none"
 
 
-def facts(messages, devices=(), access=None, daily=None):
-    """The analyst's input. messages: outbox rows ({"text", "key", ...}); the rest is optional."""
+def facts(messages, devices=(), access=None, daily=None, expected=None):
+    """The analyst's input. messages: outbox rows ({"text", "key", ...}); the rest is optional. expected: the
+    owner's expected rules ({"title", "reason", "since", "until", "seen_today", "ending_soon"}) - data like the
+    alert titles, so their words also count as known facts for ungrounded()."""
 
     out = {"messages": [{"text": m["text"], "key": m["key"]} for m in messages], "devices": list(devices)}
     if access:
         out["access"] = access
     if daily:
         out["daily"] = daily
+    if expected:
+        out["expected"] = list(expected)
     return out
 
 

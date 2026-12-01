@@ -280,9 +280,15 @@ def _alerts_handler(config: LanxangConfig):
 
         listing = AlertStore().listing(utcnow(), 7)
 
+        def row(a):
+            out = {"title": a["title"], "source": a["source"], "level": a["level"], "detail": _short(a["detail"]),
+                   "opened_at": _when(a["opened_at"]), "acknowledged": a["acked_at"] is not None}
+            if a.get("expected"):
+                out["expected"] = f"{a['expected']['reason']} (per you, {a['expected']['since'].date().isoformat()})"
+            return out
+
         def rows(alerts):
-            return [{"title": a["title"], "source": a["source"], "level": a["level"], "detail": _short(a["detail"]),
-                     "opened_at": _when(a["opened_at"]), "acknowledged": a["acked_at"] is not None} for a in alerts]
+            return [row(a) for a in alerts]
 
         return {
             "open": _cap(rows(listing["open"] + listing["watch"])),
