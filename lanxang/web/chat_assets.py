@@ -17,7 +17,7 @@ STARTERS = (
 )
 
 
-def starters_for(tools, limit=5):
+def starters_for(tools, limit=6):
     """The starter questions whose tool is offered for this config, so none asks about something that is off."""
 
     return [question for question, tool in STARTERS if tool is None or tool in tools][:limit]

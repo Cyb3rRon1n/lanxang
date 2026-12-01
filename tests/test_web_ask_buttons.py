@@ -35,7 +35,7 @@ def test_starters_follow_the_tools_on_offer():
     config.proxmox.enabled = True
     config.updates.enabled = True
     full = starters_for(build_tools(config))
-    assert len(full) == 5                                   # capped, never a wall of chips
+    assert len(full) == 6 and "How are my VMs doing?" in full   # all six fit under the cap
     assert "What can the internet see?" in full and "Which machines have updates waiting?" in full
 
 
