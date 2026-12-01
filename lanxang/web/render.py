@@ -143,6 +143,20 @@ PAGE_STYLE = f"""
   time[data-when] { white-space:nowrap; }
   #msg { color:var(--red); min-height:1.2rem; } #msg:empty { display:none; }
   .table-wrap { overflow-x:auto; max-width:100%; } .table-wrap > table { margin-top:0; }
+  /* Phones: a table.stack shows each row as a card, like the Devices tiles; every cell keeps its column name as a
+     label (data-label). The header row stays for screen readers. Cells with no data-label (actions) go unlabelled. */
+  @media (max-width: 600px) {
+    table.stack, table.stack tbody, table.stack tr, table.stack td { display:block; }
+    table.stack thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+    table.stack tr { background:var(--surface2); border:1px solid var(--line2); border-radius:8px; padding:6px 10px;
+                     margin:0 0 8px; }
+    :root table.stack td { padding:3px 0; border:0; min-width:0; overflow-wrap:anywhere; white-space:normal; }
+    table.stack td:empty { display:none; }
+    table.stack td > svg { vertical-align:middle; }
+    table.stack td[data-label]::before { content:attr(data-label); display:inline-block; min-width:7.5rem; vertical-align:middle;
+         margin-right:8px; color:var(--muted); font-size:.75rem; font-weight:600; text-transform:uppercase;
+         letter-spacing:.04em; }
+  }
   input.wide { width:100%; max-width:26rem; box-sizing:border-box; }
 """
 
@@ -700,11 +714,11 @@ def _list_of_dicts_table(items):
     header = "".join(f"<th>{_esc(column)}</th>" for column in columns)
 
     body_rows = "".join(
-        "<tr>" + "".join(f"<td>{_esc(item.get(column, ''))}</td>" for column in columns) + "</tr>"
+        "<tr>" + "".join(f"<td data-label=\"{_esc(column)}\">{_esc(item.get(column, ''))}</td>" for column in columns) + "</tr>"
         for item in items
     )
 
-    return f"<div class=\"table-wrap\"><table><thead><tr>{header}</tr></thead><tbody>{body_rows}</tbody></table></div>"
+    return f"<div class=\"table-wrap\"><table class=\"stack\"><thead><tr>{header}</tr></thead><tbody>{body_rows}</tbody></table></div>"
 
 
 def render_overview_page(environment, analysis, summary=""):

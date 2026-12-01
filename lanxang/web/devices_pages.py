@@ -144,10 +144,10 @@ def render_triage_page(triage, hints=None):
 
     hints = hints or {}
     new_rows = "".join(
-        f"<tr><td><div class=\"attn-row\">{_name_and_kind(device, hints.get(device['id']))}"
+        f"<tr><td data-label=\"Name and clues\"><div class=\"attn-row\">{_name_and_kind(device, hints.get(device['id']))}"
         f"{_clues(device, hints.get(device['id']))}</div></td>"
-        f"<td>{_esc(_sources(device))}</td>"
-        f"<td>{_when(device['last_seen'])}</td><td><div class=\"actions\">"
+        f"<td data-label=\"Seen by\">{_esc(_sources(device))}</td>"
+        f"<td data-label=\"Last seen\">{_when(device['last_seen'])}</td><td><div class=\"actions\">"
         + _button("Keep", f"/api/devices/{device['id']}", {"state": "known"}, "primary", name_from=f"name-{device['id']}",
                   kind_from=f"kind-{device['id']}")
         + (_button(f"Merge into {device['suggested_merge_name']}", f"/api/devices/{device['id']}/merge",
@@ -158,8 +158,8 @@ def render_triage_page(triage, hints=None):
     )
 
     quiet_rows = "".join(
-        f"<tr><td><a href=\"/devices/{device['id']}\">{_esc(device['name'])}</a></td>"
-        f"<td>{_esc(device['ip'] or '-')}</td><td>{_when(device['last_seen'])}</td><td>"
+        f"<tr><td data-label=\"Name\"><a href=\"/devices/{device['id']}\">{_esc(device['name'])}</a></td>"
+        f"<td data-label=\"IP\">{_esc(device['ip'] or '-')}</td><td data-label=\"Last seen\">{_when(device['last_seen'])}</td><td>"
         + _button("Ignore", f"/api/devices/{device['id']}", {"state": "ignored"}) + _ask_device(device) + "</td></tr>"
         for device in triage["quiet"]
     )
@@ -168,12 +168,12 @@ def render_triage_page(triage, hints=None):
 
     if new_rows:
         body += ("<div class=\"card\"><h2>New devices</h2><p class=\"muted\">Name it and Keep, merge it into "
-                 "the device it duplicates, or Ignore it.</p><div class=\"table-wrap\"><table><thead><tr><th>name and clues</th>"
+                 "the device it duplicates, or Ignore it.</p><div class=\"table-wrap\"><table class=\"stack\"><thead><tr><th>name and clues</th>"
                  f"<th>seen by</th><th>last seen</th><th></th></tr></thead><tbody>{new_rows}</tbody></table></div></div>")
 
     if quiet_rows:
         body += ("<div class=\"card\"><h2>Gone quiet</h2><p class=\"muted\">Known devices no source has seen in "
-                 "its last two runs.</p><div class=\"table-wrap\"><table><thead><tr><th>name</th><th>ip</th><th>last seen</th><th></th>"
+                 "its last two runs.</p><div class=\"table-wrap\"><table class=\"stack\"><thead><tr><th>name</th><th>ip</th><th>last seen</th><th></th>"
                  f"</tr></thead><tbody>{quiet_rows}</tbody></table></div></div>")
 
     return _page("Triage", body, device_tabs("triage"))
@@ -505,9 +505,9 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
     several = len(device["sightings"]) > 1
     ids = any(_own_id(sighting) for sighting in device["sightings"])   # no ID column when every ID is just the MAC
     sighting_rows = "".join(
-        f"<tr><td>{_esc(sighting['source'])}</td>" + (f"<td>{_own_id(sighting)}</td>" if ids else "") +
-        f"<td>{_esc(sighting['ip'] or '-')}</td><td>{_esc(sighting['mac'] or '-')}</td>"
-        f"<td>{_esc(sighting['hostname'] or '-')}</td><td>{_when(sighting['last_seen'])}</td><td>"
+        f"<tr><td data-label=\"Source\">{_esc(sighting['source'])}</td>" + (f"<td data-label=\"ID\">{_own_id(sighting)}</td>" if ids else "") +
+        f"<td data-label=\"IP\">{_esc(sighting['ip'] or '-')}</td><td data-label=\"MAC\">{_esc(sighting['mac'] or '-')}</td>"
+        f"<td data-label=\"Hostname\">{_esc(sighting['hostname'] or '-')}</td><td data-label=\"Last seen\">{_when(sighting['last_seen'])}</td><td>"
         + (_button("Split out", f"/api/sightings/{sighting['id']}/split", {}, "sm", after="goto") if several else "")
         + "</td></tr>"
         for sighting in device["sightings"]
@@ -538,7 +538,7 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
         DEVICE_STYLE + _status_header(device, _wired(wiring_node(device, wiring))) + _login_hint(suggestion)
         + f"<div class=\"card\"><h2>Details</h2>{_clues(device, hint) if hint else ''}{form}</div>"
         + _open_ports(ports) +
-        "<div class=\"card\"><h2>Where Lanxang saw it</h2><div class=\"table-wrap\"><table><thead><tr><th>Source</th>"
+        "<div class=\"card\"><h2>Where Lanxang saw it</h2><div class=\"table-wrap\"><table class=\"stack\"><thead><tr><th>Source</th>"
         + ("<th>ID</th>" if ids else "") + "<th>IP</th>"
         f"<th>MAC</th><th>Hostname</th><th>Last seen</th><th></th></tr></thead><tbody>{sighting_rows}</tbody></table></div></div>"
         + danger

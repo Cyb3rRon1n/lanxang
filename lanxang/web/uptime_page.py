@@ -20,7 +20,6 @@ STYLE = """<style>
 .uptime th { color:var(--muted); font-weight:600; font-size:.8125rem; }
 .uptime td.num { font-variant-numeric:tabular-nums; white-space:nowrap; }
 .uptime .target { display:block; color:var(--muted); font-size:.75rem; overflow-wrap:anywhere; }
-@media (max-width: 600px) { .uptime .target { white-space:nowrap; } }   /* the table scrolls sideways instead */
 .state { display:inline-block; padding:2px 10px; border-radius:999px; font-size:.75rem; font-weight:600; }
 .state.up { background:color-mix(in srgb, var(--green) 20%, transparent); color:var(--green); }
 .state.down { background:color-mix(in srgb, var(--red) 22%, transparent); color:var(--red); }
@@ -212,11 +211,11 @@ def _internet(data, now, fail_after):
             continue
         state, label = _state(info, fail_after)
         last = info["last"]
-        rows.append(f'<tr><td><span class="state {state}">{label}</span></td><td><strong>{_esc(name)}</strong>'
+        rows.append(f'<tr><td data-label="Status"><span class="state {state}">{label}</span></td><td data-label="Check"><strong>{_esc(name)}</strong>'
                     f'<span class="target">{_what(name)}</span></td>'
-                    f'<td class="num">{f"{last[2]:.0f} ms" if last and last[2] is not None else ""}</td>'
-                    f'<td>{_graph(info["points"])}</td>'
-                    + "".join(f'<td class="num">{_pct(info["uptime"].get(w))}</td>' for w in ("24 h", "7 days", "30 days"))
+                    f'<td class="num" data-label="Response">{f"{last[2]:.0f} ms" if last and last[2] is not None else ""}</td>'
+                    f'<td data-label="Last 24 h">{_graph(info["points"])}</td>'
+                    + "".join(f'<td class="num" data-label="Uptime {w}">{_pct(info["uptime"].get(w))}</td>' for w in ("24 h", "7 days", "30 days"))
                     + "</tr>")
     outages = "".join(
         f'<li><b>{when(start)}</b> — '
@@ -224,7 +223,7 @@ def _internet(data, now, fail_after):
         + f' · {"internet provider (your router answered)" if router_ok else "router or local network"}</li>'
         for start, end, router_ok in data["outages"][:20])
 
-    return ('<h2>Internet</h2><div class="table-wrap"><table class="uptime"><thead><tr><th>Status</th><th>Check</th><th>Response</th>'
+    return ('<h2>Internet</h2><div class="table-wrap"><table class="uptime stack"><thead><tr><th>Status</th><th>Check</th><th>Response</th>'
             '<th>Last 24 h</th><th>24 h</th><th>7 days</th><th>30 days</th></tr></thead><tbody>' + "".join(rows)
             + '</tbody></table></div>' + (f'<h3>Outages, last 30 days</h3><ul class="outages">{outages}</ul>' if outages else
                                    '<p class="up-intro">No outages in the last 30 days.</p>'))
@@ -249,14 +248,14 @@ def _heartbeats(beats, now, locked):
     """beats: [(heartbeat, {"state", "at"}, token)]."""
 
     rows = "".join(
-        f'<tr><td><span class="state {BEAT_LABELS[st["state"]][0]}">{BEAT_LABELS[st["state"]][1]}</span></td>'
-        f'<td><strong>{_esc(hb.name)}</strong><span class="target">{_every(hb.every_minutes)}, '
+        f'<tr><td data-label="Status"><span class="state {BEAT_LABELS[st["state"]][0]}">{BEAT_LABELS[st["state"]][1]}</span></td>'
+        f'<td data-label="Job"><strong>{_esc(hb.name)}</strong><span class="target">{_every(hb.every_minutes)}, '
         f'{hb.grace_minutes} min grace</span></td>'
-        f'<td>{when(st.get("at"), now, never="never")}</td>'
-        f'<td><code class="ping" data-ping="/ping/{_esc(token)}">curl -fsS -m 10 /ping/{_esc(token)}</code></td>'
+        f'<td data-label="Last ping">{when(st.get("at"), now, never="never")}</td>'
+        f'<td data-label="Ping it with"><code class="ping" data-ping="/ping/{_esc(token)}">curl -fsS -m 10 /ping/{_esc(token)}</code></td>'
         f'<td>{"" if locked else f"""<button class="danger sm" type="button" data-beat-remove="{_esc(hb.name)}">Remove</button>"""}</td></tr>'
         for hb, st, token in beats)
-    table = ('<div class="table-wrap"><table class="uptime"><thead><tr><th>Status</th><th>Job</th><th>Last ping</th><th>Ping it with</th>'
+    table = ('<div class="table-wrap"><table class="uptime stack"><thead><tr><th>Status</th><th>Job</th><th>Last ping</th><th>Ping it with</th>'
              f'<th></th></tr></thead><tbody>{rows}</tbody></table></div>' if rows else "")
     options = "".join(f'<option value="{value}"{" selected" if value == 1440 else ""}>{label}</option>'
                       for label, value in EVERY)
@@ -285,13 +284,13 @@ def render_uptime_page(checks, summary, now, fail_after=2, suggestions=(), locke
         remove = ("" if locked else
                   f'<button class="danger sm" type="button" data-remove="{_esc(check.name)}">Remove</button>')
         rows.append(
-            f'<tr><td><span class="state {state}">{label}</span></td>'
-            f'<td><strong>{_esc(check.name)}</strong><span class="target">{_esc(check.target)}</span></td>'
-            f'<td class="num">{_esc(response)}</td><td>{_graph(info["points"])}</td>'
-            + "".join(f'<td class="num">{_pct(info["uptime"].get(w))}</td>' for w in ("24 h", "7 days", "30 days"))
-            + f'<td>{problem}</td><td>{remove}</td></tr>')
+            f'<tr><td data-label="Status"><span class="state {state}">{label}</span></td>'
+            f'<td data-label="Check"><strong>{_esc(check.name)}</strong><span class="target">{_esc(check.target)}</span></td>'
+            f'<td class="num" data-label="Response">{_esc(response)}</td><td data-label="Last 24 h">{_graph(info["points"])}</td>'
+            + "".join(f'<td class="num" data-label="Uptime {w}">{_pct(info["uptime"].get(w))}</td>' for w in ("24 h", "7 days", "30 days"))
+            + f'<td data-label="Last problem">{problem}</td><td>{remove}</td></tr>')
 
-    table = ('<div class="table-wrap"><table class="uptime"><thead><tr><th>Status</th><th>Check</th><th>Response</th><th>Last 24 h</th>'
+    table = ('<div class="table-wrap"><table class="uptime stack"><thead><tr><th>Status</th><th>Check</th><th>Response</th><th>Last 24 h</th>'
              '<th>24 h</th><th>7 days</th><th>30 days</th><th>Last problem</th><th></th></tr></thead>'
              f'<tbody>{"".join(rows)}</tbody></table></div>' if rows else
              '<p class="up-intro"><strong>No checks yet.</strong> Add the services you care about below — '

@@ -482,7 +482,7 @@ def test_hosts_page_updates_section():
 
     for column in ("Machine", "OS", "Waiting", "Security", "Last updated", "Restart needed", "Auto-updates", "Checked"):
         assert f"<th>{column}</th>" in html
-    assert '<tr class="bad"><td>media</td>' in html and "2 days ago" in html and "security only" in html
+    assert '<tr class="bad"><td data-label="Machine">media</td>' in html and "2 days ago" in html and "security only" in html
     assert '<span class="ubadge restart">restart</span> (kernel)' in html
     assert "Home Assistant Core 2026.11.3 → 2026.11.4" in html
     assert "backup-&lt;box&gt;" in html and "couldn't check" in html and "Permission denied" in html

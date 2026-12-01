@@ -1087,20 +1087,20 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
                        **_editor_data(snapshot, latest.get("raw") or {}, faceplates, layouts, devices)}).replace("<", "\\u003c")
 
     rows = "".join(
-        f'<tr><td>{_esc(row["switch"])}</td><td>{_esc(row["port"])}</td><td>{_esc(row["device"])}</td>'
-        f'<td>{_esc(row["device_port"])}</td><td class="{"" if row["up"] else "down"}">'
-        f'{_esc(_speed_text(row["speed"]) if row["up"] else "down")}</td><td>{_esc(row["patch"])}</td>'
-        f'<td class="rate">{_spark((history or {}).get((row["switch"], row["port"]), []), row["speed"])}'
+        f'<tr><td data-label="Switch">{_esc(row["switch"])}</td><td data-label="Port">{_esc(row["port"])}</td><td data-label="Device">{_esc(row["device"])}</td>'
+        f'<td data-label="Device port">{_esc(row["device_port"])}</td><td class="{"" if row["up"] else "down"}" data-label="Link">'
+        f'{_esc(_speed_text(row["speed"]) if row["up"] else "down")}</td><td data-label="Patch">{_esc(row["patch"])}</td>'
+        f'<td class="rate" data-label="Traffic (24 h)">{_spark((history or {}).get((row["switch"], row["port"]), []), row["speed"])}'
         f'{_esc(traffic.text(row["bps"])) if row["bps"] is not None else ""}</td>'
-        f'<td>{_esc(row["label"])}</td><td>{_esc(row["via"])}</td></tr>'
+        f'<td data-label="Label">{_esc(row["label"])}</td><td data-label="Source">{_esc(row["via"])}</td></tr>'
         for row in port_rows(snapshot))
 
     panels = "".join(
-        f'<tr><td>{_esc(panel["panel"])}-{panel["port"]:02d}</td><td>{_esc(panel["label"])}</td>'
-        f'<td>{_esc(panel["switch"])} {_esc(panel["switch_port"])}</td><td>{_esc(panel["device"])}</td>'
-        f'<td>{_esc(_speed_text(panel["speed"]) if panel["up"] else "down")}</td></tr>'
+        f'<tr><td data-label="Panel port">{_esc(panel["panel"])}-{panel["port"]:02d}</td><td data-label="Label">{_esc(panel["label"])}</td>'
+        f'<td data-label="Switch port">{_esc(panel["switch"])} {_esc(panel["switch_port"])}</td><td data-label="Device">{_esc(panel["device"])}</td>'
+        f'<td data-label="Link">{_esc(_speed_text(panel["speed"]) if panel["up"] else "down")}</td></tr>'
         for panel in snapshot["panels"])
-    panel_html = (f'<div class="table-wrap"><table class="portmap"><thead><tr><th>Panel port</th><th>Label</th><th>Switch port</th>'
+    panel_html = (f'<div class="table-wrap"><table class="portmap stack"><thead><tr><th>Panel port</th><th>Label</th><th>Switch port</th>'
                   f'<th>Device</th><th>Link</th></tr></thead><tbody>{panels}</tbody></table></div>' if panels else
                   '<p class="muted">No patch panels described yet — add them to cabling.yaml '
                   '(see cabling.example.yaml).</p>')
@@ -1142,7 +1142,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         '<section id="portmap"><h2>Port map</h2><div class="cab-tools">'
         '<input id="portmap-filter" type="search" placeholder="Filter: device, port, label…" aria-label="Filter port map">'
         '<a class="btn" href="/cabling.csv" download>Export CSV</a></div>'
-        '<div class="table-wrap"><table class="portmap"><thead><tr><th>Switch</th><th>Port</th><th>Device</th><th>Device port</th>'
+        '<div class="table-wrap"><table class="portmap stack"><thead><tr><th>Switch</th><th>Port</th><th>Device</th><th>Device port</th>'
         f'<th>Link</th><th>Patch</th><th>Traffic (24 h)</th><th>Label</th><th>Source</th></tr></thead><tbody>{rows}</tbody></table></div></section>'
         f'<section id="patch"><h2>Patch panels</h2>{panel_html}</section>'
         f'<section id="changes"><h2>Changes since the previous scan</h2>{change_html}</section>'
