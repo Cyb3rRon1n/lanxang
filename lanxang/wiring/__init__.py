@@ -39,13 +39,14 @@ def is_virtual_mac(mac):
 
 
 def wiring_node(device, snapshot):
-    """The wired-map node (latest wiring scan) that is this device - matched by IP or a sighting's MAC - or None."""
+    """The wired-map node (latest wiring scan) that is this device - matched by IP or a sighting's MAC (a server box lists every NIC's MAC) - or None."""
 
     macs = {normalize_mac(s.get("mac")) for s in device["sightings"]} - {None}
     ips = {device["ip"]} | {s.get("ip") for s in device["sightings"]}
     for node in (snapshot or {}).get("nodes") or []:
         if node.get("kind") != "unknown" and ((node.get("ip") and node["ip"] in ips)
-                                              or normalize_mac(node.get("mac")) in macs):
+                                              or normalize_mac(node.get("mac")) in macs
+                                              or macs & set(node.get("macs") or ())):
             return node
     # A gateway's LAN MAC often differs from the base MAC its controller reports: match the LAN scan's default gateway.
     gateways = [n for n in (snapshot or {}).get("nodes") or [] if n.get("kind") == "gateway"]

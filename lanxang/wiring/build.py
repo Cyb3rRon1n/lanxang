@@ -16,6 +16,9 @@ Heuristics, each with a known ceiling:
   first named non-virtual MAC, else the first non-virtual MAC; everything else on that port is listed as `behind`.
 - A UniFi port with more than 3 wired clients and no managed device behind it
   is an unmanaged bridge (a dumb switch or an ISP router in bridge mode).
+- A server that reports its own wired ports (update-status script) is one box
+  whatever number of cables it has, each cable ending on the server's port name;
+  a MAC two bonded ports share names the bond unless LLDP names the port.
 """
 
 import re
@@ -84,7 +87,37 @@ def _redundant(members, port_info, nodes):
                        f"remove one or bundle them (LACP)")
 
 
-def build_wiring(switches, unifi, devices, cabling):
+def server_macs(servers):
+    """Each MAC the servers reported -> (box_id, port name). A MAC shared by several ports names their master
+    (bond); perm_mac is its own port; a bridge/bond MAC (master_mac) names the port when it is the master's only
+    one. The first claim wins; a MAC two servers report is left out (ambiguous)."""
+
+    owners, clash = {}, set()
+
+    for box_id, server in (servers or {}).items():
+        ports, mine = server.get("ports") or [], {}
+        by_mac = {}
+        for port in ports:
+            if port.get("mac"):
+                by_mac.setdefault(port["mac"], []).append(port)
+        for mac, group in by_mac.items():
+            mine[mac] = group[0]["name"] if len(group) == 1 else group[0].get("master") or group[0]["name"]
+        for port in ports:
+            if port.get("perm_mac"):
+                mine.setdefault(port["perm_mac"], port["name"])
+        for port in ports:
+            if port.get("master_mac"):
+                slaves = [other for other in ports if other.get("master") == port.get("master")]
+                mine.setdefault(port["master_mac"], port["name"] if len(slaves) == 1 else port.get("master") or port["name"])
+        for mac, name in mine.items():
+            if mac in owners and owners[mac][0] != box_id:
+                clash.add(mac)
+            owners.setdefault(mac, (box_id, name))
+
+    return {mac: owner for mac, owner in owners.items() if mac not in clash}
+
+
+def build_wiring(switches, unifi, devices, cabling, servers=None):
 
     unifi = unifi or {"devices": [], "clients": []}
     nodes, pending, links, warnings, notes, loops = {}, [], [], [], [], []
@@ -117,6 +150,35 @@ def build_wiring(switches, unifi, devices, cabling):
     def host_node(mac):
         name, device_id, ip = name_for(mac)
         return add_node(f"h:{mac}", name, "host" if name != mac else "unknown", ip, mac, device_id)
+
+    owners = server_macs(servers)
+
+    def server_node(box_id, mac):
+        server, node_id = servers[box_id], f"srv:{box_id}"
+        if node_id not in nodes:
+            device = next((d for d in devices if server["host"] and d.get("ip") == server["host"]), None) \
+                or next((inventory[p["mac"]] for p in server.get("ports") or [] if p.get("mac") in inventory), None)
+            add_node(node_id, server["name"], "server", server["host"], mac, (device or {}).get("id"))
+            nodes[node_id].update(macs=[m for m, (box, _) in owners.items() if box == box_id], box=box_id)
+        return nodes[node_id]
+
+    def server_end(candidates, lldp=None):
+        """(server node, its port name) for the first candidate MAC a server reported, else (None, None)."""
+        mac = next((mac for mac in candidates if mac in owners), None)
+        if mac is None:
+            return None, None
+        box_id, port = owners[mac]
+        if lldp and lldp[0] == mac:
+            names = {p["name"] for p in servers[box_id].get("ports") or []}
+            port = next((remote for remote in lldp[1] if remote in names), port)
+        return server_node(box_id, mac), port
+
+    def add_behind(server, macs):
+        """Everything else on the server's cable (its guests) - the server's own MACs aside."""
+        for mac in macs:
+            name = name_for(mac)[0]
+            if owners.get(mac, (None,))[0] != server["box"] and name not in server["behind"]:
+                server["behind"].append(name)
 
     def add_link(a, a_port, b, b_port, via):
         info = port_info.get((a, a_port)) or port_info.get((b, b_port)) or {}
@@ -193,7 +255,8 @@ def build_wiring(switches, unifi, devices, cabling):
 
             if target is None:
                 if neighbor["chassis_mac"]:
-                    lldp_host[(node_id, neighbor["port"])] = neighbor["chassis_mac"]
+                    lldp_host[(node_id, neighbor["port"])] = (neighbor["chassis_mac"],
+                                                              (remote_port, neighbor["remote_port"]))
                     if neighbor.get("caps"):      # a switch/router/AP Lanxang can't read yet: Setup suggests it
                         name, device_id, ip = name_for(neighbor["chassis_mac"])
                         unread.append({"switch": node_id, "port": neighbor["port"], "mac": neighbor["chassis_mac"],
@@ -259,8 +322,15 @@ def build_wiring(switches, unifi, devices, cabling):
             macs = [mac for mac in macs if mac not in known_infra]
             if not macs:
                 continue
-            preferred = lldp_host.get((node_id, port))
+            lldp = lldp_host.get((node_id, port))
+            preferred = lldp[0] if lldp else None
             physical = [mac for mac in macs if not is_virtual_mac(mac)] or macs
+            server, server_port = server_end([preferred, *physical], lldp)
+            if server:
+                add_behind(server, macs)
+                add_link(node_id, port, server["id"], server_port, "fdb")
+                placed.update(macs)
+                continue
             # A named device beats an unnamed one (a server's BMC/IPMI NIC often sits on the same port).
             named = [mac for mac in physical if not UNNAMED.match(name_for(mac)[0]) and name_for(mac)[0] != mac]
             primary = preferred if preferred in macs else (named or physical)[0]
@@ -290,6 +360,11 @@ def build_wiring(switches, unifi, devices, cabling):
             bridge["behind"] = [name_for(client["mac"])[0] for client in members]
             add_link(upstream, port, bridge["id"], "", "unifi")
         else:
+            server, server_port = server_end([client["mac"] for client in members])
+            if server:
+                add_behind(server, [client["mac"] for client in members])
+                add_link(upstream, port, server["id"], server_port, "unifi")
+                continue
             for client in members:
                 add_link(upstream, port, host_node(client["mac"])["id"], "", "unifi")
 
