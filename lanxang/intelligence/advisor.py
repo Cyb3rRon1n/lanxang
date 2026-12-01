@@ -239,7 +239,8 @@ def own_results(statuses):
 
     found = {}
     for source, row in statuses.items():
-        if source.startswith("analyst_test:") and row.get("ok", True) and isinstance(row.get("detail"), dict):
+        if source.startswith("analyst_test:") and row.get("ok", True) and isinstance(row.get("detail"), dict) \
+                and {"overall", "label"} <= row["detail"].keys():
             found[source.partition(":")[2]] = {**row["detail"], "date": row["updated_at"].date().isoformat()}
 
     return found
@@ -259,15 +260,7 @@ def _row(entry, hw, own, installed):
 
 def _named(name, model):
 
-    return same_model({"name": name}, model) or same_model({"name": model}, name)
-
-
-def _rated_as(name, model):
-    """An installed name the scorecard speaks for: the exact model, or the family's default (<name>:latest)."""
-
-    base = name.partition(":")[0]
-
-    return _named(name, model) or (name.endswith(":latest") and base == model.partition(":")[0])
+    return same_model({"name": name}, model)
 
 
 def _suggest(rows):
@@ -297,7 +290,7 @@ def advise(hw, scorecard, own, installed):
     rows = [_row(entry, hw, own, installed) for entry in scorecard]
     rows.sort(key=lambda row: ({"fits": 0, "slow": 1}.get(row["fit"], 2), -row["overall"]))
     suggested, runner_up, why = _suggest(rows)
-    unrated = [name for name in installed or [] if not any(_rated_as(name, entry["model"]) for entry in scorecard)]
+    unrated = [name for name in installed or [] if not any(_named(name, entry["model"]) for entry in scorecard)]
     busy = None
     free = free_gb(hw)
     if suggested and free is not None and suggested["memory_gb"] > free:

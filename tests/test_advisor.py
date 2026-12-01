@@ -196,8 +196,12 @@ def test_installed_unrated_listed():
     result = _suggested(_hw(), installed=["llama3.1:latest", "mymodel:7b"])
     rows = {row["model"]: row for row in result["rows"]}
     assert rows["llama3.1:8b"]["installed"] is False
-    assert result["unrated"] == ["mymodel:7b"]
-    assert advisor.advise(_hw(), [_entry("llama3.1:latest", 5, 80, "Usable")], {}, ["llama3.1"])["rows"][0]["installed"]
+    assert result["unrated"] == ["llama3.1:latest", "mymodel:7b"]
+
+
+def test_quantised_tag_is_not_the_rated_model():
+    row = _suggested(_hw(), installed=["qwen3:8b-q4_K_M"])["rows"]
+    assert {r["model"]: r["installed"] for r in row}["qwen3:8b"] is False
 
 
 def test_ollama_unreachable_still_rates():
@@ -216,3 +220,10 @@ def test_own_results_from_statuses():
     statuses = {"analyst_test:qwen3:8b": {"ok": True, "detail": {"overall": 88, "label": "Recommended"}, "updated_at": NOW},
                 "ai_hardware": {"ok": True, "detail": {}, "updated_at": NOW}}
     assert advisor.own_results(statuses) == {"qwen3:8b": {"overall": 88, "label": "Recommended", "date": "2026-12-01"}}
+
+
+def test_own_results_from_real_store(temp_db):
+    store = PostureStore()
+    store.set_status("analyst_test:qwen3:8b", True, {"overall": 88, "label": "Recommended"}, NOW)
+    store.set_status("analyst_test:broken", True, {"model": "broken"}, NOW)
+    assert advisor.own_results(store.statuses()) == {"qwen3:8b": {"overall": 88, "label": "Recommended", "date": "2026-12-01"}}
