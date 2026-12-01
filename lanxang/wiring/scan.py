@@ -55,10 +55,10 @@ def hand_servers(layouts, devices):
     out = {}
 
     for box_id, layout in layouts.items():
-        ports = []
+        ports, placed = [], {item[6:] for row in layout["rows"] for item in row}
         for extra_id, extra in layout["extras"].items():
             device = inventory.get(extra.get("device_id") or "")
-            if device is None or links.count(extra["device_id"]) > 1:
+            if extra_id not in placed or device is None or links.count(extra["device_id"]) > 1:
                 continue
             macs = [normalize_mac(s.get("mac")) for s in device.get("sightings") or []]
             ports += [{"name": extra["label"], "mac": mac, "perm_mac": None, "speed": None, "up": None, "bus": None,
@@ -71,7 +71,8 @@ def hand_servers(layouts, devices):
 
 
 def _with_hand_ports(servers, devices):
-    """Script servers plus hand-made boxes; an updates machine's hand ports join its script ports."""
+    """Script servers plus hand-made boxes; an updates machine's hand ports join its script ports. A saved updates
+    layout no machine reports now (renamed, removed) adds nothing, and a MAC a script reported stays the script's."""
 
     try:                                           # optional data: the map never fails over it
         from lanxang.wiring import layouts
@@ -80,7 +81,13 @@ def _with_hand_ports(servers, devices):
         log.debug("cabling map: hand-added ports not read", exc_info=True)
         return servers
 
+    reported = {port.get(key) for server in servers.values() for port in server.get("ports") or []
+                for key in ("mac", "perm_mac", "master_mac")}
+
     for box_id, server in hand.items():
+        server = {**server, "ports": [port for port in server["ports"] if port["mac"] not in reported]}
+        if not server["ports"] or (box_id.startswith("upd:") and box_id not in servers):
+            continue
         if box_id in servers:
             servers[box_id] = {**servers[box_id], "ports": servers[box_id]["ports"] + server["ports"]}
         else:

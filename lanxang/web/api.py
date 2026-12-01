@@ -261,6 +261,12 @@ def _cabling_layout(path, body):
     servers = (latest[0]["raw"].get("servers") or {}) if latest else {}
 
     if box is None:
+        raw = latest[0]["raw"] if latest else {}
+        taken = [*(raw.get("switches") or {}), *(d.get("name") for d in (raw.get("unifi") or {}).get("devices") or []),
+                 *(s.get("name") for s in servers.values()), *(layout["name"] for layout in saved.values())]
+        wanted = body.get("name").strip().lower() if isinstance(body.get("name"), str) else None
+        if wanted and wanted in {str(name).strip().lower() for name in taken if name}:
+            return 400, {"error": "a box with that name already exists"}
         box = layouts.new_box_id(body.get("name"), {**saved, **servers})
     elif not isinstance(box, str) or (box not in saved and box not in servers):
         return 400, {"error": "unknown box"}
@@ -276,7 +282,12 @@ def _cabling_layout(path, body):
     if not clean:
         return 400, {"error": why}
 
-    layouts.save(box, clean)
+    replaces = body.get("replaces")                # "Use the old layout": the old machine name's layout goes
+    if replaces is not None and not (isinstance(replaces, str) and replaces.startswith("upd:") and replaces in saved
+                                     and replaces not in servers and replaces != box):
+        return 400, {"error": "replaces must be a saved layout of a machine no longer reported"}
+
+    layouts.save(box, clean, replaces)
 
     return 200, {"ok": True, "box": box}
 

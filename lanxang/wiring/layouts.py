@@ -83,6 +83,8 @@ def validate(box_id, layout, reported=()):
                 return None, f"bad port name {item[:40]!r}"
         clean_rows.append(list(row))
 
+    clean_extras = {key: extra for key, extra in clean_extras.items() if f"extra:{key}" in used}   # unplaced = gone
+
     return {"name": name.strip(), "rows": clean_rows, "extras": clean_extras}, ""
 
 
@@ -105,12 +107,14 @@ def load():
     return out
 
 
-def save(box_id, layout):
-    """Replace the saved layout in one write (a plain merge would keep removed extras)."""
+def save(box_id, layout, replaces=None):
+    """Replace the saved layout in one write (a plain merge would keep removed extras); replaces = a layout id
+    dropped in the same write (an old machine name whose layout this one takes over)."""
 
     data = local.read_settings()
     cabling = data.get("cabling") if isinstance(data.get("cabling"), dict) else {}
     saved = cabling.get("layouts") if isinstance(cabling.get("layouts"), dict) else {}
+    saved = {key: value for key, value in saved.items() if key != replaces}
     data["cabling"] = {**cabling, "layouts": {**saved, box_id: layout}}
     local.write_settings(data)
 

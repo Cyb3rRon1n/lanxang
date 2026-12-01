@@ -31,7 +31,7 @@ def test_create_hand_made_box(isolated_cwd, temp_db):
                             "extras": {"a": {"label": "eth0", "device_id": "7"}}})
     assert status == 200 and result["box"] == "box:attic-nas"
     assert layouts.load()["box:attic-nas"]["extras"]["a"] == {"label": "eth0", "device_id": "7"}
-    assert _post({"box": None, "name": "Attic NAS", "rows": [], "extras": {}})[1]["box"] == "box:attic-nas-2"
+    assert _post({"box": None, "name": "Attic-NAS!", "rows": [], "extras": {}})[1]["box"] == "box:attic-nas-2"
 
 
 def test_invalid_and_unknown_are_400(isolated_cwd, temp_db):
@@ -64,3 +64,34 @@ def test_delete_saved_layout(isolated_cwd, temp_db):
     _post({"box": "upd:pve1", "name": "pve1", "rows": [["eno2", "eno1"]], "extras": {}})
     assert _post({"box": "upd:pve1"}, "/api/cabling/layout/delete") == (200, {"ok": True, "box": "upd:pve1"})
     assert layouts.load() == {}
+
+
+def test_use_old_layout_replaces_it(isolated_cwd, temp_db):
+    _scan(PVE)
+    layouts.save("upd:old-pve", {"name": "old-pve", "rows": [["eno2", "eno1"]], "extras": {}})
+    body = {"box": "upd:pve1", "name": "pve1", "rows": [["eno2", "eno1"]], "extras": {}, "replaces": "upd:old-pve"}
+    assert _post(body)[0] == 200
+    assert set(layouts.load()) == {"upd:pve1"}
+
+
+def test_replaces_must_be_an_unclaimed_updates_layout(isolated_cwd, temp_db):
+    _scan({**PVE, "upd:pve2": {"name": "pve2", "host": "", "ports": []}})
+    layouts.save("upd:pve2", {"name": "pve2", "rows": [], "extras": {}})
+    layouts.save("box:attic", {"name": "attic", "rows": [], "extras": {}})
+    for old in ["upd:pve2", "box:attic", "upd:nothing", "upd:pve1", 5]:
+        body = {"box": "upd:pve1", "name": "pve1", "rows": [["eno1"]], "extras": {}, "replaces": old}
+        status, result = _post(body)
+        assert status == 400 and result["error"], old
+    assert set(layouts.load()) == {"upd:pve2", "box:attic"}
+
+
+def test_new_box_cannot_take_an_existing_name(isolated_cwd, temp_db):
+    _scan(PVE)
+    WiringStore().save({"nodes": [], "links": [], "warnings": [], "panels": []},
+                       {"switches": {"core-switch": {"name": "core-switch"}}, "unifi": None, "servers": PVE}, {},
+                       datetime(2026, 1, 1, 13), keep=2)
+    _post({"box": None, "name": "Attic NAS", "rows": [], "extras": {}})
+    for name in ["pve1", "core-switch", "attic nas"]:
+        status, result = _post({"box": None, "name": name, "rows": [], "extras": {}})
+        assert status == 400 and "already exists" in result["error"], name
+    assert set(layouts.load()) == {"box:attic-nas"}

@@ -11,7 +11,9 @@ Limit: a convention, not per-model data - a switch with an unusual panel
 (ports numbered top row first, SFP cages left) needs a per-model override.
 """
 
+import os
 import re
+import string
 
 
 LOGICAL = re.compile(r"^(po|port-channel|ch|lag|bond|vlan|tunnel|loopback|lo|br)[\s\d/]*$", re.IGNORECASE)
@@ -31,6 +33,22 @@ def _label(name, rank):
     digits = number.group(1) if number else str(rank)
 
     return f"S{digits}" if name.upper().startswith("SFP") else digits
+
+
+def short_labels(names):
+    """{name: a label of about three characters, distinct across names} for a machine's ports: what follows the
+    shared prefix and its letters (eno1, enp5s0 -> 1, 5s0), its end or start, else longer when those collide."""
+
+    names = list(dict.fromkeys(names))
+    prefix = os.path.commonprefix(names) if len(names) > 1 else ""
+    rest = {name: name[len(prefix):] or name for name in names}
+    core = {name: part.lstrip(string.ascii_letters) or part for name, part in rest.items()}
+
+    for labels in ({n: p[-3:] for n, p in core.items()}, {n: p[:3] for n, p in core.items()}, core, rest):
+        if len(set(labels.values())) == len(labels):
+            return labels
+
+    return {name: name for name in names}
 
 
 def with_late(ports, rows):

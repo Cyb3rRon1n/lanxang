@@ -18,7 +18,7 @@ from lanxang.web.icons import icon
 from lanxang.web.render import _esc, plural, render_page
 from lanxang.wiring import traffic
 from lanxang.wiring.build import IDLE
-from lanxang.wiring.faceplate import physical_layout, with_late
+from lanxang.wiring.faceplate import physical_layout, short_labels, with_late
 from lanxang.wiring.layouts import default_rows
 from lanxang.wiring.health import where
 from lanxang.clock import utcnow
@@ -392,7 +392,7 @@ EDITOR_SCRIPT = r"""
   }
 
   function editor(back, onClose) {
-    var state = {rows: copy(back.rows.length ? back.rows : [[]]), extras: copy(back.extras || {})}, drag = null;
+    var state = {rows: copy(back.rows.length ? back.rows : [[]]), extras: copy(back.extras || {})}, drag = null, replaces = null;
     var ed = put("div", null, null, {"class": "lay-ed"}), nameInput = null;
     if (!back.box) {
       nameInput = put("input", put("label", ed, "Box name "), null, {type: "text", maxlength: "40", placeholder: "attic-nas"});
@@ -403,6 +403,7 @@ EDITOR_SCRIPT = r"""
         use.addEventListener("click", function () {
           state.rows = copy(olds[id].rows.length ? olds[id].rows : [[]]);
           state.extras = copy(olds[id].extras);
+          replaces = id;                           // saving drops the old name's layout
           draw();
           say("Copied the layout saved for " + olds[id].name + ". Save to keep it.", "muted");
         });
@@ -501,7 +502,7 @@ EDITOR_SCRIPT = r"""
       if (!name) { say("Give the box a name.", "bad"); nameInput.focus(); return; }
       save.disabled = true; say("Saving...", "muted");
       post("/api/cabling/layout", {box: back.box, name: name, rows: state.rows.filter(function (row) { return row.length; }),
-                                   extras: state.extras})
+                                   extras: state.extras, replaces: replaces})
         .then(function (pair) {
           if (pair[0].ok) { say("Saved.", "ok"); done(pair[1].box); return; }
           save.disabled = false; say(failure(pair), "bad");
@@ -634,6 +635,8 @@ def _boxes(snapshot, raw, layouts=None):
 
     for box_id in back_ids:
         node_id, saved = f"srv:{box_id}", layouts.get(box_id)
+        if box_id.startswith("box:") and not saved:   # deleted since the last scan
+            continue
         if box_id in servers:
             reported = [port for port in servers[box_id].get("ports") or [] if not port.get("extra")]
         else:                                      # a scan from before the servers were kept: its cable ends
@@ -666,9 +669,13 @@ def faces(snapshot, raw, panels=None, layouts=None):
     out = {}
     for node_id, name, ports, back in _boxes(snapshot, raw, layouts):
         layout = _layout(name, ports, back, panels or {})
+        short = short_labels([cell["name"] for cell in layout["ports"] if not cell.get("extra")]) \
+            if back is not None and name not in (panels or {}) else {}
         for cell in layout["ports"]:
             if cell.get("extra"):
                 cell["label"] = cell["label"][:3]  # the diagram's port squares fit about three letters
+            elif cell["name"] in short:            # enp5s0 / enp6s0 would both be "0"; the tooltip keeps the name
+                cell["label"] = ("SFP " if cell["cage"] else "") + short[cell["name"]]
         out[node_id] = layout
 
     return out
@@ -943,7 +950,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
     notes = "".join(f"<li>{_esc(note)}</li>" for note in snapshot.get("notes") or [])
     data = json.dumps({"nodes": snapshot["nodes"], "links": snapshot["links"],
                        "faces": faces(snapshot, latest.get("raw") or {}, faceplates, layouts),
-                       **_editor_data(snapshot, latest.get("raw") or {}, faceplates, layouts, devices)}).replace("</", "<\\/")
+                       **_editor_data(snapshot, latest.get("raw") or {}, faceplates, layouts, devices)}).replace("<", "\\u003c")
 
     rows = "".join(
         f'<tr><td>{_esc(row["switch"])}</td><td>{_esc(row["port"])}</td><td>{_esc(row["device"])}</td>'

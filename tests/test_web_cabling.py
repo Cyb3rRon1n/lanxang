@@ -38,7 +38,7 @@ def test_page_with_snapshot():
 def test_script_breakout_is_escaped():
     page = render_cabling_page(_latest("</script><b>x"), [], True, now=datetime(2026, 1, 1, 13))
     data = page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0]
-    assert "<\\/script>" in data and "<b>x" not in page.replace("<\\/script><b>x", "")
+    assert "\\u003c/script>" in data and "<" not in data and "<b>x" not in page
     json.loads(data)
 
 
@@ -231,3 +231,37 @@ def test_hand_port_named_like_a_reported_port_gets_no_cable():
     panel = _panel(render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved),
                    "srv:upd:pve1")
     assert panel.count("<small>core-switch gi5</small>") == 1
+
+
+def test_server_port_squares_get_distinct_labels():
+    from lanxang.wiring.faceplate import short_labels
+
+    assert short_labels(["enp5s0", "enp6s0"]) == {"enp5s0": "5s0", "enp6s0": "6s0"}
+    assert short_labels(["enp3s0f0", "enp3s0f1"]) == {"enp3s0f0": "0", "enp3s0f1": "1"}
+    labels = short_labels(["enp5s0f0", "enp5s0f1", "enp6s0f0"])
+    assert len(set(labels.values())) == 3
+    assert short_labels(["eno1", "eno2", "enp3s0f0", "enp3s0f1"]) == {"eno1": "1", "eno2": "2", "enp3s0f0": "0f0",
+                                                                  "enp3s0f1": "0f1"}
+    assert len(set(short_labels(["a1", "b1", "ab", "abab"]).values())) == 4
+    assert short_labels(["eno1"]) == {"eno1": "1"} and short_labels([]) == {}
+    servers = {"upd:pve1": {"name": "pve1", "host": "", "ports": [_server_port("enp5s0", "00:00:5e:00:53:05"),
+                                                                 _server_port("enp6s0", "00:00:5e:00:53:06")]}}
+    latest = _latest()
+    latest["snapshot"] = build_wiring([SWITCH], None, INVENTORY, CABLING, servers=servers)
+    latest["raw"] = {"switches": {"core-switch": SWITCH}, "unifi": None, "servers": servers}
+    face = _data(render_cabling_page(latest, [], True, now=datetime(2026, 1, 1, 13)))["faces"]["srv:upd:pve1"]
+    assert [(p["name"], p["label"]) for p in face["ports"]] == [("enp5s0", "5s0"), ("enp6s0", "6s0")]
+
+
+def test_page_json_escapes_every_angle_bracket():
+    devices = [{"id": 7, "name": "<!--<script>", "sightings": []}]
+    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), devices=devices)
+    script = page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0]
+    assert "<" not in script and _data(page)["devices"][0]["name"] == "<!--<script>"
+
+
+def test_deleted_box_left_in_the_last_scan_is_not_drawn():
+    latest = _with_server()
+    latest["raw"]["servers"] = {**latest["raw"]["servers"], "box:gone": {"name": "gone", "host": "", "ports": []}}
+    page = render_cabling_page(latest, [], True, now=datetime(2026, 1, 1, 13), layouts={})
+    assert "srv:box:gone" not in page

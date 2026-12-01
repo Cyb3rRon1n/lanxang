@@ -65,3 +65,15 @@ def test_hand_port_labels_are_unique_and_never_a_reported_port():
     one = {"name": "B", "rows": [["eno1", "extra:a"]], "extras": {"a": {"label": "eno1", "device_id": ""}}}
     assert layouts.validate("upd:pve1", one)[0] is not None
     assert "already a port" in layouts.validate("upd:pve1", one, reported=["eno1"])[1]
+
+
+def test_validate_drops_extras_no_row_places():
+    extras = {"a": {"label": "IPMI", "device_id": ""}, "b": {"label": "eth9", "device_id": "7"}}
+    clean, _ = layouts.validate("box:a", {"name": "B", "rows": [["extra:a"]], "extras": extras})
+    assert list(clean["extras"]) == ["a"]
+
+
+def test_save_can_replace_an_old_layout_in_the_same_write(isolated_cwd):
+    layouts.save("upd:old", {"name": "old", "rows": [["eno1"]], "extras": {}})
+    layouts.save("upd:new", {"name": "new", "rows": [["eno1"]], "extras": {}}, replaces="upd:old")
+    assert set(layouts.load()) == {"upd:new"}
