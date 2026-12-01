@@ -292,6 +292,8 @@ def test_source_card_day_strip_and_failing():
     unifi = html.split("UniFi</b>")[1].split("</article>")[0]
 
     assert "2 bad days" in unifi and 'aria-label="5 of 7 days ok"' in unifi
+    assert "last failed" in unifi and "bad gateway" in unifi                # the reason, not just a count
+    assert '<a href="/settings#unifi">Check UniFi in Setup</a>' in unifi
 
     data["runs"]["unifi"] = data["week"]("unifi", bad=(6,), error="login timed out")
     data["sources"] = latest(data["runs"])

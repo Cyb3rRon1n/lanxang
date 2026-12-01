@@ -91,6 +91,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   like a different count from Devices) is now "13 watched machines", the `map.hosts` entries, linking to Services'
   Machines list; the raw snapshot folds under "Advanced: raw snapshot".
 - Alerts: the mute length follows the button ("Mute this device for [1 day]").
+- Coverage: a source with bad days shows its last failure ("last failed Sun 18:45: login timed out") and a "Check
+  <source> in Setup" link, not just "N bad days".
 
 ## 1.6.0 - 2026-11-25
 

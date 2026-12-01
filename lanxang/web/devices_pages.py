@@ -534,6 +534,7 @@ def _login_hint(suggestion):
 
 
 SOURCE_NAMES = {"lan": "LAN scan", "unifi": "UniFi", "proxmox": "Proxmox", "snmp": "Switches (SNMP)"}
+SETUP_CARDS = {"unifi": "unifi", "proxmox": "proxmox", "snmp": "switches"}     # source -> its card on /settings
 
 COVERAGE_STYLE = """
 <style>
@@ -577,6 +578,14 @@ def _source_card(latest, runs, now, display):
         pill = "ok"
 
     error = f'<p class="err">{_esc(latest["error"] or "the last run failed")}</p>' if not latest["ok"] else ""
+    if bad and latest["ok"]:            # recovered, but say why the bad days were bad
+        failed = next((run for run in reversed(runs) if not run["ok"]), None)
+        if failed:
+            error = (f'<p class="err">last failed {_when(failed["started_at"])}: '
+                     f'{_esc(failed["error"] or "no reason recorded")}</p>')
+    card = SETUP_CARDS.get(latest["source"])
+    if error and card:
+        error += f'<p><a href="/settings#{card}">Check {_esc(source_name(latest["source"]))} in Setup</a></p>'
 
     return (f'<article class="src {"" if pill == "ok" else "warn"}"><b>{_esc(source_name(latest["source"]))}</b>'
             f'<span class="pill">{_esc(pill)}</span>'
