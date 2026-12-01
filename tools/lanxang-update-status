@@ -3,7 +3,7 @@
 #
 # Prints one JSON object: os, package_manager (apt | dnf | unsupported), pending, security, last_upgrade,
 # reboot_required, reboot_packages, auto_updates (full | security | off), cache_age_hours, running_kernel,
-# newest_kernel. Read-only and needs no root: it reads the package manager's own caches and logs and never
+# newest_kernel, hardware (gpus, ram_mb, arch - what a model advisor needs). Read-only and needs no root: it reads the package manager's own caches and logs and never
 # refreshes them, so the counts are as fresh as the machine's own daily refresh (cache_age_hours says how fresh).
 #
 # Install (as root):  install -m 755 lanxang-update-status /usr/local/bin/lanxang-update-status
@@ -84,6 +84,45 @@ newest_kernel() {                       # the newest kernel installed in /boot
     for file in $R/boot/vmlinuz-*; do
         [ -e "$file" ] && printf '%s\n' "${file#"$R"/boot/vmlinuz-}"
     done | grep -v -e rescue -e '\.old$' | sort -V | tail -n 1
+}
+
+gpu_list() {                            # one JSON object per GPU: NVIDIA via nvidia-smi, AMD via sysfs VRAM files
+    first=1
+    printf '['
+    smi=
+    if command -v nvidia-smi >/dev/null 2>&1; then
+        smi=$(run nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits 2>/dev/null | head -n 8)
+    fi
+    while IFS=, read -r name total used; do          # a here-document, so `first` survives the loop
+        [ -n "$name" ] || continue
+        total=$(printf '%s' "$total" | tr -d ' ')
+        used=$(printf '%s' "$used" | tr -d ' ')
+        case "$total" in
+            ''|*[!0-9]*)
+                # A unified-memory chip (GB10) has no VRAM of its own and reports "[N/A]": keep it, memory unknown.
+                # Same names as UNIFIED_NAMES in lanxang/intelligence/advisor.py. Any other "[N/A]" or a failure
+                # message is not a GPU.
+                [ "$total" = "[N/A]" ] || continue
+                printf '%s' "$name" | grep -qiE 'gb10|radeon 8060s|radeon 8050s|radeon 890m' || continue
+                total= ;;
+        esac
+        [ "$first" = 1 ] || printf ', '
+        printf '{"name": %s, "memory_mb": %s, "used_mb": %s}' "$(json_str "$name")" "$(json_num "$total")" "$(json_num "$used")"
+        first=0
+    done <<EOF_SMI
+$smi
+EOF_SMI
+    for card in $R/sys/class/drm/card*/device; do
+        [ -r "$card/mem_info_vram_total" ] || continue
+        bytes=$(cat "$card/mem_info_vram_total" 2>/dev/null)
+        spent=$(cat "$card/mem_info_vram_used" 2>/dev/null)
+        case "$bytes" in ''|*[!0-9]*) continue ;; esac
+        [ "$first" = 1 ] || printf ', '
+        case "$spent" in ''|*[!0-9]*) spent= ;; *) spent=$(( spent / 1048576 )) ;; esac
+        printf '{"name": "AMD GPU", "memory_mb": %s, "used_mb": %s}' "$(( bytes / 1048576 ))" "$(json_num "$spent")"
+        first=0
+    done
+    printf ']'
 }
 
 os=
@@ -207,4 +246,8 @@ printf '{"os": %s, "package_manager": %s, "pending": %s, "security": %s, "last_u
     "$(json_str "$(utc_iso "$last")")"
 printf '"reboot_required": %s, "reboot_packages": %s, "auto_updates": %s, "cache_age_hours": %s, ' \
     "$reboot" "$(printf '%s\n' "$reboot_packages" | json_list)" "$(json_str "$auto")" "$(json_num "$cache")"
-printf '"running_kernel": %s, "newest_kernel": %s}\n' "$(json_str "$running")" "$(json_str "$newest")"
+printf '"running_kernel": %s, "newest_kernel": %s, ' "$(json_str "$running")" "$(json_str "$newest")"
+
+ram=$(awk '/^MemTotal:/ { print int($2 / 1024) }' $R/proc/meminfo 2>/dev/null)
+printf '"hardware": {"gpus": %s, "ram_mb": %s, "arch": %s}}\n' "$(gpu_list)" "$(json_num "$ram")" \
+    "$(json_str "$(uname -m 2>/dev/null)")"

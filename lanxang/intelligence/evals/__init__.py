@@ -14,6 +14,13 @@ SUITE_VERSION = 1
 CASES = Path(__file__).parent / "cases.json"
 
 
+def same_model(row, model):
+    """An Ollama /api/tags or /api/ps row names this model; a bare name also matches <name>:latest."""
+
+    wanted = {model} if ":" in model else {model, f"{model}:latest"}
+    return bool({row.get("name"), row.get("model")} & wanted)
+
+
 def load_cases():
 
     return json.loads(CASES.read_text())
