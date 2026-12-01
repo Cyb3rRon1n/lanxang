@@ -55,7 +55,7 @@ def test_choose_then_advice_for_12gb():
     status, view = post("/api/advisor/choose", {"key": "12"})
 
     assert status == 200
-    assert view["hardware"]["source"] == "you" and view["hardware"]["text"] == "12 GB GPU 12 GB"
+    assert view["hardware"]["source"] == "you" and view["hardware"]["line"] == "12 GB GPU, chosen by you"
     assert view["advice"]["suggested"]["model"] == "llama3.1:8b"
     assert view["advice"]["suggested"]["installed"] is True
     assert api.handle("GET", "/api/advisor")[1]["advice"]["suggested"]["model"] == "llama3.1:8b"
@@ -151,3 +151,24 @@ def test_job_poll_is_cheap(monkeypatch):
 def test_unknown_advisor_action_is_404():
 
     assert post("/api/advisor/nope", {}) == (404, {"error": "not found"})
+
+
+def test_chosen_lines_read_plainly():
+    for key, line in (("12", "12 GB GPU, chosen by you"), ("cpu", "CPU only, chosen by you"),
+                      ("unified", "64-128 GB unified memory, chosen by you")):
+        assert post("/api/advisor/choose", {"key": key})[1]["hardware"]["line"] == line
+
+
+def test_detected_line_names_gpus_and_source():
+    hw = {"gpus": [{"name": "NVIDIA GeForce RTX 4070", "memory_mb": 12282, "used_mb": None}], "ram_mb": 32000,
+          "unified": False, "source": "ssh", "machine": "gpu-box", "at": NOW.isoformat()}
+    advisor_page.PostureStore().set_status(advisor.STATUS, True, hw, NOW)
+
+    assert api.handle("GET", "/api/advisor")[1]["hardware"]["line"] == "RTX 4070 12 GB, detected over SSH"
+
+
+def test_script_copy_and_poll_guards():
+
+    for text in ('"Fits, slow"', "Ollama didn't answer, so Download is unavailable; showing ratings only.",
+                 "Signed out - reload the page", "if (view.pending) refresh()"):
+        assert text in advisor_page.SCRIPT

@@ -46,8 +46,12 @@ def _describe(hw):
     return ram + ("unified memory" if hw.get("unified") else "memory, no GPU")
 
 
-def build_view(settings, now, reason=None, installed=None):
-    """What GET /api/advisor returns. `installed` is only asked of Ollama when the caller didn't bring it."""
+def build_view(settings, now, reason=None, installed=None, ask=True):
+    """
+    What GET /api/advisor returns. `installed` is only asked of Ollama when the caller didn't bring it; ask=False
+    skips that (the Setup page's first view, so a dead Ollama never slows the page) and marks the view "pending"
+    so the script fetches the full one right after load.
+    """
 
     store = PostureStore()
     hw = advisor.saved(store)
@@ -60,7 +64,9 @@ def build_view(settings, now, reason=None, installed=None):
     names = None
 
     if hw is not None:
-        names = installed if installed is not None else installed_models(settings.intelligence.ollama_host)
+        names = installed if installed is not None or not ask else None
+        if names is None and ask:
+            names = installed_models(settings.intelligence.ollama_host)
         scorecard = evals.load_scorecard()
         advice = advisor.advise(hw, scorecard, advisor.own_results(store.statuses()), names)
         by_model = {entry["model"]: entry for entry in scorecard}
@@ -73,12 +79,15 @@ def build_view(settings, now, reason=None, installed=None):
 
     if hw is not None:
         moment = _moment(hw["at"])
-        shown = {**hw, "text": _describe(hw), "source_text": SOURCES.get(hw["source"], hw["source"]),
+        text = hw["machine"] if hw["source"] == "you" else _describe(hw)
+        source_text = SOURCES.get(hw["source"], hw["source"])
+        line = f"{text}, chosen by you" if hw["source"] == "you" else f"{text}, detected {source_text}"
+        shown = {**hw, "text": text, "source_text": source_text, "line": line,
                  "at_text": friendly_time(moment, now) if moment else ""}
 
     return {"hardware": shown, "reason": reason, "advice": advice, "job": jobs.JOBS.state(),
             "model": settings.intelligence.model, "analyst": settings.intelligence.analyst,
-            "installed_known": names is not None, "host": settings.intelligence.ollama_host,
+            "installed_known": names is not None, "pending": hw is not None and not ask, "host": settings.intelligence.ollama_host,
             "choices": [{"key": key, "label": label} for key, label, *_ in advisor.MANUAL],
             "categories": evals.CATEGORY_NAMES}
 
@@ -185,7 +194,7 @@ def panel_html(config):
     if provider != "ollama":
         return ""
 
-    view = json.dumps(build_view(config, utcnow()))
+    view = json.dumps(build_view(config, utcnow(), ask=False))
 
     return (f'<div class="advisor" id="advisor" data-view="{_esc(view)}"><h3>Which model should I run?</h3>'
             '<p class="muted adv-wait">Looking at your hardware...</p></div>'
@@ -261,11 +270,19 @@ SCRIPT = """
   const poll = async () => {
     if (document.hidden) return;
     try {
-      const data = await (await fetch("/api/advisor?job=1", {credentials: "same-origin"})).json();
+      const response = await fetch("/api/advisor?job=1", {credentials: "same-origin"});
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.job) {
+        failed = true;
+        message = response.status === 401 || response.status === 403 ? "Signed out - reload the page"
+          : (data.error || "Couldn't check the job: " + response.status);
+        draw();
+        return;     // stop polling; a button press or reload starts it again
+      }
       const wasRunning = view.job.running;
       view.job = data.job;
       if (wasRunning && !data.job.running) { await refresh(); return; }
-    } catch (error) { /* try again next tick */ }
+    } catch (error) { /* a network blip: try again next tick */ }
     draw();
     watch();
   };
@@ -281,11 +298,13 @@ SCRIPT = """
   const hardware = (box) => {
     const hw = view.hardware, line = el("div", null, "adv-line");
     if (hw) {
-      const text = el("span", hw.text + ", detected " + hw.source_text + ", ");
-      const when = el("time", hw.at_text);
-      when.dataset.when = "rel";
-      when.setAttribute("datetime", hw.at + "Z");
-      text.appendChild(when);
+      const text = el("span", hw.source === "you" ? hw.line : hw.line + ", ");
+      if (hw.source !== "you") {
+        const when = el("time", hw.at_text);
+        when.dataset.when = "rel";
+        when.setAttribute("datetime", hw.at + "Z");
+        text.appendChild(when);
+      }
       line.appendChild(text);
     }
     line.appendChild(button("Detect again", () => { message = "Detecting..."; failed = false; draw(); send("/detect", {}); }));
@@ -323,7 +342,7 @@ SCRIPT = """
     }
   };
 
-  const fitText = (fit) => fit === "fits" ? "fits" : fit === "slow" ? "fits, slow" : "won't fit";
+  const fitText = (fit) => fit === "fits" ? "Fits" : fit === "slow" ? "Fits, slow" : "Doesn't fit";
 
   const rowBox = (row) => {
     const box = el("details", null, "adv-row"), head = el("summary");
@@ -371,7 +390,8 @@ SCRIPT = """
     hardware(root);
     const advice = view.advice;
     if (advice) {
-      if (!view.installed_known) root.appendChild(el("p", "Ollama didn't answer; showing ratings only.", "muted"));
+      if (!view.installed_known && !view.pending) root.appendChild(el("p",
+        "Ollama didn't answer, so Download is unavailable; showing ratings only.", "muted"));
       suggestion(root, advice);
       job(root);
       const fits = advice.rows.filter((r) => r.fit), rest = advice.rows.filter((r) => !r.fit);
@@ -393,6 +413,6 @@ SCRIPT = """
     if (message) root.appendChild(el("p", message, failed ? "adv-bad" : "muted"));
   }
   draw();
-  watch();
+  if (view.pending) refresh(); else watch();
 })();
 """

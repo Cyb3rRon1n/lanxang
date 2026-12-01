@@ -425,8 +425,7 @@ def test_advisor_panel_escapes_model_names(env, monkeypatch):
     from lanxang.web import advisor_page
 
     _panel_env(env)
-    monkeypatch.setattr(advisor_page, "installed_models", lambda host: ['a"<b>'])
-    advisor_page.advisor.choose("12", advisor_page.utcnow())
+    monkeypatch.setattr(advisor_page, "build_view", lambda *a, **k: {"advice": {"unrated": ['a"<b>']}})
 
     html = render_settings_page()
 
@@ -469,3 +468,19 @@ def test_show_all_holds_models_that_dont_fit(env, monkeypatch):
 
     assert any(row["fit"] is None for row in rows) and any(row["fit"] for row in rows)
     assert "Show all (" in advisor_page.SCRIPT
+
+
+def test_setup_page_never_asks_ollama_while_rendering(env, monkeypatch):
+    import json
+    from html import unescape
+    from lanxang.web import advisor_page
+
+    _panel_env(env)
+    advisor_page.advisor.choose("12", advisor_page.utcnow())
+    asked = []
+    monkeypatch.setattr(advisor_page, "installed_models", lambda host: asked.append(host))
+
+    html = render_settings_page()
+    view = json.loads(unescape(html.split('data-view="', 1)[1].split('"', 1)[0]))
+
+    assert asked == [] and view["pending"] is True and view["advice"] is not None
