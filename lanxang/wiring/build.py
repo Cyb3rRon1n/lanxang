@@ -366,9 +366,10 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
             bridge["behind"] = [name_for(client["mac"])[0] for client in members]
             add_link(upstream, port, bridge["id"], "", "unifi")
         else:
-            server, server_port = server_end([client["mac"] for client in members])
+            macs = [client["mac"] for client in members]
+            server, server_port = server_end([mac for mac in macs if not is_virtual_mac(mac)] or macs)
             if server:
-                add_behind(server, [client["mac"] for client in members])
+                add_behind(server, macs)
                 add_link(upstream, port, server["id"], server_port, "unifi")
                 continue
             for client in members:

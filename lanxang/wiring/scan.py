@@ -5,6 +5,7 @@ source's last good raw input (marked stale), build, save. Shared by
 clicks (or a click during a CLI run in the same process) from overlapping.
 """
 
+import logging
 import os
 import threading
 
@@ -18,6 +19,7 @@ from lanxang.wiring.unifi import fetch_unifi
 from lanxang.clock import utcnow
 
 
+log = logging.getLogger(__name__)
 _LOCK = threading.Lock()
 
 
@@ -40,6 +42,7 @@ def _servers(settings, store):
         from lanxang.updates import UpdateStore
         return servers_from_updates(UpdateStore(getattr(store, "engine", None)).rows(), settings.updates.hosts)
     except Exception:
+        log.debug("cabling map: update-status ports not read", exc_info=True)
         return {}
 
 

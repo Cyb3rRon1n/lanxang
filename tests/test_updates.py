@@ -615,6 +615,16 @@ def test_script_reports_bond_slaves_with_their_own_mac(tmp_path):
     assert out["ports"][0]["perm_mac"] == "aa:bb:cc:00:00:11" and out["ports"][0]["master"] == "bond0"
 
 
+def test_script_skips_wifi_known_only_by_phy80211_and_keeps_bond_slaves_without_a_device(tmp_path):
+    out = _script(tmp_path, {
+        "sys/class/net/wlan0/address": "aa:bb:cc:00:00:09\n", "sys/class/net/wlan0/device/uevent": "x\n",
+        "sys/class/net/wlan0/phy80211/name": "phy0\n",
+        "sys/class/net/eth1/address": "aa:bb:cc:00:00:12\n", "sys/class/net/eth1/bonding_slave/perm_hwaddr": "aa:bb:cc:00:00:13\n",
+        "sys/class/net/eth1/master/uevent": "INTERFACE=bond0\n"})
+    assert [(p["name"], p["perm_mac"], p["bus"], p["master"]) for p in out["ports"]] == \
+        [("eth1", "aa:bb:cc:00:00:13", None, "bond0")]
+
+
 def test_script_without_sysfs_reports_no_ports(tmp_path):
     assert _script(tmp_path, {})["ports"] == []
 

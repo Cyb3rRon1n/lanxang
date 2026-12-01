@@ -109,4 +109,5 @@ def test_scan_passes_update_ports_to_the_map(temp_db, tmp_path, monkeypatch):
 
     monkeypatch.setattr("lanxang.updates.UpdateStore.rows", broken)
     run_scan(settings, WiringStore(), [], env={}, collect=lambda *a, **k: SWITCH_RESULT)
-    assert len(WiringStore().latest(5)) == 2
+    latest = WiringStore().latest(5)
+    assert len(latest) == 2 and not [n for n in latest[0]["snapshot"]["nodes"] if n["id"].startswith("srv:")]

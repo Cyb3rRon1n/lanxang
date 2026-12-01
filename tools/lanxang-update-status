@@ -4,8 +4,9 @@
 # Prints one JSON object: os, package_manager (apt | dnf | unsupported), pending, security, last_upgrade,
 # reboot_required, reboot_packages, auto_updates (full | security | off), cache_age_hours, running_kernel,
 # newest_kernel, hardware (gpus, ram_mb, arch - what a model advisor needs), ports (the wired network ports: name,
-# mac, perm_mac, speed, up, bus, master - what the cabling map labels the server end of a cable with). Read-only and needs no root: it reads the package manager's own caches and logs and never
-# refreshes them, so the counts are as fresh as the machine's own daily refresh (cache_age_hours says how fresh).
+# mac, perm_mac, speed, up, bus, master, master_mac - what the cabling map labels the server end of a cable with).
+# Read-only and needs no root: it reads the package manager's own caches and logs and never refreshes them, so the
+# counts are as fresh as the machine's own daily refresh (cache_age_hours says how fresh).
 #
 # Install (as root):  install -m 755 lanxang-update-status /usr/local/bin/lanxang-update-status
 # Pin Lanxang's key to it in ~/.ssh/authorized_keys of an unprivileged user (see docs/configuration.md):

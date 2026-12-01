@@ -53,3 +53,38 @@ def test_upgrade_to_server_boxes_is_quiet():
                      for port, mac in (("14", "aa:bb:cc:00:00:01"), ("15", "aa:bb:cc:00:00:02"))],
            "panels": [], "warnings": []}
     assert diff_snapshots(old, _server_snap()) == []
+
+
+def _bond_snap(*ports):
+    return {"nodes": [{"id": "s:core", "name": "core-switch", "kind": "switch"},
+                      {"id": "srv:upd:pve1", "name": "pve1", "kind": "server", "macs": ["aa:bb:cc:00:00:10"]}],
+            "links": [{"id": f"s:core|{port}|srv:upd:pve1|bond0", "a": "s:core", "a_port": port, "b": "srv:upd:pve1",
+                       "b_port": "bond0", "speed": 1000, "up": True} for port in ports], "panels": [], "warnings": []}
+
+
+def test_each_bond_member_cable_is_tracked():
+    assert diff_snapshots(_bond_snap("14", "15"), _bond_snap("14", "15")) == []
+    assert diff_snapshots(_bond_snap("14", "15"), _bond_snap("14")) == \
+        [{"type": "removed", "text": "pve1 bond0 gone from core-switch 15"}]
+    assert diff_snapshots(_bond_snap("14"), _bond_snap("14", "15")) == \
+        [{"type": "added", "text": "pve1 bond0 appeared on core-switch 15"}]
+
+
+def _with(snapshot, nodes, links):
+    return dict(snapshot, nodes=snapshot["nodes"] + nodes, links=snapshot["links"] + links)
+
+
+def test_servers_upgraded_one_at_a_time_stay_quiet():
+    def link(b, port, b_port=""):
+        return {"id": f"s:core|{port}|{b}|{b_port}", "a": "s:core", "a_port": port, "b": b, "b_port": b_port,
+                "speed": 1000, "up": True}
+
+    pve2_host = {"id": "h:aa:bb:cc:00:00:05", "name": "pve2", "kind": "host"}
+    pve2 = {"id": "srv:upd:pve2", "name": "pve2", "kind": "server", "macs": ["aa:bb:cc:00:00:05"]}
+    before = _with(_server_snap(), [pve2_host], [link(pve2_host["id"], "16")])
+    after = _with(_server_snap(), [pve2], [link(pve2["id"], "16", "eno1")])
+    assert diff_snapshots(before, after) == []
+
+    pve3 = {"id": "srv:upd:pve3", "name": "pve3", "kind": "server", "macs": ["aa:bb:cc:00:00:07"]}
+    assert diff_snapshots(after, _with(after, [pve3], [link(pve3["id"], "17", "eno1")])) == \
+        [{"type": "added", "text": "pve3 eno1 appeared on core-switch 17"}]

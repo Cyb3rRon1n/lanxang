@@ -209,3 +209,17 @@ def test_server_without_name_or_host_still_builds():
     bare = {"upd:pve1": {"ports": PVE1["upd:pve1"]["ports"]}}
     snap = build_wiring([_server_switch([("14", "aa:bb:cc:00:00:01")])], None, INVENTORY, NO_CABLING, servers=bare)
     assert [(n["name"], n["ip"]) for n in snap["nodes"] if n["kind"] == "server"] == [("upd:pve1", "")]
+
+
+def test_a_listed_vm_never_takes_its_hosts_unifi_cable():
+    vm1 = {"upd:vm1": {"name": "vm1", "host": "192.0.2.31", "ports": [_port("eth0", "bc:24:11:00:00:05")]}}
+    clients = CLIENTS + [{"mac": mac, "is_wired": True, "hostname": name, "ip": ip, "sw_mac": "02:00:00:00:00:01",
+                          "sw_port": 6}
+                         for mac, name, ip in (("bc:24:11:00:00:05", "vm1", "192.0.2.31"),
+                                               ("00:00:5e:00:53:20", "pve", "192.0.2.30"))]
+    snap = build_wiring([SWITCH], parse_unifi(DEVICES, clients), INVENTORY, CABLING, servers=vm1)
+    assert not [l for l in snap["links"] if l["b"] == "srv:upd:vm1"]
+
+    pve = dict(vm1, **{"upd:pve": {"name": "pve", "host": "192.0.2.30", "ports": [_port("eno1", "00:00:5e:00:53:20")]}})
+    snap = build_wiring([SWITCH], parse_unifi(DEVICES, clients), INVENTORY, CABLING, servers=pve)
+    assert [(l["a_port"], l["b"], l["b_port"]) for l in _link(snap, "gateway", "Port 6")] == [("Port 6", "srv:upd:pve", "eno1")]
