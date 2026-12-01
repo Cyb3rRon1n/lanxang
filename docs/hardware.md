@@ -41,6 +41,27 @@ ports - lanxang still sees every device behind them, and lists them on the port 
 Google/Nest Wifi, Deco, Orbi, Firewalla) have no local interface lanxang can read. Your devices still show up from
 the LAN scan.
 
+## Models for the security analyst
+
+How well each model writes the [security analyst](configuration.md#security-analyst)'s briefs, on a fixed set of 20
+made-up incidents. **Recommended**: 80 or more, and named something that wasn't in the alerts at most once in 20.
+**Usable**: 60-79, or 80+ but named something made up more often; it works, but check the alert list under each
+brief. Either way the full alert list is always sent under the brief.
+
+| Model | Memory | Score | Rating | Seconds per brief |
+|---|---|---|---|---|
+| `qwen3:14b` | 10.4 GB | 83/100 | Usable | 2.7 |
+| `llama3.1:8b` | 6.0 GB | 82/100 | Recommended | 1.2 |
+| `gpt-oss:20b` | 11.7 GB | 82/100 | Usable | 3.0 |
+| `gemma3:12b` | 7.9 GB | 81/100 | Usable | 2.9 |
+| `mistral-nemo` | 8.3 GB | 81/100 | Usable | 1.8 |
+| `qwen3:4b` | 4.0 GB | 76/100 | Usable | 0.9 |
+| `qwen3:8b` | 6.4 GB | 75/100 | Usable | 1.5 |
+
+Measured with `lanxang analyst test` (suite version 1) on an RTX 4070 12 GB; memory is what Ollama loaded at its
+default context. `phi4:14b` is not listed: it does not load on Ollama 0.40.19. Rate your own:
+`lanxang analyst test --model <name>`.
+
 ## Coming next
 
 From our research into what homes and home labs actually run, roughly in this order:

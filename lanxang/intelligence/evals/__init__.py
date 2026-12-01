@@ -122,7 +122,7 @@ def summarize(model, results):
         label = LABELS[2]
     return {"model": model, "suite_version": SUITE_VERSION, "overall": overall, "label": label,
             "scores": {key: round(value * 100) for key, value in scores.items()}, "grounding_failures": failures,
-            "median_seconds": statistics.median([r["seconds"] for r in answered]) if answered else None,
+            "median_seconds": round(statistics.median([r["seconds"] for r in answered]), 1) if answered else None,
             "cases": results}
 
 
