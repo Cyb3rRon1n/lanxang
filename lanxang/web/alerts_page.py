@@ -43,6 +43,7 @@ STYLE = """<style>
 .alerts .expect[open] { flex-basis:100%; text-align:right; }
 .alerts .expect form { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px; width:100%; }
 .alerts .expect input[name=reason] { flex:1; min-width:12rem; }
+.alerts .mute { display:inline-flex; align-items:center; gap:6px; } .alerts .mute .for { color:var(--muted); font-size:.8125rem; }
 .alerts .expected { color:var(--muted); font-size:.8125rem; margin-top:2px; overflow-wrap:anywhere; }
 .alerts .soon { color:var(--warn-text); font-weight:600; }
 @media (max-width: 640px) { .alerts li { flex-wrap:wrap; } .alerts .acts { width:100%; justify-content:flex-start; } }
@@ -105,10 +106,11 @@ def _row(alert, now, kind, tz=None):
         link = (f'<div class="acts">{link}'
                 + ("" if alert["acked_at"] else
                    f'<button class="sm" data-post="/api/alerts/{alert["id"]}/ack">Acknowledge</button>')
-                + f'<select class="sm" id="{pick}" name="days" aria-label="Mute {what} for"><option value="1">1 day</option>'
-                  f'<option value="7">7 days</option><option value="0">always</option></select>'
-                  f'<button class="sm" data-post="/api/alerts/{alert["id"]}/mute" data-pick="{pick}" '
+                + f'<span class="mute"><button class="sm" data-post="/api/alerts/{alert["id"]}/mute" data-pick="{pick}" '
                   f'title="No messages about {what}; it still shows here">Mute {what}</button>'
+                  f'<label class="for" for="{pick}">for</label>'
+                  f'<select class="sm" id="{pick}" name="days" aria-label="Mute {what} for"><option value="1">1 day</option>'
+                  f'<option value="7">7 days</option><option value="0">always</option></select></span>'
                 + ("" if alert.get("expected") else _expect_form(alert, what))
                 + ask_item(f"Why am I getting this alert: {alert['title']}? What should I do?", alert["title"]) + "</div>")
     acked = '<span class="acked">acknowledged</span>' if alert["acked_at"] and kind != "resolved" else ""

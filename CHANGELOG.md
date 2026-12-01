@@ -90,6 +90,7 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 - Overview: the box that also lists Proxmox guests is "Containers and Proxmox guests"; "13 LAN hosts" (which read
   like a different count from Devices) is now "13 watched machines", the `map.hosts` entries, linking to Services'
   Machines list; the raw snapshot folds under "Advanced: raw snapshot".
+- Alerts: the mute length follows the button ("Mute this device for [1 day]").
 
 ## 1.6.0 - 2026-11-25
 
