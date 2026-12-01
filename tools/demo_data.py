@@ -189,8 +189,11 @@ for device in inventory.devices():                    # the owner named and type
 environment = LanxangEnvironmentContext()
 environment.update("topology", {
     "host": "homeserver",
-    "docker": {"available": True, "networks": {"apps": [{"name": n, "status": "running", "health": "healthy"} for n in (
-        "reverse-proxy", "photos", "media", "files", "dns", "home-automation", "backups", "monitoring")]}},
+    "docker": {"available": True, "networks": {"apps": [
+        {"name": n, "status": "running", "health": "healthy", "public": [f"{n}.example.org"] if web else [], "ports": ports}
+        for n, web, ports in (("reverse-proxy", False, [80, 443]), ("photos", True, []), ("media", True, []),
+                              ("files", True, []), ("dns", False, [53]), ("home-automation", True, []),
+                              ("backups", False, []), ("monitoring", True, []))]}},
     "proxmox": {"host": "192.0.2.11", "guests": [{"name": n, "status": s, "template": False} for _, n, s in GUESTS
                                                   if s == "running"]},
     "lan": [{"name": name, "address": f"192.0.2.{octet}", "reachable": octet != 30}
@@ -210,14 +213,20 @@ nas.run(settings, posture, now - timedelta(minutes=2), send=lambda text: None, g
 ups.run(settings, posture, now - timedelta(minutes=1), send=lambda text: None, get=lambda *a: {"rack": {
     "ups.status": "OL", "battery.charge": "100", "battery.runtime": "2700", "ups.load": "21",
     "device.mfr": "APC", "device.model": "Back-UPS 1500"}})
-posture.save_routes([{"name": n, "hosts": [f"{n}.example.org"], "entrypoints": ["websecure"],
-                      "protection": "authelia" if n != "photos" else "public"} for n in ("photos", "media", "files")],
+# Services lanes: websecure routes count as internet (public connections to 443 right now), the tunnel route always
+# does, and the route on an entrypoint whose port Lanxang can't tell (Internet view is off) lands in "Maybe".
+posture.save_routes([{"name": n, "hosts": [f"{n}.example.org"], "entrypoints": [entry], "protection": protection}
+                     for n, entry, protection in (("photos", "websecure", "public"), ("media", "websecure", "authelia"),
+                                                  ("files", "websecure", "authelia"),
+                                                  ("home-automation", "tunnel", "public"),
+                                                  ("monitoring", "lan", "authelia"))],
                     now)
 
 # The security posture collectors' last readings: tunnel up, VPN exit differs from home, a few bans, LAN fine.
 for source, detail in (("tunnel", {"connections": 4}), ("gluetun", {"exit_ip": "198.51.100.7"}),
                        ("public_ip", {"ip": "203.0.113.20"}), ("crowdsec", {"active": 7}),
-                       ("lan", {"issues": [], "offers": [{"server": "192.0.2.1"}]})):
+                       ("lan", {"issues": [], "offers": [{"server": "192.0.2.1"}]}),
+                       ("inbound", {"public": 6, "private": 2})):
     posture.set_status(source, True, detail, now)
 for hour in range(24, 0, -1):                          # a day of outbound traffic, busier in the evening
     load = 1 + (hour % 24 in range(2, 8)) * 3

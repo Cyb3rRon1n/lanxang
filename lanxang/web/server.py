@@ -538,8 +538,11 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             body = render_trends_page(samples, scans, window, now, topology.get("host") or "this host", names, longer)
         elif path == "/map":
             topology = query.latest_topology()
-            body = render_network_page(topology, PostureStore().latest_routes(),
-                                       build_graph(InventoryStore().devices(), topology))
+            from lanxang.posture.exposure import evidence
+            posture_store = PostureStore()
+            body = render_network_page(topology, posture_store.latest_routes(),
+                                       build_graph(InventoryStore().devices(), topology),
+                                       evidence(posture_store.statuses()), load_config().posture.auth_middleware)
         elif path in ("/cabling", "/cabling.csv"):
             from lanxang.wiring.store import WiringStore, diff_snapshots
             try:

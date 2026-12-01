@@ -724,6 +724,11 @@ last answer and the open alerts, and so does an empty answer from Shodan after i
 A new public IP starts from nothing. `lanxang internet check --force`
 looks up right away.
 
+The answer also tells the **Services** page which web routes are reachable from outside: a `websecure` route is
+"From the internet" when Shodan sees 443 open, "Home network only" when it doesn't. Without Internet view, a route
+that no tunnel, router port forward or public connection shows to be public is listed under **Maybe from the
+internet** (see the Homepage tile section in the deployment guide for the full rule).
+
 ## `notify`
 
 Where alerts go: new devices, important devices gone offline, VPN/torrent clients disconnected, and sign-ins from new places. Set any number of channels — every one that is set gets each alert, and one failing never stops the others. Check your setup with `lanxang notify test`.

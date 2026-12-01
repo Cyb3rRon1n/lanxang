@@ -239,7 +239,10 @@ def _posture_handler(config: LanxangConfig):
         return {
             "strip": [{k: item.get(k) for k in ("label", "state", "value", "detail")} for item in data["strip"]],
             "routes": len(routes),
-            "unprotected": [r["name"] for r in routes if not r.get("protection")],
+            "unprotected": [r["name"] for r in routes if r.get("protection") != "authelia"],
+            # internet / home / unknown from evidence (tunnel, Internet view, port forwards, inbound connections)
+            "reachable_from_internet": [r["name"] for r in routes if r.get("reach") == "internet"],
+            "cannot_tell_yet": [r["name"] for r in routes if r.get("reach") == "unknown"],
             "new_destinations": _cap([
                 {"source": r["source"], "org": r["org"], "country": r["cc"], "first_seen": r["first_seen"]}
                 for r in data["review"]

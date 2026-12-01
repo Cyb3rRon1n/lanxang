@@ -1014,7 +1014,8 @@ def _posture_block(posture):
         state, message = "ok", "All good"
 
     return {"state": state, "tunnel": items["ingress"]["value"], "vpn": items["vpn"]["value"],
-            "routes": len(posture["exposure"]), "blocked": items["blocked"]["value"],
+            "routes": sum(r.get("reach") == "internet" for r in posture["exposure"]),
+            "routes_unknown": sum(r.get("reach") == "unknown" for r in posture["exposure"]), "blocked": items["blocked"]["value"],
             "review_count": len(posture["review"]), "message": message, "internet": internet,
             "internet_unexpected": unexpected, "link": "/posture"}
 

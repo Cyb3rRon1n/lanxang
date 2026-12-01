@@ -219,10 +219,11 @@ def test_summary_posture_block():
         {"key": "exposure", "state": "ok", "value": "14 routes", "label": "Exposure", "detail": ""},
         {"key": "blocked", "state": "ok", "value": "37", "label": "Blocked", "detail": ""},
         {"key": "new", "state": "review", "value": "1", "label": "New destinations", "detail": ""}],
-        "exposure": [{}] * 14,
+        "exposure": [{"reach": "internet"}] * 11 + [{"reach": "unknown"}] * 2 + [{"reach": "home"}],
         "review": [{"source": "sonarr", "asn_key": "AS64500", "org": "EXAMPLE-NET", "cc": "US", "first_seen": ""}]}
     block = build_summary(None, (), posture)["posture"]
-    assert block == {"state": "review", "tunnel": "Tunnel up", "vpn": "Verified", "routes": 14, "blocked": "37",
+    assert block == {"state": "review", "tunnel": "Tunnel up", "vpn": "Verified", "routes": 11,
+                     "routes_unknown": 2, "blocked": "37",
                      "review_count": 1, "message": "sonarr reached EXAMPLE-NET (US)", "internet": "",
                      "internet_unexpected": 0, "link": "/posture"}
     assert "posture" not in build_summary(None, (), None)

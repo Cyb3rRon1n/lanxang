@@ -60,6 +60,16 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   Test) or under `updates:`; `lanxang updates check`; read-only chat tool `get_update_status`; one daily-summary line.
   The image now includes the OpenSSH client.
 
+### Fixed
+- Services no longer calls a route home-only just because its Traefik entrypoint isn't named `tunnel`: a service
+  behind a forwarded port 443 showed as "Home network only". A route is now "From the internet" when a tunnel,
+  Internet view, a router port forward or public connections to 80/443 show it; a route Lanxang has no evidence for
+  either way goes under a new **Maybe from the internet** lane that says how to check. Home's "public routes" counts
+  the same routes (plus "N can't tell yet"), as do `/api/summary` (`routes`, new `routes_unknown`), the Exposure
+  tab and the chat's `get_posture`. The Services copy no longer assumes Cloudflare, CrowdSec or Authelia; the login
+  badge names Authelia only when `posture.auth_middleware` is Authelia.
+- The chat's `get_posture` listed no routes as unprotected; it now lists every route without a login in front.
+
 ## 1.6.0 - 2026-11-25
 
 ### Changed

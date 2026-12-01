@@ -100,8 +100,15 @@ Then the tile, in Homepage's `services.yaml` - with live counts from Lanxang's `
 unhealthy), `containers_running`/`_total`/`_unhealthy`, `guests_running`/`_total`,
 `hosts_up`/`_total`/`_down`, `ai_reachable` and `generated_at`. It also returns a `posture` object
 (always present when the posture data can be read; `unknown` values until the collector has run) — `state` (`ok`/`review`/`warn`/`unknown`),
-`tunnel`, `vpn`, `routes`, `blocked`, `review_count`, `message` and `link`, backing the four extra
-mappings above.
+`tunnel`, `vpn`, `routes` (routes reachable from the internet), `routes_unknown` (routes Lanxang can't tell yet),
+`blocked`, `review_count`, `message` and `link`, backing the four extra mappings above.
+
+A route counts as reachable from the internet when something shows it: its entrypoint is a tunnel (the name contains
+`tunnel`), Internet view (`posture.internet_view`) saw its port open on your public IP, the router lists a port
+forward for that port, or the posture collector sees connections from public addresses to 80/443 on the host.
+Lanxang doesn't read Traefik's static config, so the port comes from the entrypoint's name: `web`/`http` = 80,
+`websecure`/`https` = 443. A route is "home only" when Internet view has checked and doesn't show its port; anything
+else is "can't tell yet". Services and Home count the same way.
 
 Keep what the tile shows current with the `atlas-scan` container (started by default alongside
 the `atlas` web service — nothing extra to do), or one host cron line instead:

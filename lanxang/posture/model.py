@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import timedelta
 
+from lanxang.posture.exposure import evidence, route_exposure
 from lanxang.posture.store import asn_key
 
 
@@ -116,7 +117,9 @@ def _edge(source, target, bytes_=0, state="ok"):
 
 def build_posture(store, now, window="24h"):
 
-    statuses, routes = store.statuses(), store.latest_routes()
+    statuses = store.statuses()
+    seen_from_outside = evidence(statuses)
+    routes = [{**r, "reach": route_exposure(r, seen_from_outside)} for r in store.latest_routes()]
     seen = store.seen()
     baseline_end = _baseline_end(seen)
     review = sorted(({k: s[k] for k in ("source", "asn_key", "org", "cc", "first_seen")}
