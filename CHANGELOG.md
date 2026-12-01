@@ -84,6 +84,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 - Home's "Since you were here" times follow the viewer's own time zone on a first visit too (they were UTC until the
   browser had reported its zone).
 - Home's Security trends card says "No traffic counted yet" in one line instead of a whole empty-state block.
+- Services: a machine that stopped answering shows the same orange "!" under Other machines as in the device tree
+  (it was a red cross there), and kinds read "Computer", "Container host", "Virtual machine" instead of internal
+  codes (`workstation`, `container-host`, `vm`, `lxc`).
 
 ## 1.6.0 - 2026-11-25
 
