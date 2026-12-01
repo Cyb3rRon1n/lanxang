@@ -6,7 +6,6 @@ lanxang-update-status script reports gpus and RAM), or a dropdown choice the own
 machine. The answer is saved as the posture status "ai_hardware", so the Setup panel reads it without re-probing.
 """
 
-import ipaddress
 import socket
 import subprocess
 from pathlib import Path
