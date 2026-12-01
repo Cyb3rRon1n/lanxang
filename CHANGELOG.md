@@ -5,6 +5,12 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Changed
+- The Setup page is easier to scan: each integration is one folded row (name, on/off and what it's connected to,
+  like "2 switches" or "daily at 08:00"), grouped under Alerts, Your network gear and Extras. Click a row to open its
+  form; links such as `/settings#proxmox` open that card. The "What's on your network?" picker folds once you've
+  chosen.
+
 ### Added
 - Setup's AI assistant card has a **Security analyst** switch and a **Which model should I run?** panel: it finds the
   machine that runs your AI (GPU and memory, read over the Updates script, which now reports hardware; re-install it
