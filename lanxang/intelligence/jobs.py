@@ -12,6 +12,7 @@ import json
 import re
 import socket
 import threading
+import time
 import urllib.parse
 
 from lanxang.clock import utcnow
@@ -231,6 +232,9 @@ class Jobs:
             offset = 0
 
             for status, run, size in suites:
+
+                if offset and self.pause:
+                    time.sleep(self.pause)               # the same rest as between cases
 
                 def progress(done, _total, row, offset=offset):
                     self._update(percent=int((offset + done) * 100 / total), detail=f"{offset + done}/{total} cases")

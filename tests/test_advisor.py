@@ -331,7 +331,7 @@ def test_weak_chat_score_moves_the_suggestion():
     result = advisor.advise(_hw(), card, {}, None)
     assert result["suggested"]["model"] == "b"
     rows = {row["model"]: row for row in result["rows"]}
-    assert rows["a"]["chat"] == {"overall": 50, "label": "Not suited", "own": False}
+    assert rows["a"]["chat"] == {"overall": 50, "label": "Not suited", "own": False, "date": None}
 
 
 def test_chat_not_measured_goes_by_the_analyst_alone():
@@ -341,11 +341,19 @@ def test_chat_not_measured_goes_by_the_analyst_alone():
     assert {row["model"]: row["chat"] for row in result["rows"]}["a"] is None
 
 
+def test_testing_one_model_for_chat_does_not_favour_an_untested_one():
+    card = [_entry("a", 5, 90, "Recommended"), _entry("b", 5, 85, "Recommended")]
+    own_chat = {"a": {"overall": 70, "label": "Usable", "date": "2026-12-01"}}
+    result = advisor.advise(_hw(), card, {}, None, own_chat)
+    assert result["suggested"]["model"] == "a"
+    assert result["suggested"]["chat"] == {"overall": 70, "label": "Usable", "own": True, "date": "2026-12-01"}
+
+
 def test_own_chat_result_beats_shipped_chat():
     card = [_with_chat(_entry("a", 5, 90, "Recommended"), 85, "Recommended")]
     own_chat = {"a": {"overall": 40, "label": "Not suited", "date": "2026-12-01"}}
     result = advisor.advise(_hw(), card, {}, ["a", "x:1"], own_chat)
-    assert result["rows"][0]["chat"] == {"overall": 40, "label": "Not suited", "own": True}
+    assert result["rows"][0]["chat"] == {"overall": 40, "label": "Not suited", "own": True, "date": "2026-12-01"}
     assert result["suggested"] is None
     assert result["why"] == "No model that fits rates Usable or better."
 

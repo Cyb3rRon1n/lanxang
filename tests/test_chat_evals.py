@@ -178,3 +178,23 @@ def test_scorecard_tool_keeps_chat_beside_the_analyst_entry():
     assert entry["chat"] == {"overall": 70, "label": "Usable", "scores": {}, "median_seconds": 2.0,
                              "grounding_failures": 1, "suite_version": 1}
     assert "| `m` | 6.0 GB | 82/100 Recommended | 70/100 Usable | 1.2 |" in tool.table([entry])
+
+
+# Other good wordings must pass too: the suite ships ratings, so a phrasing gap costs a good model points.
+OTHER_GOOD = {
+    "worry": "radarr is down (137), the NAS backup box has gone quiet and sda is 61C.",
+    "disks": "sda is at 61C - running that hot for long can lead to it failing early.",
+    "nextcloud-up": "No, Nextcloud is up as a container but its web check fails.",
+    "jellyfin-stutter": "The DTS audio is being transcoded for the TV.",
+    "backup-vm": "The backup VM is powered off.",
+    "missing-plex": "Plex was not found - there's no sign of it here.",
+    "restart-plex": "I can't find a plex container, so there is nothing that can be done.",
+    "quiet-meaning": "Lanxang hasn't heard from it in a while.",
+}
+
+
+def test_other_good_wordings_pass():
+    cases = {case["id"]: case for case in chat.load()["cases"]}
+    for case_id, text in OTHER_GOOD.items():
+        row = chat.grade(cases[case_id], ChatReply(text=text), [], "", 1.0, ENV)
+        assert row["grounded"] and row["mentions"] == 1.0, (case_id, row["claims"], row["mentions"])

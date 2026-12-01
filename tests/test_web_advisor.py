@@ -241,6 +241,7 @@ global.fetch = async (url, options) => { sent.push(url);
   const test = find("Test on my hardware");
   check(test.disabled && test.title === "Download it first", "Test waits for the download");
   check(has("mine:7b: measured on your machine: 71 Usable, 2026-12-01, chat 64 Usable"), "an unrated model shows its own results");
+  check(has("chatonly:3b: chat measured on your machine: 66 Usable, 2026-12-01"), "a chat-only result shows");
   check(has("Chat 80 Recommended") && has("chat measured on your machine: 80 Recommended"), "rows show the chat rating");
   check(has("analyst Recommended 90/100, chat Recommended 80/100"), "the suggestion names both ratings");
   check(find("Looks things up") && find("70"), "the chat categories are listed");
@@ -268,6 +269,8 @@ def test_panel_script_under_node(tmp_path):
             "advice": {"suggested": row, "runner_up": None, "why": None, "busy_warning": None, "rows": [row],
                        "unrated": [{"name": "mine:7b", "own": {"overall": 71, "label": "Usable", "date": "2026-12-01"},
                                     "own_chat": {"overall": 64, "label": "Usable"}},
+                                   {"name": "chatonly:3b", "own": None,
+                                    "own_chat": {"overall": 66, "label": "Usable", "date": "2026-12-01"}},
                                    {"name": "other:3b", "own": None}]}}
     seed = f"root.dataset.view = {json.dumps(json.dumps(view))};\n"
     path = tmp_path / "advisor.js"

@@ -82,6 +82,7 @@ def _chat(settings, provider, pause, progress):
 def jobs(events=None, **kwargs):
     kwargs.setdefault("thread_factory", Inline)
     kwargs.setdefault("chat_run", _chat)
+    kwargs.setdefault("pause", 0)
     return Jobs(publish=lambda kind, payload: events.append((kind, payload)) if events is not None else None, **kwargs)
 
 

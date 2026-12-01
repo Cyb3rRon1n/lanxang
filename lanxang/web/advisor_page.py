@@ -398,7 +398,7 @@ SCRIPT = """
     if (row.own) box.appendChild(el("p", "measured on your machine: " + row.own.overall + " " + row.own.label +
       (row.own.date ? ", " + row.own.date : ""), "muted"));
     if (row.chat && row.chat.own) box.appendChild(el("p", "chat measured on your machine: " + row.chat.overall + " " +
-      row.chat.label, "muted"));
+      row.chat.label + (row.chat.date ? ", " + row.chat.date : ""), "muted"));
     return box;
   };
 
@@ -408,7 +408,7 @@ SCRIPT = """
     const card = el("div", null, "adv-pick");
     card.appendChild(el("b", top.model));
     card.appendChild(el("span", " - analyst " + top.label + " " + top.overall + "/100" +
-      (top.chat ? ", chat " + top.chat.label + " " + top.chat.overall + "/100" : "") + ", " + top.memory_gb + " GB" +
+      (top.chat ? ", chat " + top.chat.label + " " + top.chat.overall + "/100" : ", chat not measured") + ", " + top.memory_gb + " GB" +
       (top.median_seconds !== null ? ", about " + top.median_seconds + " s per answer" : "")));
     if (advice.why) card.appendChild(el("p", advice.why, "muted"));
     if (advice.busy_warning) card.appendChild(el("p", advice.busy_warning, "adv-warn"));
@@ -448,7 +448,8 @@ SCRIPT = """
         const line = el("div", null, "adv-line");
         line.appendChild(el("span", name + ": " + (own ? "measured on your machine: " + own.overall + " " + own.label +
           (own.date ? ", " + own.date : "") + (own_chat ? ", chat " + own_chat.overall + " " + own_chat.label : "") :
-          "Not rated yet - test it")));
+          own_chat ? "chat measured on your machine: " + own_chat.overall + " " + own_chat.label +
+          (own_chat.date ? ", " + own_chat.date : "") : "Not rated yet - test it")));
         const test = button(own ? "Test again" : "Test", () => send("/test", {model: name})); test.disabled = view.job.running;
         line.appendChild(test);
         root.appendChild(line);

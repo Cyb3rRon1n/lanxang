@@ -100,7 +100,7 @@ def measure(args, model, entries):
     result = suite.run(settings, pause=args.pause, progress=lambda done, total, row: print(
         f"{model} {done}/{total} {row['id']}: {row['seconds']}s {row['problem'][:200] or 'ok'}", flush=True))
     memory = loaded_gb(args.host, model)
-    reason = usable(result, memory)
+    reason = usable(result, memory if args.suite == "analyst" else 0)      # chat keeps the analyst's memory figure
     if reason:
         print(f"skip {model}: {reason}, not stored", flush=True)
         return

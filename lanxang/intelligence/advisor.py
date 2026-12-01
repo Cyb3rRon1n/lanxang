@@ -314,7 +314,8 @@ def _chat(entry, own_chat):
 
     mine = own_chat.get(entry["model"])
     rated = mine or entry.get("chat")
-    return {"overall": rated["overall"], "label": rated["label"], "own": bool(mine)} if rated else None
+    return {"overall": rated["overall"], "label": rated["label"], "own": bool(mine),
+            "date": mine.get("date") if mine else None} if rated else None
 
 
 def _row(entry, hw, own, installed, own_chat):
@@ -330,11 +331,12 @@ def _row(entry, hw, own, installed, own_chat):
             "chat": _chat(entry, own_chat)}
 
 
-def _overall_label(row):
+def _overall_label(row, with_chat=True):
     """(label, score) a suggestion goes by: the weaker of the analyst and chat labels and the mean score, since
-    one model serves both; the analyst's alone while chat isn't measured."""
+    one model serves both; the analyst's alone when chat isn't measured for every row (comparing one model's two
+    scores with another's one would favour whichever was never chat-tested)."""
 
-    if not row["chat"]:
+    if not (with_chat and row["chat"]):
         return row["label"], row["overall"]
     label = max(row["label"], row["chat"]["label"], key=LABELS.index)
     return label, (row["overall"] + row["chat"]["overall"]) / 2
@@ -345,19 +347,19 @@ def _named(name, model):
     return same_model({"name": name}, model)
 
 
-def _suggest(rows):
+def _suggest(rows, with_chat):
     """(suggested, runner_up, why): the best Recommended that fits, else the best Usable that fits."""
 
     fits = [row for row in rows if row["fit"] == "fits"]
-    best = [row for row in fits if _overall_label(row)[0] == "Recommended"]
+    best = [row for row in fits if _overall_label(row, with_chat)[0] == "Recommended"]
     why = None
     if not best:
-        best = [row for row in fits if _overall_label(row)[0] == "Usable"]
+        best = [row for row in fits if _overall_label(row, with_chat)[0] == "Usable"]
         why = "No Recommended model fits; this is the best that does (Usable)."
     if not best:
         return None, None, ("No model that fits rates Usable or better." if fits
                             else "No rated model fits this machine's memory.")
-    top = max(best, key=lambda row: _overall_label(row)[1])
+    top = max(best, key=lambda row: _overall_label(row, with_chat)[1])
     faster = [row for row in best if row is not top and row["median_seconds"] is not None
               and (top["median_seconds"] is None or row["median_seconds"] < top["median_seconds"])]
 
@@ -373,8 +375,9 @@ def advise(hw, scorecard, own, installed, own_chat=None):
 
     own_chat = own_chat or {}
     rows = [_row(entry, hw, own, installed, own_chat) for entry in scorecard]
-    rows.sort(key=lambda row: ({"fits": 0, "slow": 1}.get(row["fit"], 2), -_overall_label(row)[1]))
-    suggested, runner_up, why = _suggest(rows)
+    with_chat = all(row["chat"] for row in rows)
+    rows.sort(key=lambda row: ({"fits": 0, "slow": 1}.get(row["fit"], 2), -_overall_label(row, with_chat)[1]))
+    suggested, runner_up, why = _suggest(rows, with_chat)
     unrated = [{"name": name, "own": own.get(name), "own_chat": own_chat.get(name)} for name in installed or []
                if not any(_named(name, entry["model"]) for entry in scorecard)]
     busy = None
