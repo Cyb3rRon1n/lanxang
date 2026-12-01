@@ -209,3 +209,19 @@ def test_unplaced_extras_never_join_matching():
 
     saved = {"box:a": {"name": "a", "rows": [], "extras": {"eth0": {"label": "eth0", "device_id": "7"}}}}
     assert hand_servers(saved, NAS) == {}
+
+
+def test_only_extra_items_place_a_hand_port():
+    from lanxang.wiring.scan import hand_servers
+
+    saved = {"box:a": {"name": "a", "rows": [["enp3s0eth0"]], "extras": {"eth0": {"label": "eth0", "device_id": "7"}}}}
+    assert hand_servers(saved, NAS) == {}
+
+
+def test_unclaimed_updates_layout_is_not_ambiguous():
+    from lanxang.wiring.scan import hand_servers
+
+    box = {"rows": [["extra:eth0"]], "extras": {"eth0": {"label": "eth0", "device_id": "7"}}}
+    saved = {"box:attic-nas": {"name": "attic-nas", **box}, "upd:old-nas": {"name": "old-nas", **box}}
+    assert list(hand_servers(saved, NAS)) == ["box:attic-nas"]
+    assert hand_servers(saved, NAS, {"upd:old-nas": {}}) == {}            # reported again: linked twice

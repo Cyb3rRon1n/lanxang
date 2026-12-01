@@ -46,16 +46,18 @@ def _servers(settings, store):
         return {}
 
 
-def hand_servers(layouts, devices):
+def hand_servers(layouts, devices, reported=()):
     """Hand-added ports linked to a known device, shaped like script ports (every MAC of the device names the
-    port) so matching treats them alike. A device linked from two boxes is left out of both (ambiguous)."""
+    port) so matching treats them alike. A device linked from two boxes is left out of both (ambiguous). An
+    updates machine's layout counts only while that machine is reported (box id in `reported`)."""
 
+    layouts = {box_id: layout for box_id, layout in layouts.items() if not box_id.startswith("upd:") or box_id in reported}
     inventory = {str(device.get("id")): device for device in devices}
     links = [extra.get("device_id") for layout in layouts.values() for extra in layout["extras"].values()]
     out = {}
 
     for box_id, layout in layouts.items():
-        ports, placed = [], {item[6:] for row in layout["rows"] for item in row}
+        ports, placed = [], {item[6:] for row in layout["rows"] for item in row if item.startswith("extra:")}
         for extra_id, extra in layout["extras"].items():
             device = inventory.get(extra.get("device_id") or "")
             if extra_id not in placed or device is None or links.count(extra["device_id"]) > 1:
@@ -76,7 +78,7 @@ def _with_hand_ports(servers, devices):
 
     try:                                           # optional data: the map never fails over it
         from lanxang.wiring import layouts
-        hand = hand_servers(layouts.load(), devices)
+        hand = hand_servers(layouts.load(), devices, servers)
     except Exception:
         log.debug("cabling map: hand-added ports not read", exc_info=True)
         return servers
@@ -86,7 +88,7 @@ def _with_hand_ports(servers, devices):
 
     for box_id, server in hand.items():
         server = {**server, "ports": [port for port in server["ports"] if port["mac"] not in reported]}
-        if not server["ports"] or (box_id.startswith("upd:") and box_id not in servers):
+        if not server["ports"]:
             continue
         if box_id in servers:
             servers[box_id] = {**servers[box_id], "ports": servers[box_id]["ports"] + server["ports"]}

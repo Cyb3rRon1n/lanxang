@@ -36,8 +36,14 @@ CABLING_STYLE = """
 .chip.error { color:var(--bad-text); border-color:var(--bad-line); }
 #wiring-refresh:disabled { cursor:wait; }
 .warn { margin:6px 0 12px; padding:8px 12px 8px 28px; border:1px solid var(--warn-line); border-radius:8px; color:var(--warn-text); font-size:.875rem; }
-#diagram .frame { overflow:auto; border:1px solid var(--line); border-radius:10px; background:var(--deep); max-height:78vh; }
-#wiring-svg { display:block; min-width:100%; }
+#diagram .frame { overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--deep); }
+#diagram .frame:fullscreen { border:0; border-radius:0; }
+#wiring-svg { display:block; touch-action:pan-y; user-select:none; -webkit-user-select:none; cursor:grab; }
+#wiring-svg.panning { cursor:grabbing; }
+#wiring-svg.zoomed { touch-action:none; }   /* a fitted map lets a finger scroll the page; a zoomed one pans */
+.map-tools { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; padding:6px 6px 0; }
+.map-tools button { min-width:2.25rem; padding:2px 8px; background:var(--surface); }
+.map-tools button[hidden] { display:none; }
 .legend { display:flex; flex-wrap:wrap; align-items:center; gap:14px; font-size:.75rem; color:var(--muted); margin:6px 0; }
 .legend i { display:inline-block; width:22px; height:3px; vertical-align:middle; margin-right:5px; }
 .fp-wrap { overflow-x:auto; padding:8px 0 14px; }
@@ -118,7 +124,7 @@ DIAGRAM_SCRIPT = r"""
     + "stroke:var(--deep);stroke-width:4px;stroke-linejoin:round}"
     + ".fc{fill:var(--surface2);stroke:var(--line2)}.fc.up.s100{fill:var(--muted)}.fc.up.s1g{fill:var(--blue)}.fc.up.s25{fill:var(--teal)}"
     + ".fc.up.s10g{fill:var(--purple)}.fc.used{stroke:var(--text);stroke-width:1.6}.fc.cage{fill:none;stroke-dasharray:3 2}.fn{fill:var(--muted);font:10px ui-monospace,monospace;"
-    + "text-anchor:middle}.fn.on{fill:var(--deep);font-weight:700}.stub{stroke:var(--text);stroke-width:1.5;opacity:.7}";
+    + "text-anchor:middle;pointer-events:none}.fn.on{fill:var(--deep);font-weight:700}.stub{stroke:var(--text);stroke-width:1.5;opacity:.7}";
   var holder = document.getElementById("wiring-data");
   var svg = document.getElementById("wiring-svg");
   var msg = document.getElementById("msg");
@@ -139,6 +145,117 @@ DIAGRAM_SCRIPT = r"""
   function loadClass(l) { return l >= 0.8 ? " hot" : l >= 0.5 ? " busy" : ""; }
   function speedText(s) { return s >= 1000 ? (s / 1000) + "G" : (s ? s + "M" : "?"); }
   function short(text, n) { text = String(text || ""); return text.length > n ? text.slice(0, n - 1) + "…" : text; }
+
+  // Zoom and pan: the SVG keeps the frame's width and the map moves inside it by its viewBox (crisp at any
+  // zoom, no re-layout). k = screen pixels per map unit; view = the map point at the frame's top-left corner.
+  var frame = svg && svg.parentNode, tools = document.querySelector(".map-tools");
+  var map = null, view = {x: 0, y: 0, k: 1}, W = 0, H = 0, seen = "";
+  function full() { return document.fullscreenElement === frame; }
+  function maxHeight() {                        // below the zoom buttons: all of a full screen, else most of the window
+    return (full() ? frame.clientHeight : Math.max(240, Math.round(window.innerHeight * 0.78))) - tools.offsetHeight;
+  }
+  function frameRatio() {
+    var width = (frame && frame.clientWidth) || document.body.clientWidth;
+    return Math.max(0.5, Math.min(4, width / maxHeight())).toFixed(2);
+  }
+  function fitScale() { return Math.min(W / map.w, maxHeight() / map.h, full() ? 2 : 1); }
+  function draw() {
+    var vw = W / view.k, vh = H / view.k;       // a map smaller than the frame sits in the middle, else stays in it
+    view.x = vw >= map.w ? map.x - (vw - map.w) / 2 : Math.min(Math.max(view.x, map.x), map.x + map.w - vw);
+    view.y = vh >= map.h ? map.y - (vh - map.h) / 2 : Math.min(Math.max(view.y, map.y), map.y + map.h - vh);
+    svg.setAttribute("viewBox", [view.x, view.y, vw, vh].join(" "));
+    svg.classList.toggle("zoomed", view.k > fitScale() + 1e-6);
+  }
+  function size(k) {                             // the frame grows with the zoom up to most of the screen
+    W = frame.clientWidth;
+    H = full() ? maxHeight() : Math.max(160, Math.min(maxHeight(), Math.ceil(map.h * k)));
+    svg.setAttribute("width", W);
+    svg.setAttribute("height", H);
+  }
+  function zoomTo(k, px, py) {                   // keep the map point under (px, py) where it is
+    if (!map || !W) { return; }
+    k = Math.max(Math.min(fitScale(), 1) / 2, Math.min(4, k));
+    var mx = view.x + px / view.k, my = view.y + py / view.k;
+    size(k);
+    view = {x: mx - px / k, y: my - py / k, k: k};
+    draw();
+  }
+  function fit() {
+    if (!map || !frame.clientWidth) { return; }
+    W = frame.clientWidth;
+    var k = fitScale();
+    size(k);
+    view = {x: map.x, y: map.y, k: k};
+    draw();
+  }
+  function act(what) {
+    if (what === "in" || what === "out") { zoomTo(view.k * (what === "in" ? 1.25 : 0.8), W / 2, H / 2); }
+    else if (what === "fit") { fit(); }
+    else if (what === "actual") { zoomTo(1, W / 2, 0); }
+    else if (what === "full") {
+      if (full()) { document.exitFullscreen().catch(function () {}); } else { frame.requestFullscreen().catch(function () {}); }
+    }
+  }
+  function refit() {                             // a new frame width or full screen: fit again (not the window height:
+    var now = [frame.clientWidth, full() && frame.clientHeight].join();   // a phone's address bar would undo the zoom)
+    if (now !== seen && frame.clientWidth) { seen = now; fit(); }
+  }
+  if (frame && tools) {
+    var fullBtn = tools.querySelector('[data-zoom="full"]');
+    fullBtn.hidden = !(document.fullscreenEnabled && frame.requestFullscreen);
+    tools.addEventListener("click", function (event) {
+      var button = event.target.closest("button[data-zoom]");
+      if (button) { act(button.dataset.zoom); }
+    });
+    frame.addEventListener("keydown", function (event) {
+      var what = {"+": "in", "=": "in", "-": "out", "_": "out", "0": "fit"}[event.key];
+      if (what && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); act(what); }
+    });
+    document.addEventListener("fullscreenchange", function () {
+      var on = full();
+      fullBtn.textContent = on ? "Exit full screen" : "Full screen";
+      fullBtn.setAttribute("aria-label", on ? "Exit full screen" : "Full screen");
+      refit();
+    });
+    if (window.ResizeObserver) { new ResizeObserver(refit).observe(frame); }
+    window.addEventListener("resize", refit);
+    // Ctrl+wheel (and a trackpad pinch) zooms at the pointer; a plain wheel scrolls the page.
+    svg.addEventListener("wheel", function (event) {
+      if (!event.ctrlKey || !map) { return; }
+      event.preventDefault();
+      var r = svg.getBoundingClientRect();
+      zoomTo(view.k * Math.exp(-event.deltaY * 0.002), event.clientX - r.left, event.clientY - r.top);
+    }, {passive: false});
+    // Drag pans; two fingers pinch. A drag is not a click: the box under the pointer doesn't open.
+    var pointers = {}, moved = false;
+    svg.addEventListener("pointerdown", function (event) {
+      if (event.pointerType === "mouse" && event.button !== 0) { return; }
+      pointers[event.pointerId] = {x: event.clientX, y: event.clientY, x0: event.clientX, y0: event.clientY};
+      if (Object.keys(pointers).length === 1) { moved = false; }
+    });
+    svg.addEventListener("pointermove", function (event) {
+      var p = pointers[event.pointerId], ids = Object.keys(pointers);
+      if (!p || !map) { return; }
+      if (!moved && Math.abs(event.clientX - p.x0) + Math.abs(event.clientY - p.y0) < 6 && ids.length === 1) { return; }
+      if (!moved) { moved = true; svg.setPointerCapture(event.pointerId); svg.classList.add("panning"); }
+      if (ids.length === 1) {
+        view.x -= (event.clientX - p.x) / view.k;
+        view.y -= (event.clientY - p.y) / view.k;
+        draw();
+      } else if (ids.length === 2) {
+        var o = pointers[ids[0] === String(event.pointerId) ? ids[1] : ids[0]], r = svg.getBoundingClientRect();
+        var before = Math.hypot(p.x - o.x, p.y - o.y), after = Math.hypot(event.clientX - o.x, event.clientY - o.y);
+        if (before > 0) { zoomTo(view.k * after / before, (event.clientX + o.x) / 2 - r.left, (event.clientY + o.y) / 2 - r.top); }
+      }
+      p.x = event.clientX; p.y = event.clientY;
+    });
+    function lift(event) { delete pointers[event.pointerId]; if (!Object.keys(pointers).length) { svg.classList.remove("panning"); } }
+    svg.addEventListener("pointerup", lift);
+    svg.addEventListener("pointercancel", lift);
+    svg.addEventListener("lostpointercapture", lift);
+    window.addEventListener("pointerup", lift);    // released outside the map before a drag started
+    svg.addEventListener("click", function (event) { if (moved) { event.stopPropagation(); moved = false; } }, true);
+  }
 
   if (holder && svg && window.ELK) {
     var data = JSON.parse(holder.textContent);
@@ -171,7 +288,9 @@ DIAGRAM_SCRIPT = r"""
       id: "root",
       layoutOptions: {"elk.algorithm": "layered", "elk.direction": "DOWN", "elk.edgeRouting": "ORTHOGONAL",
                       "elk.layered.spacing.nodeNodeBetweenLayers": "80", "elk.spacing.nodeNode": "28",
-                      "elk.spacing.edgeEdge": "12"},
+                      "elk.spacing.edgeEdge": "12", "elk.aspectRatio": String(frameRatio())},
+      // No elk.layered.wrapping: it cuts between layers, and a wide map here is one wide layer (many hosts on one
+      // switch), which it leaves as it is. Fit and zoom handle that instead.
       children: data.nodes.map(function (n) {
         var box = nodeBox(n);
         geometry[n.id] = box;
@@ -196,9 +315,9 @@ DIAGRAM_SCRIPT = r"""
       edges: edges.map(function (e) { return {id: e.id, sources: e.sources, targets: e.targets}; })
     };
     new ELK().layout(graph).then(function (res) {
-      svg.setAttribute("viewBox", "-10 -10 " + (res.width + 20) + " " + (res.height + 20));
-      svg.setAttribute("width", res.width + 20);
-      svg.setAttribute("height", res.height + 20);
+      map = {x: -10, y: -10, w: res.width + 20, h: res.height + 20};
+      seen = "";
+      refit();
       el("style", {}, svg, SVG_CSS);
       var edgeLayer = el("g", {}, svg), nodeLayer = el("g", {}, svg), labelLayer = el("g", {}, svg);
       var byId = {}, dropCount = {};
@@ -267,7 +386,14 @@ DIAGRAM_SCRIPT = r"""
   if (exportBtn) {
     exportBtn.addEventListener("click", function () {
       var root = getComputedStyle(document.documentElement);
-      var text = new XMLSerializer().serializeToString(svg).replace(/var\((--[\w-]+)\)/g, function (m, name) {
+      var copy = svg.cloneNode(true);            // the whole map at 100%, whatever the zoom on screen
+      if (map) {
+        copy.setAttribute("viewBox", [map.x, map.y, map.w, map.h].join(" "));
+        copy.setAttribute("width", map.w);
+        copy.setAttribute("height", map.h);
+      }
+      copy.removeAttribute("class");
+      var text = new XMLSerializer().serializeToString(copy).replace(/var\((--[\w-]+)\)/g, function (m, name) {
         return root.getPropertyValue(name).trim() || m; });
       var blob = new Blob([text], {type: "image/svg+xml"});
       var a = document.createElement("a");
@@ -664,6 +790,13 @@ def _layout(name, ports, back, panels):
     return layout
 
 
+def _fit(label, room=3):
+    """The map's port squares hold three characters: a longer label is cut ("IPMI" -> "IP…"); the square's
+    tooltip keeps the whole name."""
+
+    return label if len(label) <= room else label[:room - 1] + "\u2026"
+
+
 def faces(snapshot, raw, panels=None, layouts=None):
 
     out = {}
@@ -673,9 +806,10 @@ def faces(snapshot, raw, panels=None, layouts=None):
             if back is not None and name not in (panels or {}) else {}
         for cell in layout["ports"]:
             if cell.get("extra"):
-                cell["label"] = cell["label"][:3]  # the diagram's port squares fit about three letters
+                cell["label"] = _fit(cell["label"])
             elif cell["name"] in short:            # enp5s0 / enp6s0 would both be "0"; the tooltip keeps the name
-                cell["label"] = ("SFP " if cell["cage"] else "") + short[cell["name"]]
+                cell["label"] = ("SFP " + _fit(short[cell["name"]], 2) if cell["cage"]   # drawn "S" + label
+                                 else _fit(short[cell["name"]]))
         out[node_id] = layout
 
     return out
@@ -995,7 +1129,14 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         '<span><i style="background:var(--purple)"></i>10G</span><span>thick orange = over half full, red = over 80%</span><span>dashed = down</span><span>dotted grey = standby</span>'
         '<span>click a box for its ports</span>'
         '<button id="wiring-export" type="button">Export SVG</button></div>'
-        f'<div class="frame"><svg id="wiring-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>'
+        '<div class="frame" tabindex="0" role="region" aria-label="Cabling map: drag to move it, Ctrl+wheel or + and - to zoom, 0 to fit">'
+        '<div class="map-tools" role="group" aria-label="Map zoom">'
+        '<button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>'
+        '<button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out (-)">\u2212</button>'
+        '<button type="button" data-zoom="fit" aria-label="Fit the whole map" title="Fit the whole map (0)">Fit</button>'
+        '<button type="button" data-zoom="actual" aria-label="Actual size, 100%">100%</button>'
+        '<button type="button" data-zoom="full" aria-label="Full screen" hidden>Full screen</button></div>'
+        '<svg id="wiring-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>'
         f'<script type="application/json" id="wiring-data">{data}</script></section>'
         + _health(snapshot) +
         '<section id="portmap"><h2>Port map</h2><div class="cab-tools">'
