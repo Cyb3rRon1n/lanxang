@@ -7,7 +7,7 @@ Proxmox guests. Pure renderer over data server.py already gathers for Home
 
 from lanxang.web.blocks import sparkline
 from lanxang.clock import utcnow
-from lanxang.web.render import _esc, ask_chips, plural, when
+from lanxang.web.render import _esc, ask_chips, ask_item, plural, when
 
 
 HOSTS_CHIPS = ("What is using the most CPU and memory right now?", "Is any disk or pool getting full?",
@@ -115,13 +115,22 @@ def _counts(topology, guests):
     return f'<p class="counts">{" · ".join(items)}</p>' if items else ""
 
 
+def _container_question(c):
+    """Healthy ones get a check-up; stopped or unhealthy ones ask why."""
+
+    state = "unhealthy" if c.get("health") == "unhealthy" else c["status"]
+    if state == "running":
+        return f"Is {c['name']} healthy? Check its status and recent logs."
+    return f"Why is {c['name']} {state}?"
+
+
 def _container_chips(topology):
 
     out = ""
     for network, members in ((topology or {}).get("docker") or {}).get("networks", {}).items():
         chips = "".join(
             f'<span class="cchip"><span class="dot {"down" if c["status"] != "running" else "warn" if c.get("health") == "unhealthy" else "ok"}">'
-            f'</span>{_esc(c["name"])}</span>' for c in members)
+            f'</span>{_esc(c["name"])}{ask_item(_container_question(c), c["name"])}</span>' for c in members)
         out += f"<h3>{_esc(network)} ({len(members)})</h3>{chips}"
 
     return out

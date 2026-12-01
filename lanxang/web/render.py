@@ -8,6 +8,7 @@ pure renderers; the write path (device edit/merge/split) lives in api.py
 and server.py.
 """
 
+import json
 from html import escape
 
 from lanxang import __version__
@@ -224,6 +225,9 @@ body.chat-collapsed:has(.shell.docked) .app > .hbar { right:calc(44px + 32px); }
 }
 .shell { flex:1; min-width:0; }
 .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
+.ask-item { font:inherit; font-size:.75rem; min-height:24px; padding:0 8px; margin:0 0 0 6px; border-radius:999px;
+            background:transparent; color:var(--muted); border:1px solid var(--line2); cursor:pointer; flex:none; }
+.ask-item:hover, .ask-item:focus-visible { color:var(--text); border-color:var(--blue); }
 .chips button { font:inherit; font-size:.8125rem; min-height:32px; padding:4px 12px; border-radius:999px; margin:0;
                 white-space:normal; text-align:left; }
 @media (max-width: 900px) {
@@ -453,6 +457,7 @@ def section_tabs(page):
 
 SIGN_OUT = False    # set by run_server when Lanxang does its own sign-in (web.auth: builtin)
 AI_ON = True        # set per request by the server: no chat panel or "ask" chips while intelligence.provider is none
+AI_STARTERS = []     # starter questions the chat offers on an empty conversation (set per request, from the tools on offer)
 AI_PROVIDER, AI_MODEL = "none", ""   # set per request next to AI_ON: who answers chat (shown under each reply)
 DISPLAY = None      # set per request by the server: the display: settings (clock, time zone, date format); None = defaults
 
@@ -578,7 +583,9 @@ def _display_attrs():
 def log_open():
     """The chat log's opening tag, carrying which model answers (read by the chat script; values escaped)."""
 
-    return f'<div id="log" data-provider="{_esc(AI_PROVIDER)}" data-model="{_esc(AI_MODEL)}">'
+    starters = _esc(json.dumps(AI_STARTERS)) if AI_STARTERS else ""
+    return (f'<div id="log" data-provider="{_esc(AI_PROVIDER)}" data-model="{_esc(AI_MODEL)}"'
+            + (f' data-starters="{starters}"' if starters else "") + ">")
 
 
 def render_page(title, body_html, active="", tabs=None, drawer=True, heading=None):
@@ -628,10 +635,17 @@ def render_page(title, body_html, active="", tabs=None, drawer=True, heading=Non
         f'{icon("sidebar")}<span class="lbl">Collapse sidebar</span></button>'
         "</div></aside>"
         f"<div class=\"shell{' docked' if drawer else ''}\">"
-        f"<main class=\"page\" id=\"main\" tabindex=\"-1\"><div class=\"page-head\"><h1>{_esc(heading or title)}</h1></div>{subnav}{body_html}</main>"
+        f"<main class=\"page\" id=\"main\" tabindex=\"-1\"><div class=\"page-head\"><h1>{_esc(heading or title)}</h1></div>{subnav}{ASK_BIND if AI_ON else ''}{body_html}</main>"
         f"{drawer_html}</div></div>{PREFS_PANEL}{KEYS_SHEET}{TIME_SCRIPT}{PREFS_SCRIPT}{TIME_PREFS_SCRIPT}{KEYS_SCRIPT}"
         "</body></html>"
     )
+
+
+# Delegated, so any [data-ask] button on the page works, whenever it is rendered. render_page emits it once, first in <main>.
+ASK_BIND = ("<script>if (!window.lanxangAskBound) { window.lanxangAskBound = true;"
+            " document.addEventListener('click', (e) => { const b = e.target.closest('[data-ask]'); if (!b) return;"
+            " const q = b.dataset.ask; if (window.lanxangAsk) window.lanxangAsk(q); else location.href = '/chat?q=' +"
+            " encodeURIComponent(q); }); }</script>")
 
 
 def ask_chips(questions):
@@ -642,12 +656,19 @@ def ask_chips(questions):
     if not AI_ON:
         return ""
     return '<div class="chips" aria-label="Ask Lanxang">' + "".join(
-        f'<button data-ask="{_esc(q)}">{_esc(q)}</button>' for q in questions) + "</div>" + (
-        # Delegated, so [data-ask] buttons rendered AFTER the chips (e.g. Access page "Investigate") work too.
-        "<script>if (!window.lanxangAskBound) { window.lanxangAskBound = true;"
-        " document.addEventListener('click', (e) => { const b = e.target.closest('[data-ask]'); if (!b) return;"
-        " const q = b.dataset.ask; if (window.lanxangAsk) window.lanxangAsk(q); else location.href = '/chat?q=' +"
-        " encodeURIComponent(q); }); }</script>")
+        f'<button data-ask="{_esc(q)}">{_esc(q)}</button>' for q in questions) + "</div>"
+
+
+def ask_item(question, name):
+    """
+    A small "Ask" button for one row (render_page binds the click once for the whole page) (alert, device, container). It only FILLS the chat - the person presses
+    Send - so a click never starts a model run by surprise. Nothing when no AI is set up. Place it outside any link.
+    """
+
+    if not AI_ON:
+        return ""
+    return (f'<button type="button" class="ask-item" data-ask="{_esc(question)}" '
+            f'aria-label="Ask Lanxang about {_esc(name)}" title="Ask Lanxang about this">Ask</button>')
 
 
 def _kv_table(data):

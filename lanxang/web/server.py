@@ -30,6 +30,8 @@ from lanxang.posture.model import build_posture, build_trends
 from lanxang.posture.store import PostureStore
 from lanxang.web import api
 from lanxang.web.auth import COOKIE, SESSION_SECONDS
+from lanxang.intelligence.tools import build_tools
+from lanxang.web.chat_assets import starters_for
 from lanxang.web.chat_page import render_chat_page
 from lanxang.web.login_page import render_login_page, render_setup_page
 from lanxang.web.devices_pages import render_coverage_page, render_device_page, render_devices_page, render_triage_page
@@ -451,7 +453,9 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             settings = load_config()
             web_render.AI_ON, web_render.DISPLAY = settings.intelligence.provider != "none", settings.display
             web_render.AI_PROVIDER, web_render.AI_MODEL = settings.intelligence.provider, settings.intelligence.model
+            web_render.AI_STARTERS = starters_for(build_tools(settings)) if web_render.AI_ON else []
         except Exception:
+            web_render.AI_STARTERS = []
             web_render.AI_ON, web_render.DISPLAY = True, None
             web_render.AI_PROVIDER, web_render.AI_MODEL = "none", ""
 

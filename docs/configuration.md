@@ -98,6 +98,8 @@ Controls the AI backend behind `lanxang analyze`.
 
 Chat's read-only tools: `get_containers`, `get_services`, `get_recent_events`, `get_last_analysis`, `get_container_logs`, `get_posture`, `get_devices` (`filter`: all/new/quiet, at most 40), `get_alerts`, `get_disks`, `get_uptime`, plus `get_internet_view` when `posture.internet_view` is on. Lists are capped with a `more` count; a tool whose data isn't set up answers `not set up` with where to turn it on.
 
+An empty chat offers up to five one-click starter questions, only those whose tool is on offer for your config (no internet question when `posture.internet_view` is off). Alerts, devices needing attention and containers also have a small **Ask** button that fills the chat with a question about that item; you press Send.
+
 Under each chat reply, **How I got this** (collapsed) lists the lookups the model made and what each returned; Setup's AI card shows **What the AI is told** (instructions and tools, read-only).
 
 ### Security analyst

@@ -6,6 +6,23 @@ reverse import would be circular.
 """
 
 
+# Questions an empty chat offers, each with the tool that must be on offer for it to make sense (None = always).
+STARTERS = (
+    ("What needs my attention today?", "get_alerts"),
+    ("Anything new on the network?", "get_devices"),
+    ("Are any containers unhealthy?", "get_containers"),
+    ("Which machines have updates waiting?", "get_update_status"),
+    ("What can the internet see?", "get_internet_view"),
+    ("How are my VMs doing?", "get_proxmox_status"),
+)
+
+
+def starters_for(tools, limit=6):
+    """The starter questions whose tool is offered for this config, so none asks about something that is off."""
+
+    return [question for question, tool in STARTERS if tool is None or tool in tools][:limit]
+
+
 CHAT_STYLE = """
 <style>
   #log { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1rem; }
@@ -27,6 +44,8 @@ CHAT_STYLE = """
   .step code { margin-right: 0.5rem; }
   .ok { color: var(--green); } .bad { color: var(--red); }
   #ask { width: 100%; box-sizing: border-box; min-height: 4rem; }
+  .starters { margin: 0; }
+  .starters button { color: var(--muted); }
 </style>
 """
 
@@ -112,6 +131,36 @@ function restoreLog() {
   try { JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]").forEach((m) => bubble(m.text, m.who, true, m.via, m.steps)); } catch (error) {}
 }
 
+function hasSavedMessages() {
+  try { return JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]").length > 0; } catch (error) { return false; }
+}
+
+// Starter questions: an empty conversation shows a few one-click questions (the server lists only the ones
+// whose lookups are available). The first message of any kind removes them. Built with textContent only.
+let startersBox = null;
+
+function hideStarters() {
+  if (startersBox) { startersBox.remove(); startersBox = null; }
+}
+
+function showStarters() {
+  hideStarters();
+  let questions = [];
+  try { questions = JSON.parse((log.dataset || {}).starters || "[]"); } catch (error) {}
+  if (!Array.isArray(questions) || !questions.length) return;
+  startersBox = document.createElement("div");
+  startersBox.className = "chips starters";
+  startersBox.setAttribute("aria-label", "Suggested questions");
+  questions.forEach((question) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = String(question);
+    button.addEventListener("click", () => (sendButton.disabled ? undefined : sendText(String(question))));
+    startersBox.appendChild(button);
+  });
+  log.appendChild(startersBox);
+}
+
 // Exposed as window.lanxangAsk in a real browser (globalThis === window there); globalThis is used
 // directly so this script also loads cleanly under a bare Node engine with no window global (see
 // tests/test_web_chat_page.py's real-JS-engine test).
@@ -167,6 +216,7 @@ function stepsBox(steps) {
 }
 
 function bubble(text, who, restoring, via, steps) {
+  hideStarters();
   const div = document.createElement("div");
   div.className = "bubble " + who;
   const name = document.createElement("div");
@@ -322,9 +372,11 @@ newChat.addEventListener("click", () => {
   clearSession();
   log.textContent = "";
   try { sessionStorage.removeItem(LOG_KEY); } catch (error) {}
+  showStarters();
 });
 
 restoreLog();
+if (!hasSavedMessages()) showStarters();
 if (drawer) {
   const collapsed = () => document.body.classList.contains("chat-collapsed");
   ["chat-toggle", "chat-close", "chat-fab"].forEach((id) => {
