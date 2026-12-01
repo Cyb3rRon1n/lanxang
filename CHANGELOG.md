@@ -6,6 +6,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- Setup's AI assistant card has a **Security analyst** switch and a **Which model should I run?** panel: it finds the
+  machine that runs your AI (GPU and memory, read over the Updates script, which now reports hardware; re-install it
+  to get this), suggests a model that fits, and can download it, test it on your hardware and switch the analyst on.
 - An empty chat shows starter questions (only ones the configured tools can answer; one click asks), and alerts,
   devices and containers have a small **Ask** button that fills the chat with a question about that item.
 - Each chat reply has a collapsed **How I got this** line listing the lookups the model made (tool, arguments,

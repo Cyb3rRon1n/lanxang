@@ -43,7 +43,7 @@ the LAN scan.
 
 ## Models for the security analyst
 
-How well each model writes the [security analyst](configuration.md#security-analyst)'s briefs, on a fixed set of 20
+Setup → AI assistant suggests one for your machine. How well each model writes the [security analyst](configuration.md#security-analyst)'s briefs, on a fixed set of 20
 made-up incidents. **Recommended**: 80 or more, and named something that wasn't in the alerts at most once in 20.
 **Usable**: 60-79, or 80+ but named something made up more often; it works, but check the alert list under each
 brief. Either way the full alert list is always sent under the brief.

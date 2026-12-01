@@ -41,7 +41,7 @@ It never changes anything on its own. Restarting a container or a VM is only eve
 - **Alerts where you already look**: ntfy, Discord, Slack, email, any webhook, Signal, or 100+ more services through Apprise.
 - **Update status**: which Linux machines (apt or dnf) and Home Assistant have updates or security fixes waiting, when each last updated, and which need a restart. Read over SSH by one small read-only script; nothing is ever installed for you.
 - **Security posture**: what reaches the internet and what the internet can reach, new sign-in locations, and whether your torrent client is still behind its VPN.
-- **Security analyst** (optional): related alerts arrive as one short brief with a verdict - fine, worth a look, or act today - and the daily summary says whether anything needs you. Every alert title is still listed under it, and if the model is slow or names anything that isn't in your alerts, the alerts go out as before.
+- **Security analyst** (optional): related alerts arrive as one short brief with a verdict - fine, worth a look, or act today - and the daily summary says whether anything needs you. Setup suggests a model that fits your GPU. Every alert title is still listed under it, and if the model is slow or names anything that isn't in your alerts, the alerts go out as before.
 - **Chat with your homelab**: "why did Jellyfin stop transcoding?" gets answered from live logs, status and your own notes, using Ollama on your hardware or Claude.
 
 <p align="center">

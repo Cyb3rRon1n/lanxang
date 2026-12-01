@@ -121,6 +121,14 @@ country, and failed sign-ins per app; no visitor addresses or names) are sent to
 
 The Anthropic provider reads its API key from the `ANTHROPIC_API_KEY` environment variable — it is never stored in `lanxang.yaml`.
 
+**Picking a model from Setup.** Setup → AI assistant has a **Security analyst** switch and a **Which model should I run?**
+panel. It finds the machine that runs your AI (from `ollama_host`: this machine, a machine listed under Updates, or
+you choose its memory from a list: CPU only, 6 to 48 GB GPU, or 64-128 GB shared memory), keeps 1.5 GB of GPU memory
+free, and marks each model *Fits* or *Fits, slow*. It suggests one, warns if the GPU is busy, and has **Detect
+again**, **Download** (asks first, shows progress, one at a time), **Test on my hardware** (the test below) and **Use
+for analyst** (saves the model and turns the analyst on). Inside Docker the GPU usually isn't visible to Lanxang, so
+list that machine under Updates, or choose its memory.
+
 **How good is my model at this?** `lanxang analyst test` runs 20 made-up incidents through it (a refused brute
 force, a new device, an expiring certificate, a port open to the internet, a quiet day, a device whose name tries to
 give the analyst orders, and more) and grades the answers without asking another AI: right call, sticks to the facts,
@@ -590,6 +598,10 @@ Setup card shows the exact lines for it. On each machine, as root:
    command="/usr/local/bin/lanxang-update-status",restrict ssh-ed25519 AAAA... lanxang-updates
    ```
 4. Add the machine on the Setup card and press **Test**: it shows what the script returned.
+
+The script also reports the machine's graphics cards, their memory and RAM, so Setup's AI assistant card can suggest
+a model that fits. A machine set up earlier needs the script installed again (same command as step 2); until then
+Setup asks you to choose the memory yourself.
 
 A machine's host key is learned on the first check (`inventory/updates_known_hosts`); a changed key afterwards makes
 the check fail instead of connecting. To use your own key instead, set `identity_file` (its `.pub` must sit next to
