@@ -405,3 +405,67 @@ def test_ai_told_lists_tool_failure_escaped(env, monkeypatch):
     html = settings_page._ai_told_html(load_config())
 
     assert "Could not list tools: &lt;b&gt;bad&lt;/b&gt;" in html
+
+
+def _panel_env(env, provider="ollama"):
+
+    local.save_settings({"intelligence": {"provider": provider}})
+
+
+def test_ai_card_has_analyst_switch(env):
+
+    html = render_settings_page()
+
+    assert 'name="analyst"' in html and "Security analyst: sum up each batch of alerts as one brief" in html
+    assert handle_post("/api/settings/ai/save", {"provider": "ollama", "analyst": True})[0] == 200
+    assert load_config().intelligence.analyst is True
+
+
+def test_advisor_panel_escapes_model_names(env, monkeypatch):
+    from lanxang.web import advisor_page
+
+    _panel_env(env)
+    monkeypatch.setattr(advisor_page, "installed_models", lambda host: ['a"<b>'])
+    advisor_page.advisor.choose("12", advisor_page.utcnow())
+
+    html = render_settings_page()
+
+    assert 'a"<b>' not in html and "&quot;&lt;b&gt;" in html
+
+
+def test_panel_hidden_for_anthropic(env):
+
+    _panel_env(env, "anthropic")
+    html = render_settings_page()
+
+    assert 'id="advisor"' not in html
+    assert "The security analyst works with Claude too; ratings are for local models." in html
+
+
+def test_panel_hidden_without_ai(env):
+
+    assert 'id="advisor"' not in render_settings_page()
+
+
+def test_panel_script_uses_textcontent_not_innerhtml():
+    from lanxang.web import advisor_page
+
+    assert "innerHTML" not in advisor_page.SCRIPT and "textContent" in advisor_page.SCRIPT
+    assert "confirm(" not in advisor_page.SCRIPT and "alert(" not in advisor_page.SCRIPT
+
+
+def test_show_all_holds_models_that_dont_fit(env, monkeypatch):
+    import json
+    from html import unescape
+    from lanxang.web import advisor_page
+
+    _panel_env(env)
+    monkeypatch.setattr(advisor_page, "installed_models", lambda host: [])
+    advisor_page.advisor.choose("6", advisor_page.utcnow())
+
+    html = render_settings_page()
+    view = json.loads(unescape(html.split('data-view="', 1)[1].split('"', 1)[0]))
+    rows = view["advice"]["rows"]
+
+    assert any(row["fit"] is None for row in rows) and any(row["fit"] for row in rows)
+    assert "Show all (" in advisor_page.SCRIPT

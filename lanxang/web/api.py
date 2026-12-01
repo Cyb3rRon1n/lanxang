@@ -83,6 +83,10 @@ def _result(result, event_type, payload):
 
 def _get(path, query=""):
 
+    if path == "/api/advisor":
+        from lanxang.web.advisor_page import get
+        return get(query)
+
     if path == "/api/posture":
         params = dict(part.partition("=")[::2] for part in query.split("&") if part)
         window = unquote(params.get("window", "24h"))
@@ -222,6 +226,9 @@ def handle(method, path, body=None):
         if path.startswith("/api/alerts/"):
             from lanxang.web.alerts_page import handle_post
             return handle_post(path, body)
+        if path.startswith("/api/advisor/"):
+            from lanxang.web.advisor_page import handle_post
+            return handle_post(path, body) or NOT_FOUND
         if path.startswith("/api/settings/"):
             from lanxang.web.settings_page import handle_post
             return handle_post(path, body)

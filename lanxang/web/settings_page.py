@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from lanxang.config.local import config_name
 from lanxang.config import local
 from lanxang.config.loader import build_config, load_config
+from lanxang.web import advisor_page
 from lanxang.web.render import _esc, plural, render_page
 
 Field = namedtuple("Field", "key label kind path secret hint options", defaults=(None, None, "", ()))
@@ -54,6 +55,8 @@ CARDS = {
                Field("ollama_host", "Ollama address", "text", ("intelligence", "ollama_host"),
                      hint="http://192.168.1.10:11434"),
                Field("model", "Model", "text", ("intelligence", "model"), hint="qwen3:8b or claude-opus-5"),
+               Field("analyst", "Security analyst: sum up each batch of alerts as one brief", "bool",
+                     ("intelligence", "analyst")),
                Field("api_key", "Anthropic API key", "secret", None, "ANTHROPIC_API_KEY")]),
     "switches": ("Switches and routers (SNMP)", "Draws every port on the Cabling page. Works with managed switches "
                  "and with routers, firewalls and NAS boxes that speak SNMP (OPNsense, pfSense, OpenWrt, MikroTik, "
@@ -899,7 +902,7 @@ STYLE = """<style>
 .gear { margin-bottom:1rem; }
 .setup pre { white-space:pre-wrap; word-break:break-all; font-size:.75rem; margin:.3rem 0 .6rem; }
 .setup .found ul { margin:.3rem 0; padding-left:1rem; } .setup .found li { margin:.3rem 0; }
-</style>"""
+""" + advisor_page.STYLE + "</style>"
 
 
 def _updates_html(config):
@@ -980,12 +983,13 @@ def render_settings_page():
                if on else "")
             + f'<button data-act="test">{"Send test" if card in ("ntfy", "webhooks", "email") else "Test"}</button>'
             '<button class="primary" data-act="save">Save</button></div></form>'
-            + (_ai_told_html(config) if card == "ai" else "") + '</section>')
+            + (advisor_page.panel_html(config) + _ai_told_html(config) if card == "ai" else "") + '</section>')
 
     body = (STYLE + '<p class="muted">Changes here take effect within a minute, no restart. Anything set in '
             f'{config_name()} or .env stays read-only here — edit it there. Passwords and keys are stored privately '
             'on this machine and never shown again.</p>' + _gear_html(chosen, detected)
             + '<div class="setup">' + "".join(cards) + "</div>"
-            '<p class="muted"><a href="#" id="show-all">Show every integration</a></p>' + SCRIPT)
+            '<p class="muted"><a href="#" id="show-all">Show every integration</a></p>' + SCRIPT
+            + "<script>" + advisor_page.SCRIPT + "</script>")
 
     return render_page("Setup", body, active="settings")
