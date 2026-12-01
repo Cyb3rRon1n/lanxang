@@ -507,3 +507,19 @@ def test_history_reaches_past_a_flood_of_host_samples(running_server, temp_db):
     status, body = _get(running_server + "/history")
     assert status == 200 and "proxmox changes detected" in body
     assert 'data-cat="scan" hidden><span class="time">' in body and "HostSample" not in body
+
+
+def test_device_page_shows_the_identify_hints_the_list_uses(running_server, monkeypatch):
+
+    from lanxang.devices import identify
+
+    _, device_id = _seed_device()
+    monkeypatch.setattr(identify, "gather", lambda devices: {device_id: {
+        "name": "Hall router", "kind": "network", "clues": {"maker": "Example Networks"}}})
+    status, body = _get(running_server + f"/devices/{device_id}")
+    assert status == 200 and "made by <b>Example Networks</b>" in body
+
+    def boom(devices):
+        raise RuntimeError("no maker table")
+    monkeypatch.setattr(identify, "gather", boom)                        # optional data never fails the page
+    assert _get(running_server + f"/devices/{device_id}")[0] == 200

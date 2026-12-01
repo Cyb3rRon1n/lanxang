@@ -384,6 +384,7 @@ DEVICE_STYLE = """
 .dform .full { grid-column:1 / -1; }
 .dform label.check { display:flex; gap:8px; align-items:center; color:var(--text); font-size:.875rem; margin-top:12px; }
 .dform .hint { font-size:.75rem; color:var(--muted); }
+.card > .clues { font-size:.8125rem; color:var(--muted); margin:0 0 12px; }
 .dform .actions { margin-top:12px; }
 @media (max-width: 700px) { .dform { grid-template-columns:1fr; } }
 .danger-zone { border-color:var(--bad-line); }
@@ -437,7 +438,14 @@ def _status_header(device, wired):
     return f'<div class="card dhead"><div class="facts">{"".join(facts)}{model}</div>{button}{_ask_device(device)}</div>'
 
 
-def render_device_page(device, devices, ports=None, wiring=None, suggestion=None):
+def _choice(other, selected=False):
+    """A device in a picker: its name and IP, so two "android-..." entries can be told apart."""
+    label = other["name"] + (f" · {other['ip']}" if other.get("ip") and other["ip"] != other["name"] else "")
+    return f'<option value="{other["id"]}"{" selected" if selected else ""}>{_esc(label)}</option>'
+
+
+def render_device_page(device, devices, ports=None, wiring=None, suggestion=None, hint=None):
+    """hint: identify.gather()'s entry for this device (new devices): suggested name and kind, and the clues."""
 
     # The form edits the stored value, which is "unknown" whenever the shown one is a guess.
     connection = "unknown" if device["connection_guessed"] else device["connection"]
@@ -451,12 +459,16 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
         return any(sighting.get("source") == "lan" and (sighting.get("detail") or {}).get("gateway") is True
                    for sighting in other.get("sightings", []))
 
-    uplinks = "".join(
-        f"<option value=\"{other['id']}\"{' selected' if other['id'] == device['uplink_id'] else ''}>{_esc(other['name'])}</option>"
-        for other in devices
-        if other["id"] != device["id"] and (other["kind"] in ("network", "server")
-                                             or other["id"] == device["uplink_id"] or is_router(other))
-    )
+    by_name = sorted((other for other in devices if other["id"] != device["id"]), key=lambda d: str(d["name"]).lower())
+    uplinks = "".join(_choice(other, other["id"] == device["uplink_id"]) for other in by_name
+                      if other["kind"] in ("network", "server") or other["id"] == device["uplink_id"] or is_router(other))
+    # the name box and kind show the identify suggestion while the name is still just the IP, as on Devices
+    name, kind = device["name"], device["kind"]
+    suggested = bool(hint and hint.get("name") and name in (device.get("ip"), "", None))
+    if suggested:
+        name = hint["name"]
+    kind = (hint or {}).get("kind") or kind
+    note = '<div class="hint">Suggested; Save to keep it</div>'
     guess = '<div class="hint">Guessed wireless</div>' if device["connection_guessed"] else ""
 
     def field(label, name, control, full=False):
@@ -465,8 +477,9 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
     form = (
         f"<form id=\"edit\" class=\"dform\" data-original=\"{original}\" "
         "onsubmit=\"this.querySelector('[data-form]').click(); return false\">"
-        + field("Name", "name", f"<input id=\"dev-name\" name=\"name\" value=\"{_esc(device['name'])}\">")
-        + field("Kind", "kind", f"<select id=\"dev-kind\" name=\"kind\">{_options(KINDS, device['kind'], KIND_NAMES)}</select>")
+        + field("Name", "name", f"<input id=\"dev-name\" name=\"name\" value=\"{_esc(name)}\">{note if suggested else ''}")
+        + field("Kind", "kind", f"<select id=\"dev-kind\" name=\"kind\">{_options(KINDS, kind, KIND_NAMES)}</select>"
+                + (note if kind != device["kind"] else ""))
         + field("State", "state", f"<select id=\"dev-state\" name=\"state\">{_options(STATES, device['state'])}</select>")
         + field("Connection", "connection",
                 f"<select id=\"dev-connection\" name=\"connection\">{_options(CONNECTIONS, connection)}</select>{guess}")
@@ -492,8 +505,12 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
         for sighting in device["sightings"]
     )
 
-    others = "".join(f"<option value=\"{other['id']}\">{_esc(other['name'])}</option>"
-                     for other in devices if other["id"] != device["id"])
+    # likely the same device first: Triage's merge suggestion, either way round
+    same = [other for other in by_name if device["id"] == other.get("suggested_merge_id")
+            or other["id"] == device.get("suggested_merge_id")]
+    others = (('<optgroup label="Likely the same device">' + "".join(map(_choice, same)) + "</optgroup>"
+               + '<optgroup label="All devices">' if same else "")
+              + "".join(_choice(other) for other in by_name if other not in same) + ("</optgroup>" if same else ""))
     # Merge deletes this device, so: nothing chosen at first, and an in-page "are you sure" (no browser dialogs).
     danger = (
         '<section class="card danger-zone"><h2>Danger zone</h2>'
@@ -511,7 +528,7 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
 
     body = (
         DEVICE_STYLE + _status_header(device, _wired(wiring_node(device, wiring))) + _login_hint(suggestion)
-        + f"<div class=\"card\"><h2>Details</h2>{form}</div>"
+        + f"<div class=\"card\"><h2>Details</h2>{_clues(device, hint) if hint else ''}{form}</div>"
         + _open_ports(ports) +
         "<div class=\"card\"><h2>Where Lanxang saw it</h2><div class=\"table-wrap\"><table><thead><tr><th>Source</th>"
         + ("<th>ID</th>" if ids else "") + "<th>IP</th>"

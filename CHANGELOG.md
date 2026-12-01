@@ -93,6 +93,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 - Alerts: the mute length follows the button ("Mute this device for [1 day]").
 - Coverage: a source with bad days shows its last failure ("last failed Sun 18:45: login timed out") and a "Check
   <source> in Setup" link, not just "N bad days".
+- A new device's page shows the same suggestions as the Devices list: the suggested name (while the name is still the
+  IP) and kind, marked "Suggested; Save to keep it", and the clues line (maker, Wi-Fi, what it says it is). Its
+  Merge and Connected-to pickers are sorted by name, show each device's IP, and Merge lists Triage's likely
+  duplicate first.
 
 ## 1.6.0 - 2026-11-25
 
