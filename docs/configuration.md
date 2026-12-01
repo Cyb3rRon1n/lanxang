@@ -362,6 +362,8 @@ The web page's **Alerts** tab lists everything the checks below find: *Needs act
 
 The cabling map (web `/cabling`): every switch port, what's plugged into it, patch panels, and cable health. Read-only: lanxang reads your switches over SNMPv3 and, optionally, a UniFi console, and never changes their settings. The atlas-scan container refreshes it every cycle; the page's **Refresh map** button does it on demand.
 
+The page's **Map** view opens fitted to the screen (the whole map visible). The buttons on the map zoom in and out, **Fit** shows it whole again, **100%** shows it at full size and **Full screen** fills the screen with it (where the browser allows). Drag to move a zoomed map; Ctrl+wheel or a pinch zooms where you point; with the map focused, `+`, `-` and `0` zoom in, out and fit. A plain click on a box still opens its panel. **Export SVG** always saves the whole map at full size.
+
 ```yaml
 wiring:
   enabled: true
@@ -412,7 +414,7 @@ Each scan compares every connected port's counters with the scan before it, so o
 
 **Editing a back panel:** press **Edit layout** under a back panel. Each port is a chip: drag it to another place or row, or use its arrow buttons (left, right, up a row, down a row). **Add gap** and **Add row** shape the panel, **Add port** adds a port by hand with an optional link to a known device, ✕ removes a gap or a hand-added port. **Save** keeps it, **Reset to default** forgets the saved layout. A hand-added port's label must differ from the machine's own port names and from its other hand-added ports. If you renamed a machine under Updates, its new panel offers **Use the old layout (old name)** to copy the arrangement saved under the old name; saving it drops the old name's layout. Until then a layout saved under a name no machine reports any more adds nothing to the map. **New box** (above the panels) starts a hand-made box; its editor has **Delete box** instead of Reset.
 
-**Hand-made boxes:** a box with no Updates script (a NAS, a printer, a server's IPMI port) can have a saved layout with ports added by hand. A new box needs a name no switch, server or other box already has. A hand-added port linked to a known device takes that device's MAC addresses, so the cable to it ends on that port like a reported one; a MAC a machine reports itself stays that machine's. A device linked from two boxes is left out of both.
+**Hand-made boxes:** a box with no Updates script (a NAS, a printer, a server's IPMI port) can have a saved layout with ports added by hand. A box (new or renamed) needs a name no switch, server or other box already has. A hand-added port linked to a known device takes that device's MAC addresses, so the cable to it ends on that port like a reported one; a MAC a machine reports itself stays that machine's. A device linked from two boxes is left out of both.
 
 **Dumb switches:** an unmanaged switch plugged into a server's port can't be seen, so the devices behind it are listed as *behind* the server on that cable.
 

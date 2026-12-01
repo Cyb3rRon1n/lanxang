@@ -95,3 +95,14 @@ def test_new_box_cannot_take_an_existing_name(isolated_cwd, temp_db):
         status, result = _post({"box": None, "name": name, "rows": [], "extras": {}})
         assert status == 400 and "already exists" in result["error"], name
     assert set(layouts.load()) == {"box:attic-nas"}
+
+
+def test_rename_cannot_take_an_existing_name(isolated_cwd, temp_db):
+    _scan(PVE)
+    box = _post({"box": None, "name": "Attic NAS", "rows": [], "extras": {}})[1]["box"]
+    status, result = _post({"box": box, "name": "PVE1", "rows": [], "extras": {}})
+    assert status == 400 and "already exists" in result["error"]
+    assert _post({"box": box, "name": "Attic NAS", "rows": [["extra:a"]],
+                  "extras": {"a": {"label": "eth0", "device_id": ""}}})[0] == 200
+    assert _post({"box": "upd:pve1", "name": "pve1", "rows": [["eno1"]], "extras": {}})[0] == 200
+    assert layouts.load()[box]["name"] == "Attic NAS"

@@ -10,6 +10,11 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   like "2 switches" or "daily at 08:00"), grouped under Alerts, Your network gear and Extras. Click a row to open its
   form; links such as `/settings#proxmox` open that card. The "What's on your network?" picker folds once you've
   chosen.
+- The cabling map fits the screen: it opens with the whole map visible, and has **+**, **−**, **Fit**, **100%** and
+  **Full screen** buttons. Drag to move it, Ctrl+wheel (or pinch on a phone or trackpad) zooms at the pointer, and
+  `+` / `-` / `0` (fit) work when the map has focus. Clicking a box still opens its panel; **Export SVG** still saves
+  the whole map at full size. A port label too long for its square on the map is cut ("IP…"); its tooltip has the
+  whole name.
 
 ### Added
 - The cabling map draws a Linux server as one box with each cable on its own port (`eno1`, `eno2`, a bond), the

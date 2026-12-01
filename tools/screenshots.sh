@@ -46,7 +46,7 @@ def call(method, **params):
             return reply.get("result", {})
 
 CABLING_DIAGRAM = ('document.querySelector(\'.views button[data-view="diagram"]\').click();'
-                   'setTimeout(() => window.scrollTo(0, document.querySelector("#diagram svg").getBoundingClientRect().top + scrollY - 16), 300)')
+                   'setTimeout(() => window.scrollTo(0, document.querySelector("#diagram .frame").getBoundingClientRect().top + scrollY - 16), 300)')
 PICK_PORT = 'var p=[...document.querySelectorAll(".fp .port[data-detail]")].find(c=>c.dataset.detail.includes("pve1")); p && p.click()'
 SHOTS = [("home", "/", ""), ("devices", "/devices", ""), ("setup", "/settings", ""), ("coverage", "/coverage", ""), ("overview", "/overview", ""),
          ("cabling-map", "/cabling", CABLING_DIAGRAM), ("cabling-ports", "/cabling", PICK_PORT)]

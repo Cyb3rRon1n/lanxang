@@ -1,10 +1,11 @@
 """
-Made-up home network for screenshots: python tools/demo_data.py <dir> [--degraded]
+Made-up home network for screenshots: python tools/demo_data.py <dir> [--degraded | --wide]
 
 Writes <dir>/lanxang.yaml and <dir>/inventory/atlas.db (plus a small maker table) through the same store APIs
 the scans use. Everything is invented: addresses on 192.0.2.0/24 (TEST-NET-1), example.org names.
 Run the web UI from <dir> to see it, with a week of history behind the current state. --degraded puts the NAS
-pool "tank" in DEGRADED for the hardware docs (and skips the history, which takes most of the run).
+pool "tank" in DEGRADED for the hardware docs (and skips the history, which takes most of the run). --wide (also
+without history) wires 20 more devices into a 32-port core-switch, to check how the cabling map copes with a wide switch.
 """
 
 import os
@@ -14,6 +15,7 @@ from pathlib import Path
 
 DIR = Path(sys.argv[1] if len(sys.argv) > 1 else "demo").resolve()
 DEGRADED = "--degraded" in sys.argv
+WIDE = "--wide" in sys.argv
 (DIR / "inventory").mkdir(parents=True, exist_ok=True)
 os.chdir(DIR)                                   # the stores open inventory/atlas.db relative to here
 
@@ -95,6 +97,9 @@ GUESTS = [(100, "photos", "running"), (101, "media", "running"), (102, "backup",
 GW, SW, AP = mac("Ubiquiti", 1), mac("Ubiquiti", 2), mac("Ubiquiti", 3)
 switch_port = {10: 3, 11: 4, 12: 5}
 desk = {4, 13, 20, 31, 59}               # behind desk-switch (unmanaged) on the gateway's Port 3
+if WIDE:                                  # 20 of the wireless ones plugged into core-switch Ports 6-25 instead
+    switch_port.update({octet: 6 + i for i, octet in enumerate([d[0] for d in DEVICES if d[0] > 20 and d[0] not in desk
+                                                                 and d[0] != 30][:20])})
 UNIFI_DEVICES = [
     {"mac": GW, "name": "gateway", "model": "UCG-Ultra", "type": "udm", "ip": "192.0.2.1",
      "port_table": [{"port_idx": i, "name": f"Port {i}", "up": i in (1, 3, 5), "speed": 2500 if i == 5 else 1000 if i in (1, 3) else 0,
@@ -104,7 +109,7 @@ UNIFI_DEVICES = [
      "port_table": [{"port_idx": i, "name": f"Port {i}", "up": i in (1, 8) or i in switch_port.values(),
                      "speed": 1000 if i in (1, 8) or i in switch_port.values() else 0, "full_duplex": True,
                      **({"port_poe": True, "poe_enable": True, "poe_mode": "auto", "poe_power": "6.4", "poe_class": "Class 4"}
-                        if i == 8 else {})} for i in range(1, 17)],
+                        if i == 8 else {})} for i in range(1, 33 if WIDE else 17)],
      "last_uplink": {"type": "wire", "uplink_mac": GW, "uplink_remote_port": 1, "port_idx": 1}},
     {"mac": AP, "name": "living-room-ap", "model": "U6-Lite", "type": "uap", "ip": "192.0.2.3", "radio_table": [{}],
      "port_table": [{"port_idx": 1, "up": True, "speed": 1000}],
@@ -131,7 +136,7 @@ guests = [Sighting("proxmox", f"pve:{vmid}", ip=f"192.0.2.{vmid - 20}" if up == 
                    hostname=name, detail={"type": "qemu" if vmid != 103 else "lxc"}) for vmid, name, up in GUESTS]
 outage = datetime.combine(now.date() - timedelta(days=3), time(14, 0))
 tick = (now - timedelta(days=7)).replace(minute=0, second=0, microsecond=0)
-while not DEGRADED and tick < now - timedelta(minutes=45):    # ~50 s; the degraded copy needs none
+while not (DEGRADED or WIDE) and tick < now - timedelta(minutes=45):    # ~50 s; the degraded copy needs none
     k = int((tick - now).total_seconds() // 900)                   # a steady wobble from the tick's position
     inventory.record_run("lan", known, now=tick)
     if (tick.date() - now.date()).days in (-5, -2):
