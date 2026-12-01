@@ -226,7 +226,10 @@ posture.save_routes([{"name": n, "hosts": [f"{n}.example.org"], "entrypoints": [
 for source, detail in (("tunnel", {"connections": 4}), ("gluetun", {"exit_ip": "198.51.100.7"}),
                        ("public_ip", {"ip": "203.0.113.20"}), ("crowdsec", {"active": 7}),
                        ("lan", {"issues": [], "offers": [{"server": "192.0.2.1"}]}),
-                       ("inbound", {"public": 6, "private": 2})):
+                       ("inbound", {"public": 6, "private": 2}),
+                       ("ports", {"forwards_source": "UniFi console", "upnp": False, "forwards": {"open": [
+                           {"protocol": "tcp", "external": 443, "client": "192.0.2.10", "port": 443,
+                            "description": "web"}], "known": []}})):
     posture.set_status(source, True, detail, now)
 for hour in range(24, 0, -1):                          # a day of outbound traffic, busier in the evening
     load = 1 + (hour % 24 in range(2, 8)) * 3

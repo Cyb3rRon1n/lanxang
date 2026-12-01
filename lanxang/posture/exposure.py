@@ -8,10 +8,14 @@ evidence Lanxang already has (posture statuses):
   inbound      the posture collector's last connection-table read had connections from public addresses to
                80/443 on this host (one read of what is open right now, not a history)
 
+An Internet view answer counts only when its last lookup worked and was for the current public IP. Shodan checks
+the IPv4 address only: a service reachable over global IPv6 gets no outside evidence here.
+
 Lanxang does not read Traefik's static config, so an entrypoint's port comes from its name by convention
 (web/http -> 80, websecure/https -> 443); any other name has an unknown port. A route with no entrypoints is on all of
 them. "home" needs a checked Internet view that does not show the route's port: a quiet connection table or a
-missing forward (UPnP lists only its own) proves nothing. Anything else is "unknown".
+missing forward (UPnP lists only its own) proves nothing. Anything else is "unknown". A container's published host
+ports (no route) may also be "home" when the UniFi console's full forward list has nothing for them.
 """
 
 import re
@@ -32,13 +36,28 @@ def _ports(external):
 
 
 def evidence(statuses):
-    """What the posture statuses say about the outside: open ports (None = never checked), forwards, inbound."""
+    """
+    What the posture statuses say about the outside. open_ports: None unless Internet view has a current answer;
+    view: why not ("off", "none" = no record of the address, "failed", "old-ip") or "checked"; forwarded / forward_to:
+    the forwards' external / internal ports; forwards_complete: the list came from the UniFi console (UPnP lists only
+    its own mappings); inbound_public: public connections to 80/443 in the last connection-table read.
+    """
 
     view = (statuses.get("internet_view") or {}).get("detail") or {}
-    forwards = (((statuses.get("ports") or {}).get("detail") or {}).get("forwards") or {}).get("open") or []
+    current_ip = ((statuses.get("public_ip") or {}).get("detail") or {}).get("ip")
+    state = ("off" if "internet_view" not in statuses else "failed" if view.get("ok") is False
+             else "old-ip" if current_ip and view.get("ip") and view["ip"] != current_ip
+             else "checked" if view.get("known") is True else "none")
+    ports = (statuses.get("ports") or {}).get("detail") or {}
+    forwards = (ports.get("forwards") or {}).get("open") or []
     inbound = statuses.get("inbound") or {}
-    return {"open_ports": {p["port"] for p in view.get("ports") or []} if view.get("known") is True else None,
+    # Forwards are matched on port only: the forward's client (which LAN address gets it) is not checked, so a
+    # forward to another machine on the same port also counts for this host.
+    return {"open_ports": {p["port"] for p in view.get("ports") or []} if state == "checked" else None,
+            "view": state, "checked_at": str(view.get("checked_at") or "")[:10],
             "forwarded": {port for f in forwards for port in _ports(f.get("external"))},
+            "forward_to": {port for f in forwards for port in _ports(f.get("port"))},
+            "forwards_complete": ports.get("forwards_source") == "UniFi console" and bool(ports.get("forwards")),
             "inbound_public": int((inbound.get("detail") or {}).get("public") or 0) if inbound.get("ok") else 0}
 
 
@@ -53,6 +72,7 @@ def route_exposure(route, evidence):
     known = ports - {None}
     open_ports = evidence["open_ports"]
 
+    # inbound counts don't split 80 from 443: public traffic on either marks web and websecure routes alike
     if known & evidence["forwarded"] or (evidence["inbound_public"] and known & WEB):
         return "internet"
     if open_ports is None:
@@ -62,6 +82,27 @@ def route_exposure(route, evidence):
     if None in ports and open_ports:      # an entrypoint on a port Lanxang can't tell, and something is open
         return "unknown"
     return "home"
+
+
+def ports_exposure(ports, evidence):
+    """The same answer for a container's published host ports (no Traefik route)."""
+
+    ports = set(ports or [])
+    seen = (evidence["open_ports"] or set()) | evidence["forwarded"] | (WEB if evidence["inbound_public"] else set())
+    if ports & seen:
+        return "internet"
+    if evidence["open_ports"] is not None:
+        return "home"
+    if evidence["forwards_complete"] and not ports & evidence["forward_to"]:
+        return "home"
+    return "unknown"
+
+
+MOST_EXPOSED = ("internet", "unknown", "home")
+
+
+def most_exposed(reaches):
+    return next((r for r in MOST_EXPOSED if r in set(reaches)), None)
 
 
 def count(routes, evidence):

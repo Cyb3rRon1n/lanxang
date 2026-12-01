@@ -8,7 +8,7 @@ the device graph and the exposure evidence (lanxang.posture.exposure.evidence).
 
 import re
 
-from lanxang.posture.exposure import WEB, count, evidence as no_evidence, route_exposure
+from lanxang.posture.exposure import count, evidence as no_evidence, most_exposed, ports_exposure, route_exposure
 from lanxang.web.icons import icon
 from lanxang.web.render import _esc, ask_chips, plural, render_page, when
 
@@ -65,33 +65,30 @@ def _state(container):
 def classify(topology, routes, evidence=None):
     """
     Split this host's containers into internet / unknown / home / background:
-    internet = a Traefik route lanxang.posture.exposure calls internet, or a
-    published port seen from outside; unknown = a route it can't tell yet;
-    home = any other route or a published host port; background = neither.
+    each container goes where its most exposed route or published port puts it
+    (lanxang.posture.exposure); "home" only with evidence, background = no
+    route and no published port.
     """
 
     evidence = evidence or no_evidence({})
-    by_host = {host: route for route in routes or [] for host in route.get("hosts", [])}
+    by_host = {}
+    for route in routes or []:
+        for host in route.get("hosts", []):
+            by_host.setdefault(host, []).append(route)
     lanes = {"internet": [], "unknown": [], "home": [], "background": []}
-    # a published port seen from outside: open on the public IP, forwarded by the router, or 80/443 with public connections
-    seen_open = (evidence["open_ports"] or set()) | evidence["forwarded"] | (WEB if evidence["inbound_public"] else set())
 
     for network, members in ((topology or {}).get("docker") or {}).get("networks", {}).items():
         for c in members:
-            mine = [by_host[h] for h in c.get("public", []) if h in by_host]
+            mine = [r for h in c.get("public", []) for r in by_host.get(h, [])]
             item = {"name": c["name"], "state": _state(c), "health": c.get("health") or "", "status": c["status"],
                     "network": network, "vpn": network == "via gluetun", "hosts": c.get("public", []),
                     "ports": c.get("ports", []),
                     "protection": "authelia" if any(r.get("protection") == "authelia" for r in mine) else "own"}
-            reach = {route_exposure(r, evidence) for r in mine}
-            if "internet" in reach or seen_open & set(c.get("ports", [])):
-                lanes["internet"].append(item)
-            elif "unknown" in reach:
-                lanes["unknown"].append(item)
-            elif c.get("public") or c.get("ports"):
-                lanes["home"].append(item)
-            else:
-                lanes["background"].append(item)
+            # a public host with no stored route (posture off or not run yet) is a route Lanxang knows nothing about
+            reach = [route_exposure(r, evidence) for r in mine or ([{}] if c.get("public") else [])]
+            if c.get("ports"):
+                reach.append(ports_exposure(c["ports"], evidence))
+            lanes[most_exposed(reach) or "background"].append(item)
 
     for items in lanes.values():
         items.sort(key=lambda item: (item["state"] == "ok", item["name"]))
@@ -166,6 +163,23 @@ def _tree(graph):
     return f'<div class="tree"><ul>{body}</ul></div>{note}' if body else '<p class="muted">No devices yet.</p>'
 
 
+def _maybe_why(evidence):
+    if evidence["view"] == "off":
+        return 'turn on <a href="/settings#internet">Internet view in Setup</a> to check from outside.'
+    if evidence["view"] == "checked":
+        return ("its entrypoint is on a port Lanxang can't tell (it knows web = 80 and websecure = 443); check your "
+                "router's port forwards.")
+    return {"none": "Internet view has no record of your address yet.",
+            "failed": "Internet view's last check failed; it tries again within the hour.",
+            "old-ip": "your public IP changed since Internet view last checked; it checks the new one soon."}[evidence["view"]]
+
+
+def _home_why(evidence):
+    if evidence["open_ports"] is not None:
+        return _esc(f"Internet view didn't see its port open (checked {evidence['checked_at'] or 'recently'}).")
+    return "the router's port forwards (UniFi console) have none for it."
+
+
 def auth_label(middleware):
     """The forward-auth middleware's name as people know it: Authelia only when it is Authelia."""
     return "Authelia" if "authelia" in str(middleware or "").lower() else ""
@@ -223,14 +237,12 @@ def render_network_page(topology, routes, graph, evidence=None, auth_name="authe
         none.append("nothing seen reachable from the internet" if lanes["unknown"] else "nothing reachable from the internet")
     if lanes["unknown"]:
         lanes_html += ('<section class="nlane"><h2>' + icon("help") + 'Maybe from the internet</h2><p class="why">A web '
-                       'route, but Lanxang can\'t tell yet whether it is reachable from outside — '
-                       + ('turn on <a href="/settings#internet">Internet view in Setup</a> to check from outside.'
-                          if evidence["open_ports"] is None else 'its entrypoint is on a port Lanxang can\'t tell '
-                          '(it knows web = 80 and websecure = 443); check your router\'s port forwards.') + '</p>'
+                       'route or port, but Lanxang can\'t tell yet whether it is reachable from outside — '
+                       + _maybe_why(evidence) + '</p>'
                        + grid("unknown") + "</section>")
     if lanes["home"]:
         lanes_html += ('<section class="nlane"><h2>' + icon("home") + 'Home network only</h2><p class="why">A web page or '
-                       'port, but no route from the internet.</p>' + grid("home") + "</section>")
+                       'port, and ' + _home_why(evidence) + '</p>' + grid("home") + "</section>")
     else:
         none.append("nothing on the home network only")
     if lanes["background"]:

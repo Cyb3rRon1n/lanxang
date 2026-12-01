@@ -727,7 +727,8 @@ looks up right away.
 The answer also tells the **Services** page which web routes are reachable from outside: a `websecure` route is
 "From the internet" when Shodan sees 443 open, "Home network only" when it doesn't. Without Internet view, a route
 that no tunnel, router port forward or public connection shows to be public is listed under **Maybe from the
-internet** (see the Homepage tile section in the deployment guide for the full rule).
+internet** (see the Homepage tile section in the deployment guide for the full rule). Shodan checks the IPv4
+address only, so a service reachable over global IPv6 gets no outside evidence.
 
 ## `notify`
 

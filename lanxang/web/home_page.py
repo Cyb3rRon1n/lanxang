@@ -385,8 +385,8 @@ def attention_items(posture, hosts, storage, access_reviews=(), open_alerts=()):
 
 
 def _routes(posture):
-    unknown = posture.get("routes_unknown")
-    return f'{posture["routes"]} (+{unknown} can\'t tell yet)' if unknown else posture["routes"]
+    unknown, internet = posture.get("routes_unknown"), posture.get("routes_internet", posture["routes"])
+    return f'{internet} (+{unknown} can\'t tell yet)' if unknown else internet
 
 
 def _unknown(posture):
@@ -634,7 +634,7 @@ def build_vitals(runs, internet, internet_days, uptime_days, storage, posture, u
         value = {"ok": "All good", "warn": "Problem", "review": "To review"}.get(posture["state"], "No data")
         bans = f" · {plural(int(posture['blocked']), 'ban')}" if str(posture.get("blocked")).isdigit() else ""
         tiles.append(trend_tile("Security", value, state=state, href="/posture",
-                                note=plural(posture["routes"], "public route") + _unknown(posture) + bans))
+                                note=plural(posture.get("routes_internet", posture["routes"]), "public route") + _unknown(posture) + bans))
 
     for name, info in ((ups or {}).get("upses") or {}).items():
         on_battery = info.get("state") in ("battery", "low")

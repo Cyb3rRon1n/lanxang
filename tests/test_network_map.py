@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 
 from lanxang.config.models import LanxangConfig, MapHost
 from lanxang.discovery.topology import collect_topology
+from lanxang.posture.exposure import evidence
 from lanxang.web.network_page import classify, render_network_page
 
 
@@ -95,13 +96,18 @@ ROUTES = [{"name": "jf", "hosts": ["jellyfin.example.com"], "entrypoints": ["web
           {"name": "lan", "hosts": ["lan.example.com"], "entrypoints": ["websecure"], "protection": "authelia"}]
 
 
+CHECKED = evidence({"internet_view": {"ok": True, "detail": {"known": True, "ports": []}}})
+
+
 def test_classify_internet_home_background_and_vpn():
 
     topo = collect_topology(LanxangConfig(), docker_client=_docker())
     lanes = classify(topo, ROUTES)
 
     assert [i["name"] for i in lanes["internet"]] == ["jellyfin"] and lanes["internet"][0]["protection"] == "own"
-    assert [i["name"] for i in lanes["home"]] == ["gluetun"]        # published port, no route
+    assert [i["name"] for i in lanes["unknown"]] == ["gluetun"]     # published port, nothing says whether it's forwarded
+    lanes = classify(topo, ROUTES, CHECKED)
+    assert [i["name"] for i in lanes["home"]] == ["gluetun"]        # Internet view checked and didn't see 8080
     assert {i["name"] for i in lanes["background"]} == {"crowdsec", "qbittorrent"}
     qbit = next(i for i in lanes["background"] if i["name"] == "qbittorrent")
     assert qbit["vpn"] and qbit["state"] == "warn"                  # unhealthy sorts first in its lane
@@ -121,7 +127,7 @@ def test_network_page_lanes_tree_chips_and_escaping():
                        {"data": {"source": "d1", "target": "d3"}}],
              "hidden_wireless": 3}
 
-    page = render_network_page(topo, ROUTES, graph)
+    page = render_network_page(topo, ROUTES, graph, CHECKED)
 
     for text in ("From the internet", "Own login only (1)", "Home network only", "Background (2)", "Machines", "Devices by connection",
                  'href="/devices/2"', "3 wireless devices hidden", "own login", "via VPN", 'data-ask="What is reachable'):

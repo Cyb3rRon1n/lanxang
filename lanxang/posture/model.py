@@ -44,7 +44,9 @@ def _strip(statuses, routes, review, now):
     tunnel = statuses.get("tunnel")
     gluetun, home = statuses.get("gluetun"), statuses.get("public_ip")
     crowdsec = statuses.get("crowdsec")
-    public = [r for r in routes if r["protection"] != "authelia"]
+    reachable = [r for r in routes if r.get("reach") == "internet"]
+    unknown = [r for r in routes if r.get("reach") == "unknown"]
+    open_ = [r for r in reachable + unknown if r["protection"] != "authelia"]
 
     if not tunnel or now - tunnel["updated_at"] > STALE_AFTER:
         ingress = ("unknown", "No data", "")
@@ -86,8 +88,9 @@ def _strip(statuses, routes, review, now):
     return [
         item("ingress", "Ingress", ingress),
         item("vpn", "VPN egress", vpn),
-        item("exposure", "Exposure", ("ok" if routes else "unknown", _n(len(routes), "route"),
-                                      f"{len(public)} without Authelia")),
+        item("exposure", "Exposure", ("ok" if routes else "unknown", _n(len(reachable), "public route"),
+                                      (f"{len(unknown)} can't tell yet · " if unknown else "")
+                                      + f"{len(open_)} without a login in front")),
         item("blocked", "Blocked", blocked),
         item("new", "New destinations", ("review" if review else "ok", str(len(review)),
                                          "need review" if review else "nothing new")),
@@ -133,19 +136,21 @@ def build_posture(store, now, window="24h"):
 
     # Inbound band - fixed chain.
     y = BANDS["inbound"]
-    authed = sum(r["protection"] == "authelia" for r in routes)
+    # the same counts as Home and Services: routes that may be public (reachable or can't tell yet), not home-only ones
+    exposed = [r for r in routes if r.get("reach") != "home"]
+    authed = sum(r["protection"] == "authelia" for r in exposed)
     tunnel_ok = _fresh(statuses, "tunnel", now)
     chain = [("in:internet", "Internet", "visitors"), ("in:cloudflare", "Cloudflare", "DNS + proxy"),
              ("in:tunnel", "cloudflared", _n(statuses.get('tunnel', {}).get('detail', {}).get('connections', 0), "connection")),
-             ("in:traefik", "Traefik", _n(len(routes), "route")), ("in:auth", "Authelia", _n(authed, "route"))]
+             ("in:traefik", "Traefik", _n(len(routes), "route")), ("in:auth", "Login in front", _n(authed, "route"))]
     for i, (node_id, label, sub) in enumerate(chain):
         nodes.append(_node(node_id, label, sub, "inbound", i * COL, y,
                            state="ok" if node_id != "in:tunnel" or tunnel_ok else "warn"))
         if i:
             edges.append(_edge(chain[i - 1][0], node_id))
-    nodes.append(_node("in:svc-auth", "Behind Authelia", _n(authed, "service"), "inbound", 5 * COL, y))
-    nodes.append(_node("in:svc-public", "Public", _n(len(routes) - authed, "service"), "inbound", 5 * COL, y + ROW,
-                       state="review" if len(routes) - authed else "ok"))
+    nodes.append(_node("in:svc-auth", "Login in front", _n(authed, "service"), "inbound", 5 * COL, y))
+    nodes.append(_node("in:svc-public", "Own login", _n(len(exposed) - authed, "service"), "inbound", 5 * COL, y + ROW,
+                       state="review" if len(exposed) - authed else "ok"))
     edges += [_edge("in:auth", "in:svc-auth"), _edge("in:traefik", "in:svc-public")]
 
     # Outbound direct band.
