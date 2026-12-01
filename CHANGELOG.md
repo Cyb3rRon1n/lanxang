@@ -83,6 +83,7 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   "not enough history yet" instead of projecting a date from a few hours.
 - Home's "Since you were here" times follow the viewer's own time zone on a first visit too (they were UTC until the
   browser had reported its zone).
+- Home's Security trends card says "No traffic counted yet" in one line instead of a whole empty-state block.
 
 ## 1.6.0 - 2026-11-25
 
