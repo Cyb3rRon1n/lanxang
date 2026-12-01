@@ -129,7 +129,8 @@ def parse_hardware(value):
 
     return {
         "gpus": [{"name": _text(g.get("name"), 80), "memory_mb": _int(g.get("memory_mb")),
-                  "used_mb": _int(g.get("used_mb"))} for g in gpus[:8] if isinstance(g, dict) and _text(g.get("name"))]
+                  "used_mb": _int(g.get("used_mb"))}
+                 for g in [g for g in gpus if isinstance(g, dict) and _text(g.get("name"))][:8]]
                 if isinstance(gpus, list) else [],
         "ram_mb": _int(value.get("ram_mb")),
         "arch": _text(value.get("arch"), 80),

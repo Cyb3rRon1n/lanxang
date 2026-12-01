@@ -178,7 +178,7 @@ def test_script_reads_amd_vram_from_sysfs(tmp_path):
                                     "No devices were found", "NVIDIA GeForce RTX 4070, [N/A], [N/A]"])
 def test_script_ignores_nvidia_smi_failures(tmp_path, output):
 
-    out = _script(tmp_path, stubs={"nvidia-smi": f"echo '{output}'; exit 9"})
+    out = _script(tmp_path, stubs={"nvidia-smi": f'printf "%s\\n" "{output}"; exit 9'})
 
     assert out["hardware"]["gpus"] == []
 
