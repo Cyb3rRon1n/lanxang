@@ -15,7 +15,7 @@ Lanxang does not read Traefik's static config, so an entrypoint's port comes fro
 (web/http -> 80, websecure/https -> 443); any other name has an unknown port. A route with no entrypoints is on all of
 them. "home" needs a checked Internet view that does not show the route's port: a quiet connection table or a
 missing forward (UPnP lists only its own) proves nothing. Anything else is "unknown". A container's published host
-ports (no route) may also be "home" when the UniFi console's full forward list has nothing for them.
+ports (no route) may also be "home" when the UniFi console's full forward list (UPnP off) has nothing for them.
 """
 
 import re
@@ -57,7 +57,10 @@ def evidence(statuses):
             "view": state, "checked_at": str(view.get("checked_at") or "")[:10],
             "forwarded": {port for f in forwards for port in _ports(f.get("external"))},
             "forward_to": {port for f in forwards for port in _ports(f.get("port"))},
-            "forwards_complete": ports.get("forwards_source") == "UniFi console" and bool(ports.get("forwards")),
+            # complete only from the UniFi console with UPnP known off (UPnP can open ports the console doesn't list);
+            # an empty {"open": []} is truthy here on purpose: the console answered with no forwards
+            "forwards_complete": (ports.get("forwards_source") == "UniFi console" and ports.get("upnp") is False
+                                  and bool(ports.get("forwards"))),
             "inbound_public": int((inbound.get("detail") or {}).get("public") or 0) if inbound.get("ok") else 0}
 
 

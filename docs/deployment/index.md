@@ -111,7 +111,8 @@ Lanxang doesn't read Traefik's static config, so the port comes from the entrypo
 `websecure`/`https` = 443. A route is "home only" when Internet view has checked (its last lookup worked, for your
 current public IP) and doesn't show its port; anything else is "can't tell yet". A container's published host port
 with no route follows the same rule, and is also "home only" when the UniFi console's full list of port forwards has
-nothing for it (a UPnP list doesn't count: it shows only UPnP's own mappings). Internet view checks your IPv4
+nothing for it and UPnP is off (a UPnP list doesn't count: it shows only UPnP's own mappings). A UniFi DMZ host isn't in
+the forward list, so with DMZ set Lanxang may still say "home only" - check Internet view. Internet view checks your IPv4
 address only: a service reachable over global IPv6 gets no outside evidence. Services, Home, the Security page and
 the chat all count the same way.
 

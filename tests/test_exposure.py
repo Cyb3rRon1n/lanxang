@@ -169,8 +169,8 @@ def test_every_route_on_a_host_counts_and_the_most_exposed_wins():
 def test_a_port_only_container_needs_evidence_to_be_home():
     assert _lane(classify(_one(ports=[8080]), [], NONE)) == "unknown"
     assert _lane(classify(_one(ports=[8080]), [], evidence(view(443)))) == "home"
-    unifi = lambda *forwards: {"ports": {"ok": True, "detail": {"forwards_source": "UniFi console", "forwards": {
-        "open": [{"external": e, "port": p, "protocol": "tcp"} for e, p in forwards]}}}}
+    unifi = lambda *forwards, upnp=False: {"ports": {"ok": True, "detail": {"forwards_source": "UniFi console", "upnp": upnp,
+        "forwards": {"open": [{"external": e, "port": p, "protocol": "tcp"} for e, p in forwards]}}}}
     assert _lane(classify(_one(ports=[8080]), [], evidence(unifi((443, 443))))) == "home"       # full list, not 8080
     assert _lane(classify(_one(ports=[8080]), [], evidence(unifi((9000, 8080))))) == "unknown"  # forwarded to 8080
     upnp = {"ports": {"ok": True, "detail": {"forwards_source": "UPnP", "forwards": {"open": []}}}}
@@ -236,3 +236,11 @@ def test_posture_strip_counts_like_home_and_services(temp_db):
     assert (strip["value"], strip["detail"]) == ("2 public routes", "1 can't tell yet · 1 without a login in front")
     labels = {n["id"]: (n["label"], n["sub"]) for n in posture["nodes"]}
     assert labels["in:svc-public"] == ("Own login", "1 service") and "Authelia" not in str(labels)
+
+
+def test_a_unifi_forward_list_is_complete_only_with_upnp_off():
+    unifi = lambda upnp: {"ports": {"ok": True, "detail": {"forwards_source": "UniFi console", "upnp": upnp,
+                                                           "forwards": {"open": []}}}}
+    assert _lane(classify(_one(ports=[32400]), [], evidence(unifi(True)))) == "unknown"   # UPnP may have opened it
+    assert _lane(classify(_one(ports=[32400]), [], evidence(unifi(None)))) == "unknown"
+    assert _lane(classify(_one(ports=[32400]), [], evidence(unifi(False)))) == "home"
