@@ -384,13 +384,22 @@ def attention_items(posture, hosts, storage, access_reviews=(), open_alerts=()):
     return items
 
 
+def _routes(posture):
+    unknown, internet = posture.get("routes_unknown"), posture.get("routes_internet", posture["routes"])
+    return f'{internet} (+{unknown} can\'t tell yet)' if unknown else internet
+
+
+def _unknown(posture):
+    return f' · {posture["routes_unknown"]} can\'t tell yet' if posture.get("routes_unknown") else ""
+
+
 def _posture_card(posture, flagged=False):
 
     if not posture:
         return _card("/posture", "Security posture", "unknown", '<p class="muted">Posture data unavailable.</p>')
 
     internet = posture.get("internet", "")
-    rows = (("Status", posture["message"]), ("VPN", posture["vpn"]), ("Public routes", posture["routes"]),
+    rows = (("Status", posture["message"]), ("VPN", posture["vpn"]), ("Public routes", _routes(posture)),
             ("CrowdSec bans", posture["blocked"]), ("Needs review", posture["review_count"])) \
         + ((("Internet", internet),) if internet else ())
     inner = "<dl>" + "".join(f"<dt>{_esc(k)}</dt><dd>{_esc(v)}</dd>" for k, v in rows) + "</dl>"
@@ -625,7 +634,7 @@ def build_vitals(runs, internet, internet_days, uptime_days, storage, posture, u
         value = {"ok": "All good", "warn": "Problem", "review": "To review"}.get(posture["state"], "No data")
         bans = f" · {plural(int(posture['blocked']), 'ban')}" if str(posture.get("blocked")).isdigit() else ""
         tiles.append(trend_tile("Security", value, state=state, href="/posture",
-                                note=plural(posture["routes"], "public route") + bans))
+                                note=plural(posture.get("routes_internet", posture["routes"]), "public route") + _unknown(posture) + bans))
 
     for name, info in ((ups or {}).get("upses") or {}).items():
         on_battery = info.get("state") in ("battery", "low")

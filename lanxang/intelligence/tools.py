@@ -234,12 +234,15 @@ def _posture_handler(config: LanxangConfig):
             return _not_set_up("Turn on posture.enabled (Setup page, Security card), then run lanxang posture watch.")
 
         data = build_posture(store, utcnow())
-        routes = data["exposure"]
+        routes = [r for r in data["exposure"] if r.get("reach") != "home"]   # may be public, as /api/summary counts
 
         return {
             "strip": [{k: item.get(k) for k in ("label", "state", "value", "detail")} for item in data["strip"]],
-            "routes": len(routes),
-            "unprotected": [r["name"] for r in routes if not r.get("protection")],
+            "routes": len(routes),           # reachable from the internet + can't tell yet; home-only routes left out
+            "unprotected": [r["name"] for r in routes if r.get("protection") != "authelia"],
+            # internet / home / unknown from evidence (tunnel, Internet view, port forwards, inbound connections)
+            "reachable_from_internet": [r["name"] for r in routes if r.get("reach") == "internet"],
+            "cannot_tell_yet": [r["name"] for r in routes if r.get("reach") == "unknown"],
             "new_destinations": _cap([
                 {"source": r["source"], "org": r["org"], "country": r["cc"], "first_seen": r["first_seen"]}
                 for r in data["review"]

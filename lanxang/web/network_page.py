@@ -1,19 +1,21 @@
 """
-/map - the Network page: what is reachable from the internet, what only from
-home, what runs in the background, and the machines/devices behind it all.
-Plain server-rendered lanes (no canvas, nothing to zoom). Pure renderers:
-server.py passes the latest topology, Traefik routes and the device graph.
+/map - the Services page: what is reachable from the internet, what Lanxang
+can't tell yet, what only from home, what runs in the background, and the
+machines/devices behind it all. Plain server-rendered lanes (no canvas, nothing
+to zoom). Pure renderers: server.py passes the latest topology, Traefik routes,
+the device graph and the exposure evidence (lanxang.posture.exposure.evidence).
 """
 
 import re
 
+from lanxang.posture.exposure import count, evidence as no_evidence, most_exposed, ports_exposure, route_exposure
 from lanxang.web.icons import icon
 from lanxang.web.render import _esc, ask_chips, plural, render_page, when
 
 UNNAMED = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 
 
-NETWORK_CHIPS = ("What is reachable from the internet without Authelia?",
+NETWORK_CHIPS = ("What is reachable from the internet without a login in front?",
                  "Is anything exposed that should only be on the home network?",
                  "Which containers are down or unhealthy right now?",
                  "Explain how a visitor reaches Jellyfin from outside.")
@@ -60,29 +62,33 @@ def _state(container):
     return "warn" if container.get("health") == "unhealthy" else "ok"
 
 
-def classify(topology, routes):
+def classify(topology, routes, evidence=None):
     """
-    Split this host's containers into internet / home / background:
-    internet = a Traefik route on the `tunnel` entrypoint (Cloudflare tunnel),
-    home = any other route or a published host port, background = neither.
+    Split this host's containers into internet / unknown / home / background:
+    each container goes where its most exposed route or published port puts it
+    (lanxang.posture.exposure); "home" only with evidence, background = no
+    route and no published port.
     """
 
-    by_host = {host: route for route in routes or [] for host in route.get("hosts", [])}
-    lanes = {"internet": [], "home": [], "background": []}
+    evidence = evidence or no_evidence({})
+    by_host = {}
+    for route in routes or []:
+        for host in route.get("hosts", []):
+            by_host.setdefault(host, []).append(route)
+    lanes = {"internet": [], "unknown": [], "home": [], "background": []}
 
     for network, members in ((topology or {}).get("docker") or {}).get("networks", {}).items():
         for c in members:
-            mine = [by_host[h] for h in c.get("public", []) if h in by_host]
+            mine = [r for h in c.get("public", []) for r in by_host.get(h, [])]
             item = {"name": c["name"], "state": _state(c), "health": c.get("health") or "", "status": c["status"],
                     "network": network, "vpn": network == "via gluetun", "hosts": c.get("public", []),
                     "ports": c.get("ports", []),
                     "protection": "authelia" if any(r.get("protection") == "authelia" for r in mine) else "own"}
-            if any("tunnel" in r.get("entrypoints", []) for r in mine):
-                lanes["internet"].append(item)
-            elif c.get("public") or c.get("ports"):
-                lanes["home"].append(item)
-            else:
-                lanes["background"].append(item)
+            # a public host with no stored route (posture off or not run yet) is a route Lanxang knows nothing about
+            reach = [route_exposure(r, evidence) for r in mine or ([{}] if c.get("public") else [])]
+            if c.get("ports"):
+                reach.append(ports_exposure(c["ports"], evidence))
+            lanes[most_exposed(reach) or "background"].append(item)
 
     for items in lanes.values():
         items.sort(key=lambda item: (item["state"] == "ok", item["name"]))
@@ -90,12 +96,13 @@ def classify(topology, routes):
     return lanes
 
 
-def _service(item, lane):
+def _service(item, lane, auth_name="Authelia"):
 
     badges = ""
-    if lane == "internet":
-        badges += ('<span class="badge auth">Authelia</span>' if item["protection"] == "authelia"
-                   else '<span class="badge own">own login</span>')
+    if lane in ("internet", "unknown"):
+        badges += (f'<span class="badge auth">{_esc(auth_name or "login in front")}</span>' if item["protection"] == "authelia"
+                   else '<span class="badge own">own login</span>' if item["hosts"]
+                   else '<span class="badge own">open port</span>')
     if item["vpn"]:
         badges += '<span class="badge vpn">via VPN</span>'
 
@@ -106,7 +113,7 @@ def _service(item, lane):
         rows.append(("Ports", ", ".join(map(str, item["ports"]))))
     detail = "".join(f"<dt>{_esc(k)}</dt><dd>{_esc(v)}</dd>" for k, v in rows)
     link = (f'<dt></dt><dd><a href="https://{_esc(item["hosts"][0])}" target="_blank" rel="noopener">open</a></dd>'
-            if item["hosts"] and lane == "internet" else "")
+            if item["hosts"] and lane in ("internet", "unknown") else "")
 
     return (f'<details><summary><span class="dot {item["state"]}"></span><span class="name">{_esc(item["name"])}</span>'
             f'{badges}</summary><dl>{detail}{link}</dl></details>')
@@ -156,16 +163,43 @@ def _tree(graph):
     return f'<div class="tree"><ul>{body}</ul></div>{note}' if body else '<p class="muted">No devices yet.</p>'
 
 
-def render_network_page(topology, routes, graph):
+def _maybe_why(evidence):
+    if evidence["view"] == "off":
+        return 'turn on <a href="/settings#internet">Internet view in Setup</a> to check from outside.'
+    if evidence["view"] == "checked":
+        return ("its entrypoint is on a port Lanxang can't tell (it knows web = 80 and websecure = 443); check your "
+                "router's port forwards.")
+    return {"none": "Internet view has no record of your address yet.",
+            "failed": "Internet view's last check failed; it tries again within the hour.",
+            "old-ip": "your public IP changed since Internet view last checked; it checks the new one soon."}[evidence["view"]]
+
+
+def _home_why(evidence):
+    if evidence["open_ports"] is not None:
+        return _esc(f"Internet view didn't see its port open (checked {evidence['checked_at'] or 'recently'}).")
+    return "the router's port forwards (UniFi console) have none for it."
+
+
+def auth_label(middleware):
+    """The forward-auth middleware's name as people know it: Authelia only when it is Authelia."""
+    return "Authelia" if "authelia" in str(middleware or "").lower() else ""
+
+
+def render_network_page(topology, routes, graph, evidence=None, auth_name="authelia"):
+    """auth_name: posture.auth_middleware, the middleware that counts as a login in front."""
 
     if not topology:
         body = '<p class="muted">No network snapshot yet — atlas-scan refreshes it every 15 minutes (<code>lanxang map</code>).</p>'
         return render_page("Services", body, active="lan")
 
-    lanes = classify(topology, routes)
-    grid = lambda lane, items=None: '<div class="svc">' + "".join(_service(i, lane) for i in (lanes[lane] if items is None else items)) + "</div>"
+    evidence = evidence or no_evidence({})
+    lanes = classify(topology, routes, evidence)
+    auth = auth_label(auth_name)
+    grid = lambda lane, items=None: '<div class="svc">' + "".join(
+        _service(i, lane, auth) for i in (lanes[lane] if items is None else items)) + "</div>"
     guarded = [i for i in lanes["internet"] if i["protection"] == "authelia"]
     own = [i for i in lanes["internet"] if i["protection"] != "authelia"]
+    routes_by = count(routes, evidence)
     down = sum(i["state"] != "ok" for items in lanes.values() for i in items)
 
     guests = [g for g in (topology.get("proxmox") or {}).get("guests", []) if not g.get("template")]
@@ -186,23 +220,29 @@ def render_network_page(topology, routes, graph):
     # Only lanes and groups that have something get a heading; the empty ones share one muted line.
     none = []
     internet = ""
+    gate = auth or "a login page"
     if guarded:
-        internet += (f'<h3 class="sub">{icon("lock")}Behind Authelia ({len(guarded)})</h3><p class="why">Authelia\'s login comes '
-                     'first — nobody reaches the app without your account.</p>' + grid("internet", guarded))
+        internet += (f'<h3 class="sub">{icon("lock")}{"Behind " + auth if auth else "Login in front"} ({len(guarded)})</h3>'
+                     f'<p class="why">{_esc(gate[0].upper() + gate[1:])} comes first — nobody reaches the app without '
+                     'your account.</p>' + grid("internet", guarded))
     if own:
-        internet += (f'<h3 class="sub">{icon("shield")}Own login only ({len(own)})</h3><p class="why">Not behind Authelia '
-                     '(their phone/TV apps can\'t pass it) — the app\'s own login is the gate, CrowdSec and Lanxang still '
-                     'watch.</p>' + grid("internet", own))
+        internet += (f'<h3 class="sub">{icon("shield")}Own login only ({len(own)})</h3><p class="why">No login in front '
+                     '(phone and TV apps often can\'t pass one) — the app\'s own login is the gate, and Lanxang still '
+                     'watches.</p>' + grid("internet", own))
     lanes_html = ""
     if internet:
-        lanes_html += ('<section class="nlane"><h2>' + icon("globe") + 'From the internet</h2><p class="why">Reachable by '
-                       'anyone through the Cloudflare tunnel. Every request passes CrowdSec (bans bad IPs) and is logged; '
-                       'Lanxang watches it.</p>' + internet + "</section>")
+        lanes_html += ('<section class="nlane"><h2>' + icon("globe") + 'From the internet</h2><p class="why">Reachable from '
+                       'the internet (through a tunnel or an open port on your router).</p>' + internet + "</section>")
     else:
-        none.append("nothing reachable from the internet")
+        none.append("nothing seen reachable from the internet" if lanes["unknown"] else "nothing reachable from the internet")
+    if lanes["unknown"]:
+        lanes_html += ('<section class="nlane"><h2>' + icon("help") + 'Maybe from the internet</h2><p class="why">A web '
+                       'route or port, but Lanxang can\'t tell yet whether it is reachable from outside — '
+                       + _maybe_why(evidence) + '</p>'
+                       + grid("unknown") + "</section>")
     if lanes["home"]:
         lanes_html += ('<section class="nlane"><h2>' + icon("home") + 'Home network only</h2><p class="why">A web page or '
-                       'port, but no route from the internet.</p>' + grid("home") + "</section>")
+                       'port, and ' + _home_why(evidence) + '</p>' + grid("home") + "</section>")
     else:
         none.append("nothing on the home network only")
     if lanes["background"]:
@@ -218,6 +258,9 @@ def render_network_page(topology, routes, graph):
         + 'Click a service for details.'
         + (f' <strong>{down} not healthy</strong> (listed first in each lane).' if down else "") + "</p>"
         + (f'<p class="muted none">{_esc(" · ".join(none).capitalize())}.</p>' if none else "")
+        + (f'<p class="muted">{plural(routes_by["internet"], "route")} reachable from the internet'
+           + (f', {routes_by["unknown"]} Lanxang can\'t tell yet' if routes_by["unknown"] else "")
+           + '.</p>' if routes else "")
         + lanes_html
         + '<section class="nlane"><h2>' + icon("server") + 'Machines</h2><div class="machines">' + machines + "</div></section>"
         + '<section class="nlane"><h2>' + icon("plug") + 'Devices by connection</h2>' + _tree(graph) + "</section>"

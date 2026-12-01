@@ -213,9 +213,9 @@ def test_services_page_hides_empty_lanes():
     topo = {"generated_at": "2026-11-19T11:00:00", "host": "box", "lan": [],
             "docker": {"networks": {"bridge": [{"name": "app", "status": "running", "public": [], "ports": [80]}]}}}
     page = render_network_page(topo, [], {"nodes": [], "edges": []})
-    assert "Home network only" in page
-    assert "From the internet</h2>" not in page and "Background (" not in page
-    assert "Nothing reachable from the internet · no background helpers." in page
+    assert "Maybe from the internet" in page     # a published port with no outside evidence is not "home only"
+    assert "From the internet</h2>" not in page and "Background (" not in page and "Home network only" not in page
+    assert "Nothing seen reachable from the internet · nothing on the home network only · no background helpers." in page
 
 
 class Event:

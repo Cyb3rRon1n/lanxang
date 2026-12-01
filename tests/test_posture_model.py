@@ -42,7 +42,7 @@ def test_strip_states(temp_db):
     s = strip(build_posture(store, NOW))
     assert (s["ingress"]["state"], s["ingress"]["value"]) == ("ok", "Tunnel up")
     assert (s["vpn"]["state"], s["vpn"]["value"]) == ("ok", "Verified")
-    assert (s["exposure"]["value"], s["exposure"]["detail"]) == ("2 routes", "1 without Authelia")
+    assert (s["exposure"]["value"], s["exposure"]["detail"]) == ("2 public routes", "1 without a login in front")
     assert s["blocked"]["value"] == "37"
     assert (s["new"]["state"], s["new"]["value"]) == ("review", "2")   # sonarr + gluetun; jellyfin marked known
 
