@@ -12,6 +12,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   chosen.
 
 ### Added
+- The cabling map draws a Linux server as one box with each cable on its own port (`eno1`, `eno2`, a bond), the
+  changes feed follows each port, and the CSV names it. Re-install the Updates script on the machine to get ports.
 - Setup's AI assistant card has a **Security analyst** switch and a **Which model should I run?** panel: it finds the
   machine that runs your AI (GPU and memory, read over the Updates script, which now reports hardware; re-install it
   to get this), suggests a model that fits, and can download it, test it on your hardware and switch the analyst on.

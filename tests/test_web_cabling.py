@@ -122,3 +122,12 @@ def test_front_panels_first_with_port_detail_and_map_toggle(tmp_path):
             path.write_text(script)
             result = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
             assert result.returncode == 0, result.stderr[:300]
+
+
+def test_csv_names_the_server_port():
+    ports = [{"name": "eno2", "mac": "00:00:5e:00:53:01", "perm_mac": None, "speed": 1000, "up": True, "bus": None,
+              "master": None, "master_mac": None}]
+    switch = dict(SWITCH, fdb=[{"port": "gi5", "mac": "00:00:5e:00:53:01", "vlan": 1}])
+    snapshot = build_wiring([switch], None, INVENTORY, CABLING, servers={"upd:pve1": {"name": "pve1", "host": "", "ports": ports}})
+    row = next(line for line in cabling_csv(snapshot).splitlines() if "pve1" in line)
+    assert "eno2" in row

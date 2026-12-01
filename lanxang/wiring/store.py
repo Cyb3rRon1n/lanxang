@@ -52,24 +52,33 @@ def diff_snapshots(previous, current):
 
     def attachments(snapshot):
         names = {node["id"]: node["name"] for node in snapshot["nodes"]}
-        hosts = {node["id"] for node in snapshot["nodes"] if node["kind"] in ("host", "unknown", "bridge")}
-        return ({link["b"]: (names.get(link["a"], link["a"]), link["a_port"], names.get(link["b"], link["b"]))
+        hosts = {node["id"] for node in snapshot["nodes"] if node["kind"] in ("host", "unknown", "bridge", "server")}
+        return ({(link["b"], link["b_port"]): (names.get(link["a"], link["a"]), link["a_port"], names.get(link["b"], link["b"]))
                  for link in snapshot["links"] if link["b"] in hosts},
                 {link["id"]: link for link in snapshot["links"]})
 
     (old_at, old_links), (new_at, new_links) = attachments(previous), attachments(current)
     changes = []
 
-    for host, (switch, port, name) in new_at.items():
-        if host not in old_at:
-            changes.append({"type": "added", "text": f"{name} appeared on {switch} {port}"})
-        elif old_at[host][:2] != (switch, port):
-            changes.append({"type": "moved",
-                            "text": f"{name} moved: {old_at[host][0]} {old_at[host][1]} → {switch} {port}"})
+    # first scan that knows servers: their cables used to be plain hosts, so that switch-over is not news
+    upgrading = not any(node["id"].startswith("srv:") for node in previous["nodes"])
+    server_macs = {mac for node in current["nodes"] if node["id"].startswith("srv:") for mac in node.get("macs") or []}
 
-    for host, (switch, port, name) in old_at.items():
-        if host not in new_at:
-            changes.append({"type": "removed", "text": f"{name} gone from {switch} {port}"})
+    def label(key, name):
+        return f"{name} {key[1]}" if key[1] else name
+
+    for key, (switch, port, name) in new_at.items():
+        if key not in old_at:
+            if not (upgrading and key[0].startswith("srv:")):
+                changes.append({"type": "added", "text": f"{label(key, name)} appeared on {switch} {port}"})
+        elif old_at[key][:2] != (switch, port):
+            changes.append({"type": "moved",
+                            "text": f"{label(key, name)} moved: {old_at[key][0]} {old_at[key][1]} → {switch} {port}"})
+
+    for key, (switch, port, name) in old_at.items():
+        if key not in new_at:
+            if not (upgrading and key[0].startswith("h:") and key[0][2:] in server_macs):
+                changes.append({"type": "removed", "text": f"{label(key, name)} gone from {switch} {port}"})
 
     for link_id, link in new_links.items():
         old = old_links.get(link_id)

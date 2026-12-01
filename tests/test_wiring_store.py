@@ -29,3 +29,27 @@ def test_diff():
     gone = dict(_snap(), links=[])
     assert diff_snapshots(_snap(), gone)[0]["type"] == "removed"
     assert diff_snapshots(gone, _snap())[0]["type"] == "added"
+
+def _server_snap(eno2_port="15"):
+    return {"nodes": [{"id": "s:core", "name": "core-switch", "kind": "switch"},
+                      {"id": "srv:upd:pve1", "name": "pve1", "kind": "server", "macs": ["aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02"]}],
+            "links": [{"id": f"s:core|{port}|srv:upd:pve1|{name}", "a": "s:core", "a_port": port, "b": "srv:upd:pve1",
+                       "b_port": name, "speed": 1000, "up": True}
+                      for port, name in (("14", "eno1"), (eno2_port, "eno2"))], "panels": [], "warnings": []}
+
+
+def test_two_cables_to_one_server_are_tracked_per_port():
+    assert diff_snapshots(_server_snap(), _server_snap()) == []
+    assert diff_snapshots(_server_snap("15"), _server_snap("16")) == \
+        [{"type": "moved", "text": "pve1 eno2 moved: core-switch 15 → core-switch 16"}]
+
+
+def test_upgrade_to_server_boxes_is_quiet():
+    old = {"nodes": [{"id": "s:core", "name": "core-switch", "kind": "switch"},
+                     {"id": "h:aa:bb:cc:00:00:01", "name": "pve1", "kind": "host"},
+                     {"id": "h:aa:bb:cc:00:00:02", "name": "pve1", "kind": "host"}],
+           "links": [{"id": f"s:core|{port}|h:{mac}|", "a": "s:core", "a_port": port, "b": f"h:{mac}", "b_port": "",
+                      "speed": 1000, "up": True}
+                     for port, mac in (("14", "aa:bb:cc:00:00:01"), ("15", "aa:bb:cc:00:00:02"))],
+           "panels": [], "warnings": []}
+    assert diff_snapshots(old, _server_snap()) == []
