@@ -54,7 +54,7 @@ def test_time_windows_share_the_control_and_labels():
     feed = _seg(feed_html, "Time window")
     assert '<a href="/history?changes=24h" aria-current="page">24 hours</a>' in feed and ">7 days<" in feed
     posture = _seg(render_posture_page(), "Time window")
-    assert 'data-window="24h" aria-pressed="true"' in posture and ">1 hour<" in posture and ">1 h<" not in posture
+    assert 'data-window="24h" aria-pressed="true"' in posture and ">Last 60 min<" in posture and ">1 h<" not in posture
 
 
 def test_view_switches_use_the_control_and_keep_their_hooks():

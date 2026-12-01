@@ -78,6 +78,11 @@ def test_posture_page_review_list_banner_and_live_label():
     assert "renderReview(data.review)" in script and "data.enabled" in script
     assert "lanxang posture watch" in script and "posture.enabled: true" in script
     assert ">This hour<" in html and 'data-window="live"' in html and ">Live<" not in html
+    assert ">Last 60 min<" in html and ">1 hour<" not in html          # never "This hour" next to "1 hour"
+    assert "last reading " in script and "no recent data" not in script and "item.hint" in script
+    assert '"last reading failed"' not in script and "band.failed ? \" · last reading failed\"" in script
+    assert "last traffic seen " in script
+    assert '<i style="background:var(--purple)"></i>Via VPN' in html and ".lane.vpn .arrow { color:var(--purple); }" in html
     assert "removeClass(\"dim\")" not in script
     assert "msg.textContent = DEFAULT_MSG" in script
 

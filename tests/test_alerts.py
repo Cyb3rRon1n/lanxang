@@ -151,6 +151,8 @@ def test_alerts_api_and_page_controls(temp_db, monkeypatch):
     page = render_alerts_page(store.listing(now), now)
     assert "Alerts are paused until" in page and "Resume now" in page
     assert "Muted (1)" in page and "Mute this alert" in page and "Acknowledge" in page
+    assert page.index(">Mute this alert</button>") < page.index('<select class="sm" id="mute-')   # "Mute ... for [1 day]"
+    assert '<label class="for" for="mute-' in page
     alerts_page.handle_post("/api/alerts/resume", {})
     assert "Pause alerts" in render_alerts_page(store.listing(now), now)
 

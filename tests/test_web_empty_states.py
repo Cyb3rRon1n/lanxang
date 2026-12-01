@@ -35,7 +35,8 @@ def test_home_security_trends_without_traffic_is_an_empty_state_not_a_chart():
     from lanxang.web.home_page import _trends_card
 
     html = _trends_card(_trends())
-    assert 'class="empty"' in html and "No traffic data yet" in html and "<svg viewBox" not in html
+    assert "No traffic counted yet" in html and "<svg viewBox" not in html
+    assert 'class="empty"' not in html and html.count("<p") == 1          # one line, not a whole empty-state block
     assert "wide" not in html.split(">")[0]                               # a normal-size card, not a 2x2 blank
     assert "<a " not in html.split(">", 1)[1]                             # the card itself is the link
     busy = _trends_card(_trends(direct=100))

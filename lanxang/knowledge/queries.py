@@ -11,6 +11,9 @@ from lanxang.database.models import (
 )
 
 
+HOST_SAMPLE = "atlas.host.sample"
+
+
 class KnowledgeQueries:
     """
     Query Lanxang historical knowledge.
@@ -18,15 +21,28 @@ class KnowledgeQueries:
 
     def recent_events(
         self,
-        limit: int = 10
+        limit: int = 10,
+        samples: bool = False,
+        only=()
     ):
+        """Newest first. Host samples (one per scan) are left out unless samples=True, so they can't fill the window
+        for every caller (Activity, the chat's get_recent_events, `lanxang history`). only: just these event types.
+
+        Ceiling: events has no index, so every call scans and sorts the whole table (as it did before the filter);
+        on a quiet network nearly all of those rows are samples that are read and thrown away. Fine at the sizes
+        retention keeps; an index on (event_type, created_at) is the next step if this page ever gets slow."""
 
         initialize_database(engine)
 
         with Session(engine) as session:
 
+            rows = session.query(EventRecord)
+            if only:
+                rows = rows.filter(EventRecord.event_type.in_(list(only)))
+            elif not samples:
+                rows = rows.filter(EventRecord.event_type != HOST_SAMPLE)
             return (
-                session.query(EventRecord)
+                rows
                 .order_by(
                     EventRecord.created_at.desc()
                 )

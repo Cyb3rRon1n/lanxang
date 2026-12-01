@@ -494,7 +494,10 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             from lanxang.web import changes_feed
             window = (parse_qs(self.path.partition("?")[2]).get("changes") or ["24h"])[0]
             window = window if window in changes_feed.WINDOWS else "24h"
-            events, now = query.recent_events(300), utcnow()
+            # host samples come every scan: fetched on their own so they can't fill the window and cut it short
+            events = sorted(query.recent_events(300) + query.recent_events(100, only=["atlas.host.sample"]),
+                            key=lambda e: e.created_at, reverse=True)
+            now = utcnow()
             feed = changes_feed.collect(now, window, self._change_sources(query))
             body = render_history_page(events, changes=changes_feed.render(feed, now, window),
                                        viewer_zone=self._viewer_zone())
@@ -535,7 +538,14 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
                            len(query.events_since(["atlas.proxmox.scan.completed"], start))) >= MIN_POINTS:
                         longer = key
                         break
-            body = render_trends_page(samples, scans, window, now, topology.get("host") or "this host", names, longer)
+            # the storage "full in" estimate uses the whole stored history, whatever window is on screen
+            full = max(TREND_WINDOWS, key=TREND_WINDOWS.get)
+            start = now - timedelta(days=TREND_WINDOWS[full])
+            history = ((samples, scans) if window == full else
+                       (query.events_since(["atlas.host.sample"], start),
+                        query.events_since(["atlas.proxmox.scan.completed"], start)))
+            body = render_trends_page(samples, scans, window, now, topology.get("host") or "this host", names, longer,
+                                      history)
         elif path == "/map":
             topology = query.latest_topology()
             from lanxang.posture.exposure import evidence
@@ -647,7 +657,11 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
                          .get("devices") or {}).get(str(device_id))
                 from lanxang.wiring import suggest
                 suggestion = next((s for s in suggest.current(devices) if s["device_id"] == device_id), None)
-                body = render_device_page(device, devices, ports, _latest_wiring(), suggestion)
+                try:                    # the same suggested name, kind and clues the Devices list shows
+                    hint = identify.gather(devices).get(device_id) if device["state"] == "new" else None
+                except Exception:
+                    hint = None
+                body = render_device_page(device, devices, ports, _latest_wiring(), suggestion, hint)
             except Exception as error:
                 self.log_error("unhandled error in GET %s: %r", path, error)
                 self._send(500, "text/plain; charset=utf-8", "Internal error")

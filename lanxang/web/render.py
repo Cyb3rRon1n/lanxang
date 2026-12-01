@@ -416,6 +416,7 @@ function say(d,now,mode){
   var p=parts(d),q=parts(now),days=Math.round((Date.UTC(q.y,q.m-1,q.d)-Date.UTC(p.y,p.m-1,p.d))/86400000),min=Math.floor((now-d)/60000);
   if(mode==="clock")return hm(p);
   if(mode==="day")return days===0?"Today":days===1?"Yesterday":D[p.w]+" "+ymd(p);
+  if(mode==="stamp")return days===0?hm(p):ymd(p)+" "+hm(p);
   if(min<1)return "just now";
   if(min<60)return min+" min ago";
   if(min<360)return Math.floor(min/60)+" h ago";
@@ -811,7 +812,7 @@ def render_overview_page(environment, analysis, summary=""):
     # summary (hosts_page.render_hosts_summary) leads; the raw inventory tables fold underneath it
     raw = header + "".join(sections)
     if summary:
-        raw = f'<details class="raw"><summary>Raw snapshot</summary>{raw}</details>'
+        raw = f'<details class="raw"><summary>Advanced: raw snapshot</summary>{raw}</details>'
 
     return render_page("Overview", summary + raw, active="hosts", tabs=overview_tabs)
 
@@ -830,7 +831,7 @@ EVENT_CATEGORIES = (("alert", icon("alert"), ("threshold", "alert", "down", "fai
                     ("action", icon("tool"), ("atlas.action.", "restart", "stopped", "resized", "plan")),
                     ("change", icon("refresh"), ("changes_detected", "device.", ".new", "changed")),
                     ("chat", icon("chat"), ("chat",)),
-                    ("scan", icon("search"), (".completed", ".loaded", "scan", "discover")))
+                    ("scan", icon("search"), (".completed", ".loaded", "scan", "discover", "host.sample")))
 
 HISTORY_STYLE = """
 <style>
@@ -840,7 +841,7 @@ HISTORY_STYLE = """
       border-top:1px solid var(--line); font-size:.875rem; }
 .ev[hidden], .day[hidden] { display:none; }   /* display:grid would otherwise beat the hidden attribute */
 .ev:first-of-type { border-top:0; } .ev .time { color:var(--muted); font-variant-numeric:tabular-nums; }
-.ev .count { color:var(--muted); font-size:.75rem; } .ev .src { color:var(--muted); font-size:.75rem; }
+.ev .count { color:var(--muted); font-size:.75rem; }
 .ev details > summary { cursor:pointer; list-style:none; } .ev details > summary::-webkit-details-marker { display:none; }
 .ev pre { margin:6px 0 0; max-height:260px; overflow:auto; }
 </style>
@@ -909,9 +910,9 @@ def render_history_page(events, today=None, changes="", viewer_zone=None):
             label = event_label(event.event_type)
             rows += (f'<div class="ev" data-cat="{cat}"{" hidden" if cat == "scan" else ""}><span class="time">{when(event.created_at, clock=True)}</span>'
                      f"<span>{mark}</span><details><summary>{_esc(label)}"
-                     + (f' <span class="count">\u00d7{count} today, latest</span>' if count > 1 and names.get(date) == "Today"
-                        else f' <span class="count">\u00d7{count}, latest</span>' if count > 1 else "")
-                     + f' <span class="src">{_esc(event.source)}</span></summary><pre>{_esc(event.payload)}</pre></details></div>')
+                     + (f' <span class="count">\u00d7{count} today</span>' if count > 1 and names.get(date) == "Today"
+                        else f' <span class="count">\u00d7{count}</span>' if count > 1 else "")
+                     + f'</summary><pre>{_esc(event.payload)}</pre></details></div>')
         newest = next(iter(items.values()))[0].created_at   # the heading follows the viewer's own day (TIME_SCRIPT)
         heading = when(newest, clock="day", text=names.get(date))
         sections += f'<section class="day"><h2>{heading}</h2>{rows}</section>'

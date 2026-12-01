@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from lanxang import clock
 from lanxang.health.alerts import container_problem, container_state
 from lanxang.web.blocks import bar_chart, check_row, day_strip, status_hero, timeline, trend_tile
-from lanxang.web.render import _esc, ask_chips, empty_state, event_label, friendly_time, plural, render_page, when
+from lanxang.web.render import _esc, ask_chips, event_label, friendly_time, plural, render_page, when
 from lanxang.clock import utcnow
 
 
@@ -260,11 +260,9 @@ def _trends_card(trends, display=None):
 
     hours, days = trends["hours"], trends["new_per_day"]
     if not any(h["direct"] or h["vpn"] for h in hours) and not any(d["count"] for d in days):
-        # No traffic counted yet: one short explanation instead of an empty two-row chart card.
-        return _card("/posture", "Security trends", "unknown", empty_state(
-            "shield", "No traffic data yet", "Charts of outbound traffic and new destinations appear here after "
-            "the first scans that see traffic leave this host.",
-            extra='<span class="btn primary">Open Exposure →</span>'))   # the card is the link: no <a> in <a>
+        # No traffic counted yet: one line instead of an empty two-row chart card.
+        return _card("/posture", "Security trends", "unknown", '<p class="muted">No traffic counted yet; the charts '
+                     'appear after the first scans that see traffic leave this host.</p>')
 
     display = display or home_display()
     moments = [clock.parse(h["hour"]) for h in hours]
@@ -443,7 +441,7 @@ def _activity_card(events):
     inner = "<ul>" + "".join(
         f'<li><span class="muted">{when(e.created_at)}</span> {_esc(event_label(e.event_type))}'
         + (f' <span class="muted">&times;{count}</span>' if count > 1 else "")
-        + f' <span class="muted">({_esc(e.source)})</span></li>'
+        + "</li>"
         for e, count in events
     ) + "</ul>"
 

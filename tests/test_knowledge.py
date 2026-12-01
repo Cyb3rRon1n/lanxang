@@ -258,3 +258,24 @@ def test_latest_environment_fills_parts_the_newest_save_left_empty(temp_db):
     assert latest["system"] == {"hostname": "newer"}                  # the most recent one that has it
     assert latest["containers"] == {"web": 1}
     assert KnowledgeQueries().environment_history(1)[0]["data"]["system"] in (None, {}, [])   # rows stay as saved
+
+
+def test_recent_events_leave_host_samples_out_unless_asked(temp_db):
+
+    from datetime import datetime, timedelta
+    from sqlalchemy.orm import Session
+    from lanxang.database.models import EventRecord
+    from lanxang.knowledge.queries import KnowledgeQueries
+
+    now = datetime(2026, 12, 1, 12)
+    with Session(temp_db) as session:          # every caller (chat tool, `lanxang history`) gets the change, not samples
+        session.add(EventRecord(event_type="atlas.proxmox.changes_detected", source="x", payload="{}",
+                                created_at=now - timedelta(days=2)))
+        session.add_all([EventRecord(event_type="atlas.host.sample", source="x", payload="{}",
+                                     created_at=now - timedelta(minutes=15 * i)) for i in range(30)])
+        session.commit()
+
+    query = KnowledgeQueries()
+    assert [e.event_type for e in query.recent_events()] == ["atlas.proxmox.changes_detected"]
+    assert len(query.recent_events(5, samples=True)) == 5
+    assert {e.event_type for e in query.recent_events(50, only=["atlas.host.sample"])} == {"atlas.host.sample"}

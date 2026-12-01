@@ -109,6 +109,7 @@ def test_check_row_and_timeline():
     from datetime import timedelta, timezone
     aware = timeline([(datetime(2020, 1, 2, 10, 30, tzinfo=timezone(timedelta(hours=1))), "Aware", "", "ok")])
     assert 'datetime="2020-01-02T09:30:00Z"' in aware and "09:30" in aware   # normalised to UTC, no "+00:00Z"
+    assert 'data-when="stamp"' in aware            # the page script redraws it in the viewer's zone (first visit: no cookie)
     assert timeline([]) == ""
 
 

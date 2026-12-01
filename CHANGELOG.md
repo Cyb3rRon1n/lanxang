@@ -72,6 +72,34 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   Services copy no longer assumes Cloudflare, CrowdSec or Authelia; the login badge names Authelia only when
   `posture.auth_middleware` is Authelia.
 - The chat's `get_posture` listed no routes as unprotected; it now lists every route without a login in front.
+- Activity reaches back again: host samples (one per scan) no longer fill the page's 300-event window, and they sit
+  with the routine scans instead of under **Important**. The chat's `get_recent_events` and `lanxang history` leave
+  them out too. Activity and Home's Recent activity no longer print
+  internal source names (`HostSample`, `ProxmoxScan`).
+- Exposure: "Via VPN" is purple, no longer a second green next to "Inbound". A lane whose collector is quiet says
+  "last reading 2 h ago", "last reading failed", or (no reading at all) "last traffic seen 2 h ago" instead of "no
+  recent data" over numbers it still shows. The
+  Ingress and VPN egress tiles, cloudflared ("tunnel") and gluetun ("VPN gateway") carry plain-word subtitles, and
+  the "1 hour" window is now "Last 60 min" so it can't be mistaken for "This hour".
+- Trends' storage "full in" date is worked out from all the stored history (30 days), whatever window is shown, and
+  needs at least 3 days of it and a rise of a point or more; before that it says "not enough history yet" instead of
+  projecting a date from a few hours.
+- Home's "Since you were here" times follow the viewer's own time zone on a first visit too (they were UTC until the
+  browser had reported its zone).
+- Home's Security trends card says "No traffic counted yet" in one line instead of a whole empty-state block.
+- Services: a machine that stopped answering shows the same orange "!" under Other machines as in the device tree
+  (it was a red cross there), and kinds read "Computer", "Container host", "Virtual machine" instead of internal
+  codes (`workstation`, `container-host`, `vm`, `lxc`).
+- Overview: the box that also lists Proxmox guests is "Containers and Proxmox guests"; "13 LAN hosts" (which read
+  like a different count from Devices) is now "13 watched machines", the `map.hosts` entries, linking to Services'
+  Machines list; the raw snapshot folds under "Advanced: raw snapshot".
+- Alerts: the mute length follows the button ("Mute this device for [1 day]").
+- Coverage: a source with bad days shows its last failure ("last failed Sun 18:45: login timed out") and a "Check
+  <source> in Setup" link, not just "N bad days".
+- A new device's page shows the same suggestions as the Devices list: the suggested name and kind (filled in only
+  while nobody has chosen them, marked "Suggested; Save to keep it"; otherwise shown as "Lanxang suggests: ..."), and the clues line (maker, Wi-Fi, what it says it is). Its
+  Merge and Connected-to pickers are sorted by name, show each device's IP, and Merge lists Triage's likely
+  duplicate first.
 
 ## 1.6.0 - 2026-11-25
 

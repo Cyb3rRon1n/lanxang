@@ -76,7 +76,7 @@ def test_device_page_split_only_with_several_sightings_and_merge_targets():
 
     single = render_device_page(device(1, "pixel"), [device(1, "pixel"), device(2, "router")])
     assert "/split" not in single
-    assert '<option value="2">router</option>' in single
+    assert '<option value="2">router · 192.168.50.2</option>' in single
     assert '<option value="1">' not in single
     assert 'id="edit"' in single and 'data-form="edit"' in single
     assert 'onsubmit="this.querySelector(\'[data-form]\').click(); return false"' in single
@@ -96,8 +96,8 @@ def test_device_page_connection_and_uplink_fields():
 
     assert 'name="connection">' in html and '<option value="wired" selected>Wired</option>' in html
     assert 'name="uplink">' in html and '<option value="">Router / not set</option>' in html
-    assert '<option value="2" selected>switch</option>' in html and '<option value="3">nas</option>' in html
-    assert '<option value="4">phone</option>' not in html.split('name="uplink"')[1].split("</select>")[0]
+    assert '<option value="2" selected>switch · 192.168.50.2</option>' in html and '<option value="3">nas · 192.168.50.3</option>' in html
+    assert '<option value="4">' not in html.split('name="uplink"')[1].split("</select>")[0]
     assert '<option value="1"' not in html.split('name="uplink"')[1].split("</select>")[0]
 
     start = html.index('data-original="') + len('data-original="')
@@ -126,7 +126,7 @@ def test_device_page_uplink_choices_include_the_router_regardless_of_kind():
     html = render_device_page(dev, [dev, router])
     uplink_options = html.split('name="uplink"')[1].split("</select>")[0]
 
-    assert '<option value="2">router</option>' in uplink_options
+    assert '<option value="2">router · 192.168.50.2</option>' in uplink_options
 
 
 def test_actions_script_diffs_connection_and_uplink():
@@ -215,7 +215,7 @@ def test_device_page_danger_zone_merge_starts_unchosen_and_confirms_in_page():
     html = render_device_page(dev, [dev, other])
     zone = html.split('class="card danger-zone"')[1]
 
-    assert '<option value="" selected disabled>Choose a device\u2026</option><option value="2">router</option>' in zone
+    assert '<option value="" selected disabled>Choose a device\u2026</option><option value="2">router · 192.168.50.2</option>' in zone
     assert '<button type="button" class="danger" id="merge-ask" disabled>Merge\u2026</button>' in zone
     confirm = zone.split('id="merge-confirm"')[1].split("</section>")[0]
     assert 'role="group" aria-label="Confirm merge" hidden>' in zone and "alertdialog" not in html
@@ -292,6 +292,8 @@ def test_source_card_day_strip_and_failing():
     unifi = html.split("UniFi</b>")[1].split("</article>")[0]
 
     assert "2 bad days" in unifi and 'aria-label="5 of 7 days ok"' in unifi
+    assert "last failed" in unifi and "bad gateway" in unifi                # the reason, not just a count
+    assert '<a href="/settings#unifi">Check UniFi in Setup</a>' in unifi
 
     data["runs"]["unifi"] = data["week"]("unifi", bad=(6,), error="login timed out")
     data["sources"] = latest(data["runs"])
@@ -347,3 +349,34 @@ def test_headline_never_all_clear_while_a_source_is_failing():
 
     assert 'class="hero cov-head attention"' in html
     assert "UniFi is failing, so some devices may be missing" in html
+
+
+def test_device_page_pickers_sort_by_name_show_ip_and_put_likely_duplicates_first():
+
+    dev = device(1, "pc", kind="server")
+    others = [device(2, "zeta", kind="network"), device(3, "alpha", kind="network"),
+              device(4, "pc-wifi", suggested_merge_id=1), device(5, "beta")]
+    html = render_device_page(dev, [dev] + others)
+
+    merge = html.split('id="merge-into"')[1].split("</select>")[0]
+    assert '<optgroup label="Likely the same device"><option value="4">pc-wifi · 192.168.50.4</option></optgroup>' in merge
+    rest = merge.split("</optgroup>")[1]
+    assert [rest.index(f'value="{i}"') for i in (3, 5, 2)] == sorted(rest.index(f'value="{i}"') for i in (3, 5, 2))
+    uplink = html.split('name="uplink"')[1].split("</select>")[0]
+    assert uplink.index("alpha") < uplink.index("zeta")
+
+
+def test_device_page_shows_identify_hints_like_the_list():
+
+    dev = device(7, "192.168.50.7")
+    hint = {"name": "Living room TV", "kind": "tv", "clues": {"maker": "Example Electronics"}}
+    html = render_device_page(dev, [dev], hint=hint)
+
+    assert 'id="dev-name" name="name" value="Living room TV"' in html and "Suggested" in html
+    assert '<option value="tv" selected>' in html and "made by <b>Example Electronics</b>" in html
+    named = render_device_page(device(8, "my-tv"), [device(8, "my-tv")], hint=hint)
+    assert 'value="my-tv"' in named                              # a name someone chose is never replaced
+    assert '<option value="tv" selected>' not in named and '<option value="other" selected>' in named
+    assert "Lanxang suggests: TV or streamer" in named and "Save to keep it" not in named   # shown, not pre-selected
+    kinded = device(9, "192.168.50.9", kind="server")
+    assert '<option value="server" selected>' in render_device_page(kinded, [kinded], hint=hint)

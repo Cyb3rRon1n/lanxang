@@ -44,8 +44,9 @@ def _downsample(points):
     return [points[int(i * step)] for i in range(MAX_POINTS)]
 
 
-def _chart(title, series, since, now, unit="%", ymax=100.0, thresholds=(75, 90), growth=False):
-    """series: [(label, [(time, value)])] - first series drives the numbers shown."""
+def _chart(title, series, since, now, unit="%", ymax=100.0, thresholds=(75, 90), growth=None):
+    """series: [(label, [(time, value)])] - first series drives the numbers shown. growth: the [(time, value)]
+    history the "full in" estimate uses (the whole stored history, not just the window shown); None: no estimate."""
 
     series = [(label, [(t, v) for t, v in pts if v is not None]) for label, pts in series]
     main = series[0][1] if series else []
@@ -73,7 +74,7 @@ def _chart(title, series, since, now, unit="%", ymax=100.0, thresholds=(75, 90),
     fmt = (lambda v: f"{v:.0f}{unit}") if unit else (lambda v: f"{v:.0f}")
     legend = ("<div class=\"legend\">" + "".join(f'<i style="background:{COLORS[i % len(COLORS)]}"></i>{_esc(l)}'
                                                   for i, (l, _) in enumerate(series)) + "</div>") if len(series) > 1 else ""
-    grow = _growth(main) if growth else ""
+    grow = _growth([(t, v) for t, v in growth if v is not None]) if growth is not None else ""
 
     return (f'<div class="chart"><h3>{_esc(title)}<span class="now">{fmt(values[-1])}</span></h3>'
             f'<svg viewBox="0 0 300 70" preserveAspectRatio="none" role="img" aria-label="{_esc(title)}">{guides}{lines}</svg>'
@@ -82,17 +83,19 @@ def _chart(title, series, since, now, unit="%", ymax=100.0, thresholds=(75, 90),
 
 
 def _growth(points):
-    """Least-squares slope (%/day) -> 'full in ~N days' when there is enough history and it is rising."""
+    """Least-squares slope (%/day) -> 'full in ~N days' only with 3+ days of history and a real rise (a point or
+    more over the span); a few hours' wobble would otherwise give a confident, wrong date."""
 
-    if len(points) < 6 or (points[-1][0] - points[0][0]) < timedelta(hours=6):
-        return '<div class="grow muted">growth: needs a few more hours of history</div>'
+    span = (points[-1][0] - points[0][0]).total_seconds() / 86400 if points else 0
+    if len(points) < 6 or span < 3:
+        return '<div class="grow muted">full date: not enough history yet (needs 3 days)</div>'
     t0 = points[0][0]
     xs = [(t - t0).total_seconds() / 86400 for t, _ in points]
     ys = [v for _, v in points]
     mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
     den = sum((x - mx) ** 2 for x in xs)
     slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den if den else 0
-    if slope <= 0.01:
+    if slope <= 0.01 or slope * span < 1:
         return '<div class="grow muted">not growing</div>'
     days = (100 - ys[-1]) / slope
     soon = days < 60
@@ -105,11 +108,27 @@ def _pct(used, total):
     return used / total * 100 if used is not None and total else None
 
 
-def render_trends_page(samples, scans, window, now, host_name="this host", node_names=None, longer=None):
+def _storage_series(samples, scans, node_names):
+    """{label: [(time, % used)]}: storage_paths from host samples, ZFS pools from Proxmox scans."""
+
+    series = {label: [(t, p.get("storage", {}).get(label)) for t, p in samples]
+              for label in sorted({k for _, p in samples for k in p.get("storage", {})})}
+    for t, p in scans:
+        for n in p.get("nodes", []):
+            if "maxmem" not in n:
+                continue
+            for z in n.get("zfs", []):
+                series.setdefault(f"{(node_names or {}).get(n['name'], n['name'])} {z['name']}", []).append(
+                    (t, _pct(z.get("alloc"), z.get("size"))))
+    return series
+
+
+def render_trends_page(samples, scans, window, now, host_name="this host", node_names=None, longer=None, history=None):
     """
     samples: [(time, atlas.host.sample payload)]; scans: [(time, atlas.proxmox.scan.completed payload)],
     both oldest first and already limited to the window. longer: a longer window key that has enough
-    history, suggested when this one doesn't.
+    history, suggested when this one doesn't. history: (samples, scans) over the longest window, for the storage
+    "full in" estimate, so a 24 h view still forecasts from weeks of data; None: the window's own.
     """
 
     since = now - timedelta(days=WINDOWS[window])
@@ -124,7 +143,7 @@ def render_trends_page(samples, scans, window, now, host_name="this host", node_
             + "</div></section>") if samples else ""
 
     node_points = {}
-    pools, guests = {}, {}
+    guests = {}
     for t, p in scans:
         for n in p.get("nodes", []):
             if "maxmem" not in n:
@@ -133,8 +152,6 @@ def render_trends_page(samples, scans, window, now, host_name="this host", node_
             d["cpu"].append((t, (n.get("cpu") or 0) * 100))
             d["mem"].append((t, _pct(n.get("mem"), n.get("maxmem"))))
             d["disk"].append((t, _pct(n.get("disk"), n.get("maxdisk"))))
-            for z in n.get("zfs", []):
-                pools.setdefault(f"{(node_names or {}).get(n['name'], n['name'])} {z['name']}", []).append((t, _pct(z.get("alloc"), z.get("size"))))
         for g in p.get("guests", []):
             if g.get("template") or g.get("status") != "running":
                 continue
@@ -148,11 +165,10 @@ def render_trends_page(samples, scans, window, now, host_name="this host", node_
                     + _chart("Root disk", [("disk", d["disk"])], since, now) + "</div></section>"
                     for name, d in node_points.items())
 
-    storage_series = {label: [(t, p.get("storage", {}).get(label)) for t, p in samples]
-                      for label in sorted({k for _, p in samples for k in p.get("storage", {})})}
-    storage_series.update(pools)
+    storage_series = _storage_series(samples, scans, node_names)
+    forecast = _storage_series(*history, node_names) if history else storage_series
     storage = ('<section class="tcard"><h2>Storage growth</h2><div class="tgrid">' + "".join(
-        _chart(label, [(label, pts)], since, now, growth=True) for label, pts in storage_series.items())
+        _chart(label, [(label, pts)], since, now, growth=forecast.get(label, pts)) for label, pts in storage_series.items())
         + "</div></section>") if storage_series else ""
 
     cont = [(t, p["containers"]) for t, p in samples if p.get("containers")]

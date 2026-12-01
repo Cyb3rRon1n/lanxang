@@ -236,13 +236,21 @@ def _ask_device(device, hint=None):
     return ask_item(question, name)
 
 
-def _name_and_kind(device, hint):
-    """The name box (filled with the suggestion while the name is still just the IP) and a kind picker."""
+def _suggested(device, hint):
+    """(name, kind) to fill in: the identify suggestion only where nobody has chosen yet - the name while it is still
+    the IP, the kind while the name is unset and the kind is still "other". A choice someone made is never replaced."""
 
-    name = device["name"]
-    if hint and hint["name"] and name in (device.get("ip"), "", None):
-        name = hint["name"]
-    kind = (hint or {}).get("kind") or device["kind"]
+    hint = hint or {}
+    unnamed = device["name"] in (device.get("ip"), "", None)
+    name = hint.get("name") if unnamed and hint.get("name") else device["name"]
+    kind = hint.get("kind") if unnamed and device["kind"] == "other" and hint.get("kind") else device["kind"]
+    return name, kind
+
+
+def _name_and_kind(device, hint):
+    """The name box and kind picker, filled with the suggestion where nobody has chosen yet (_suggested)."""
+
+    name, kind = _suggested(device, hint)
     options = "".join(f'<option value="{k}"{" selected" if k == kind else ""}>{_esc(KIND_NAMES.get(k, k))}</option>'
                       for k in KINDS)
     label = _esc(device["ip"] or device["name"])
@@ -384,6 +392,7 @@ DEVICE_STYLE = """
 .dform .full { grid-column:1 / -1; }
 .dform label.check { display:flex; gap:8px; align-items:center; color:var(--text); font-size:.875rem; margin-top:12px; }
 .dform .hint { font-size:.75rem; color:var(--muted); }
+.card > .clues { font-size:.8125rem; color:var(--muted); margin:0 0 12px; }
 .dform .actions { margin-top:12px; }
 @media (max-width: 700px) { .dform { grid-template-columns:1fr; } }
 .danger-zone { border-color:var(--bad-line); }
@@ -437,7 +446,14 @@ def _status_header(device, wired):
     return f'<div class="card dhead"><div class="facts">{"".join(facts)}{model}</div>{button}{_ask_device(device)}</div>'
 
 
-def render_device_page(device, devices, ports=None, wiring=None, suggestion=None):
+def _choice(other, selected=False):
+    """A device in a picker: its name and IP, so two "android-..." entries can be told apart."""
+    label = other["name"] + (f" · {other['ip']}" if other.get("ip") and other["ip"] != other["name"] else "")
+    return f'<option value="{other["id"]}"{" selected" if selected else ""}>{_esc(label)}</option>'
+
+
+def render_device_page(device, devices, ports=None, wiring=None, suggestion=None, hint=None):
+    """hint: identify.gather()'s entry for this device (new devices): suggested name and kind, and the clues."""
 
     # The form edits the stored value, which is "unknown" whenever the shown one is a guess.
     connection = "unknown" if device["connection_guessed"] else device["connection"]
@@ -451,12 +467,16 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
         return any(sighting.get("source") == "lan" and (sighting.get("detail") or {}).get("gateway") is True
                    for sighting in other.get("sightings", []))
 
-    uplinks = "".join(
-        f"<option value=\"{other['id']}\"{' selected' if other['id'] == device['uplink_id'] else ''}>{_esc(other['name'])}</option>"
-        for other in devices
-        if other["id"] != device["id"] and (other["kind"] in ("network", "server")
-                                             or other["id"] == device["uplink_id"] or is_router(other))
-    )
+    by_name = sorted((other for other in devices if other["id"] != device["id"]), key=lambda d: str(d["name"]).lower())
+    uplinks = "".join(_choice(other, other["id"] == device["uplink_id"]) for other in by_name
+                      if other["kind"] in ("network", "server") or other["id"] == device["uplink_id"] or is_router(other))
+    # the identify suggestion fills only what nobody has chosen (as on Devices); otherwise it is just shown
+    name, kind = _suggested(device, hint)
+    note = '<div class="hint">Suggested; Save to keep it</div>'
+    hint_kind = (hint or {}).get("kind")
+    kind_note = (note if kind != device["kind"] else
+                 f'<div class="hint">Lanxang suggests: {_esc(KIND_NAMES.get(hint_kind, hint_kind))}</div>'
+                 if hint_kind and hint_kind != kind else "")
     guess = '<div class="hint">Guessed wireless</div>' if device["connection_guessed"] else ""
 
     def field(label, name, control, full=False):
@@ -465,8 +485,9 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
     form = (
         f"<form id=\"edit\" class=\"dform\" data-original=\"{original}\" "
         "onsubmit=\"this.querySelector('[data-form]').click(); return false\">"
-        + field("Name", "name", f"<input id=\"dev-name\" name=\"name\" value=\"{_esc(device['name'])}\">")
-        + field("Kind", "kind", f"<select id=\"dev-kind\" name=\"kind\">{_options(KINDS, device['kind'], KIND_NAMES)}</select>")
+        + field("Name", "name", f"<input id=\"dev-name\" name=\"name\" value=\"{_esc(name)}\">{note if name != device['name'] else ''}")
+        + field("Kind", "kind", f"<select id=\"dev-kind\" name=\"kind\">{_options(KINDS, kind, KIND_NAMES)}</select>"
+                + kind_note)
         + field("State", "state", f"<select id=\"dev-state\" name=\"state\">{_options(STATES, device['state'])}</select>")
         + field("Connection", "connection",
                 f"<select id=\"dev-connection\" name=\"connection\">{_options(CONNECTIONS, connection)}</select>{guess}")
@@ -492,8 +513,12 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
         for sighting in device["sightings"]
     )
 
-    others = "".join(f"<option value=\"{other['id']}\">{_esc(other['name'])}</option>"
-                     for other in devices if other["id"] != device["id"])
+    # likely the same device first: Triage's merge suggestion, either way round
+    same = [other for other in by_name if device["id"] == other.get("suggested_merge_id")
+            or other["id"] == device.get("suggested_merge_id")]
+    others = (('<optgroup label="Likely the same device">' + "".join(map(_choice, same)) + "</optgroup>"
+               + '<optgroup label="All devices">' if same else "")
+              + "".join(_choice(other) for other in by_name if other not in same) + ("</optgroup>" if same else ""))
     # Merge deletes this device, so: nothing chosen at first, and an in-page "are you sure" (no browser dialogs).
     danger = (
         '<section class="card danger-zone"><h2>Danger zone</h2>'
@@ -511,7 +536,7 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
 
     body = (
         DEVICE_STYLE + _status_header(device, _wired(wiring_node(device, wiring))) + _login_hint(suggestion)
-        + f"<div class=\"card\"><h2>Details</h2>{form}</div>"
+        + f"<div class=\"card\"><h2>Details</h2>{_clues(device, hint) if hint else ''}{form}</div>"
         + _open_ports(ports) +
         "<div class=\"card\"><h2>Where Lanxang saw it</h2><div class=\"table-wrap\"><table><thead><tr><th>Source</th>"
         + ("<th>ID</th>" if ids else "") + "<th>IP</th>"
@@ -534,6 +559,7 @@ def _login_hint(suggestion):
 
 
 SOURCE_NAMES = {"lan": "LAN scan", "unifi": "UniFi", "proxmox": "Proxmox", "snmp": "Switches (SNMP)"}
+SETUP_CARDS = {"unifi": "unifi", "proxmox": "proxmox", "snmp": "switches"}     # source -> its card on /settings
 
 COVERAGE_STYLE = """
 <style>
@@ -577,6 +603,14 @@ def _source_card(latest, runs, now, display):
         pill = "ok"
 
     error = f'<p class="err">{_esc(latest["error"] or "the last run failed")}</p>' if not latest["ok"] else ""
+    if bad and latest["ok"]:            # recovered, but say why the bad days were bad
+        failed = next((run for run in reversed(runs) if not run["ok"]), None)
+        if failed:
+            error = (f'<p class="err">last failed {_when(failed["started_at"])}: '
+                     f'{_esc(failed["error"] or "no reason recorded")}</p>')
+    card = SETUP_CARDS.get(latest["source"])
+    if error and card:
+        error += f'<p><a href="/settings#{card}">Check {_esc(source_name(latest["source"]))} in Setup</a></p>'
 
     return (f'<article class="src {"" if pill == "ok" else "warn"}"><b>{_esc(source_name(latest["source"]))}</b>'
             f'<span class="pill">{_esc(pill)}</span>'

@@ -274,3 +274,9 @@ def test_page_script_browser_zone_uses_the_viewers_clock():
     got = run_times({"clock": "12h", "datefmt": "dmy", "tz": "browser"}, STAMPS[:2], browser_tz=NY)
     assert got == [["28/10/2026", "28/10/2026 3:05 PM"], ["3:05 PM", "28/10/2026 3:05 PM"]]
     assert run_times({}, STAMPS[:1])[0] == ["2026-10-28", "2026-10-28 19:05"]          # no attributes: defaults
+
+
+def test_page_script_stamp_mode_matches_the_home_timeline():
+    stamps = [["2026-10-28T19:05:00Z", "stamp"], ["2026-11-17T11:58:00Z", "stamp"]]
+    got = run_times({"tz": "browser"}, stamps, browser_tz=NY)
+    assert [text for text, _ in got] == ["2026-10-28 15:05", "06:58"]    # the date only when it isn't today

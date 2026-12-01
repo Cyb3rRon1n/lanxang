@@ -39,6 +39,17 @@ def _fresh(statuses, name, now):
     return bool(status and status["ok"] and now - status["updated_at"] <= STALE_AFTER)
 
 
+def _reading(statuses, *names, traffic=()):
+    """What a quiet lane can still say: {"read_at": newest good reading (ISO) or None, "failed": the collector's
+    latest reading failed, "traffic_at": with no reading at all, the hour of the band's newest recorded traffic}.
+    The store keeps only each collector's latest reading, so a failed one has no "last good" time to show."""
+    found = [statuses[n] for n in names if statuses.get(n)]
+    good = [st["updated_at"] for st in found if st["ok"]]
+    hours = [f["hour"] for f in traffic] if not found else []
+    return {"read_at": max(good).isoformat() if good else None, "failed": bool(found) and not good,
+            "traffic_at": max(hours).isoformat() if hours else None}
+
+
 def _strip(statuses, routes, review, now):
 
     tunnel = statuses.get("tunnel")
@@ -82,12 +93,13 @@ def _strip(statuses, routes, review, now):
                      ("review", "Check", top[0]["detail"] + more) if issues else
                      ("ok", "OK", f"DHCP: {servers} · gateway MAC unchanged"))
 
-    item = lambda key, label, state_value_detail: {"key": key, "label": label, "state": state_value_detail[0],
-                                                    "value": state_value_detail[1], "detail": state_value_detail[2]}
+    item = lambda key, label, state_value_detail, hint="": {"key": key, "label": label, "state": state_value_detail[0],
+                                                             "value": state_value_detail[1], "detail": state_value_detail[2],
+                                                             "hint": hint}
 
     return [
-        item("ingress", "Ingress", ingress),
-        item("vpn", "VPN egress", vpn),
+        item("ingress", "Ingress", ingress, "how visitors get in"),
+        item("vpn", "VPN egress", vpn, "traffic sent out via the VPN"),
         item("exposure", "Exposure", ("ok" if routes else "unknown", _n(len(reachable), "public route"),
                                       (f"{len(unknown)} can't tell yet · " if unknown else "")
                                       + f"{len(open_)} without a login in front")),
@@ -141,7 +153,7 @@ def build_posture(store, now, window="24h"):
     authed = sum(r["protection"] == "authelia" for r in exposed)
     tunnel_ok = _fresh(statuses, "tunnel", now)
     chain = [("in:internet", "Internet", "visitors"), ("in:cloudflare", "Cloudflare", "DNS + proxy"),
-             ("in:tunnel", "cloudflared", _n(statuses.get('tunnel', {}).get('detail', {}).get('connections', 0), "connection")),
+             ("in:tunnel", "cloudflared", "tunnel · " + _n(statuses.get('tunnel', {}).get('detail', {}).get('connections', 0), "connection")),
              ("in:traefik", "Traefik", _n(len(routes), "route")), ("in:auth", "Login in front", _n(authed, "route"))]
     for i, (node_id, label, sub) in enumerate(chain):
         nodes.append(_node(node_id, label, sub, "inbound", i * COL, y,
@@ -204,18 +216,19 @@ def build_posture(store, now, window="24h"):
     gluetun = statuses.get("gluetun") or {}
     vpn_state = next(s["state"] for s in strip_items if s["key"] == "vpn")
     nodes += [_node("vpn:members", "VPN clients", "qBittorrent etc.", "vpn", 0, vpn_y),
-              _node("vpn:gluetun", "gluetun", _fmt_bytes(vpn_bytes), "vpn", COL + 40, vpn_y),
+              _node("vpn:gluetun", "gluetun", "VPN gateway · " + _fmt_bytes(vpn_bytes), "vpn", COL + 40, vpn_y),
               _node("vpn:exit", "VPN exit", gluetun.get("detail", {}).get("exit_ip", "unknown"), "vpn",
                     2 * COL + 120, vpn_y, state=vpn_state, w=260)]
     edges += [_edge("vpn:members", "vpn:gluetun"), _edge("vpn:gluetun", "vpn:exit", vpn_bytes, vpn_state)]
 
     bands = [
         {"id": "inbound", "label": "Inbound · public", "y": BANDS["inbound"] - 30, "h": 2 * ROW + 40,
-         "stale": not _fresh(statuses, "tunnel", now) and not _fresh(statuses, "routes", now)},
+         "stale": not _fresh(statuses, "tunnel", now) and not _fresh(statuses, "routes", now),
+         **_reading(statuses, "tunnel", "routes")},
         {"id": "direct", "label": "Outbound · direct", "y": y0 - 30, "h": rows * ROW + 40,
-         "stale": not _fresh(statuses, "conntrack", now)},
+         "stale": not _fresh(statuses, "conntrack", now), **_reading(statuses, "conntrack", traffic=direct)},
         {"id": "vpn", "label": "Outbound · via VPN", "y": vpn_y - 30, "h": ROW + 40,
-         "stale": not _fresh(statuses, "gluetun", now)},
+         "stale": not _fresh(statuses, "gluetun", now), **_reading(statuses, "gluetun", traffic=[f for f in flows if f["band"] == "vpn"])},
     ]
 
     return {"generated_at": now.isoformat(), "window": window, "enabled": bool(statuses), "strip": strip_items,

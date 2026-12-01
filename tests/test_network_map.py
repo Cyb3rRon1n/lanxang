@@ -147,3 +147,20 @@ def test_counts_say_one_thing_and_many_things():
     assert plural(1, "low battery", "low batteries") == "1 low battery" and plural(2, "low battery", "low batteries") == "2 low batteries"
     from lanxang.posture.model import _n
     assert _n(1, "service") == "1 service" and _n(3, "route") == "3 routes"
+
+
+def test_services_tree_uses_kind_names_and_one_state_rule_for_quiet_machines():
+
+    topo = collect_topology(LanxangConfig(), docker_client=_docker())
+    topo["lan"] = [{"name": "printer", "address": "192.0.2.30", "reachable": False}]
+    graph = {"nodes": [{"data": {"id": "internet", "label": "Internet"}},
+                       {"data": {"id": "d1", "label": "printer", "device_id": 1, "status": "quiet", "kind": "container-host"}},
+                       {"data": {"id": "d2", "label": "desk", "device_id": 2, "status": "seen", "kind": "workstation"}}],
+             "edges": [{"data": {"source": "internet", "target": "d1"}}, {"data": {"source": "internet", "target": "d2"}}]}
+
+    page = render_network_page(topo, ROUTES, graph, CHECKED)
+    assert '<span class="kind">Container host</span>' in page and '<span class="kind">Computer</span>' in page
+    assert ">container-host<" not in page and ">workstation<" not in page
+    assert '<section class="nlane" id="machines">' in page          # Overview's "watched machines" links here
+    machines = page[page.index("Other machines"):]
+    assert '<span class="dot warn"></span>printer' in machines        # the same "!" as the tree, not a red cross

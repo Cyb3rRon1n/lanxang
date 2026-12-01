@@ -9,6 +9,7 @@ the device graph and the exposure evidence (lanxang.posture.exposure.evidence).
 import re
 
 from lanxang.posture.exposure import count, evidence as no_evidence, most_exposed, ports_exposure, route_exposure
+from lanxang.web.devices_pages import KIND_NAMES
 from lanxang.web.icons import icon
 from lanxang.web.render import _esc, ask_chips, plural, render_page, when
 
@@ -144,7 +145,8 @@ def _tree(graph):
         label = _esc(d.get("label") or node_id)
         if d.get("device_id") is not None:
             label = f'<a href="/devices/{int(d["device_id"])}">{label}</a>'
-        kind = f'<span class="kind">{_esc(d["kind"])}</span>' if d.get("kind") and d["kind"] != "other" else ""
+        kind = (f'<span class="kind">{_esc(KIND_NAMES.get(d["kind"], d["kind"]))}</span>'
+                if d.get("kind") and d["kind"] != "other" else "")
         order = sorted(kids.get(node_id, []), key=lambda k: str(nodes.get(k, {}).get("label")))
         # devices nobody named yet (label is still a bare IP) fold into one line so the tree stays short
         unnamed = [k for k in order if UNNAMED.match(str(nodes.get(k, {}).get("label", ""))) and not kids.get(k)]
@@ -180,6 +182,9 @@ def _home_why(evidence):
     return "the router's port forwards (UniFi console) have none for it."
 
 
+GUEST_KINDS = {"qemu": "vm", "lxc": "lxc"}      # Proxmox guest type -> device kind, for KIND_NAMES
+
+
 def auth_label(middleware):
     """The forward-auth middleware's name as people know it: Authelia only when it is Authelia."""
     return "Authelia" if "authelia" in str(middleware or "").lower() else ""
@@ -211,9 +216,10 @@ def render_network_page(topology, routes, graph, evidence=None, auth_name="authe
         f'<p class="why">{plural(total, "container")}, {total - down} healthy — grouped above</p></div>'
         + ('<div class="machine"><h3>Proxmox guests</h3><ul>' + "".join(
             f'<li><span class="dot {"ok" if g["status"] == "running" else "down"}"></span>{_esc(g["name"])}'
-            f' <span class="kind">{_esc(g.get("type", ""))}</span></li>' for g in guests) + "</ul></div>" if guests else "")
+            f' <span class="kind">{_esc(KIND_NAMES.get(GUEST_KINDS.get(g.get("type"), ""), g.get("type", "")))}</span></li>' for g in guests) + "</ul></div>" if guests else "")
+        # not answering = "quiet", the orange "!" the device tree below uses for the same machine
         + ('<div class="machine"><h3>Other machines</h3><ul>' + "".join(
-            f'<li><span class="dot {"ok" if h["reachable"] else "down"}"></span>{_esc(h["name"])}'
+            f'<li><span class="dot {"ok" if h["reachable"] else "warn"}"></span>{_esc(h["name"])}'
             f' <span class="kind">{_esc(h.get("role") or h["address"])}</span></li>' for h in lan) + "</ul></div>" if lan else "")
     )
 
@@ -262,7 +268,7 @@ def render_network_page(topology, routes, graph, evidence=None, auth_name="authe
            + (f', {routes_by["unknown"]} Lanxang can\'t tell yet' if routes_by["unknown"] else "")
            + '.</p>' if routes else "")
         + lanes_html
-        + '<section class="nlane"><h2>' + icon("server") + 'Machines</h2><div class="machines">' + machines + "</div></section>"
+        + '<section class="nlane" id="machines"><h2>' + icon("server") + 'Machines</h2><div class="machines">' + machines + "</div></section>"
         + '<section class="nlane"><h2>' + icon("plug") + 'Devices by connection</h2>' + _tree(graph) + "</section>"
     )
 
