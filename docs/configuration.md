@@ -113,9 +113,12 @@ isn't in the facts it was given (the alerts, the devices and the access counts),
 would without the analyst. The fast checks (uptime, UPS, posture watch) and anything run by hand always send at
 once. A delivery that fails stays queued and is retried on the next pass; retried alerts are not re-checked against
 quiet hours. The daily and weekly summaries are never queued; the daily summary gets the analyst's brief on top,
-with the plain summary kept underneath.
+with the plain summary kept underneath. The daily brief is also told which problems you marked **This is expected**
+on the Alerts page, with your reason, whether one was seen in the last day and whether it ends within 3 days; it
+treats them as normal and asks "still expected?" near the end. Your reason is data for the model, never
+instructions, and like an alert title it counts as a known fact when the brief is checked.
 
-**Privacy.** The alert text, the names and addresses of the devices involved, and access counts (by service and
+**Privacy.** The alert text, your *expected* reasons, the names and addresses of the devices involved, and access counts (by service and
 country, and failed sign-ins per app; no visitor addresses or names) are sent to the configured model. With
 `provider: anthropic` that leaves your network; with Ollama it stays on your own machine.
 
@@ -354,6 +357,7 @@ The web page's **Alerts** tab lists everything the checks below find: *Needs act
 
 - **Acknowledge**: you've seen it. It moves down the list and off the Home page; a one-off finding is cleared.
 - **Mute this alert / this device** (1 day, 7 days or always): no more messages about it - when the alert is about a device, about anything on that device - but it stays listed. *Muted* at the top of the page lists them, each with *Unmute*.
+- **This is expected** (7, 30 or 90 days, with a one-line reason of up to 120 characters, such as "the NAS powers off at night"): the same as Mute for that long (its whole device, when the alert is about one), and that alert's row shows *expected: your reason*. Only the alert you marked is labelled expected, for you and the AI; other alerts on the same device are just muted. Dates use `notify.timezone` (UTC when unset). The daily summary's brief and the chat's alerts tool see the reason ("expected, per you on 2026-11-20"), so the AI treats it as normal and only mentions it when something about it changes. *Muted* lists these as *expected until date: reason* with *Remove*, and flags the ones ending within 3 days ("ending soon - still expected?"). There is no "always": when it ends the alert messages again if the problem comes back, so a stale "normal" never hides a real change for good. To change the reason, remove it and add it again.
 - **Pause alerts** (1 hour, 4 hours or a day) for maintenance: nothing is sent, problems are still recorded, and a banner shows until *Resume now* or the time runs out.
 
 **One alert per outage.** When a switch or access point on the cabling map goes offline, the offline devices wired behind it fold under it: one alert ("core-switch is offline - 12 devices behind it unreachable") and one message, instead of one per device. Only the topmost offline box counts, so a dead core switch doesn't also report the edge switch behind it. Switches and APs are matched to inventory devices by MAC, then IP; muting the switch mutes its outage. Without a cabling map, every important device alerts on its own as before.

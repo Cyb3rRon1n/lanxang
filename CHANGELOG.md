@@ -17,6 +17,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   whole name.
 
 ### Added
+- **This is expected** on the Alerts page: mark an alert as normal with a one-line reason for 7, 30 or 90 days. It
+  stops the messages like Mute (for the alert's device when it has one), the row shows your reason, and the daily
+  brief and the chat assistant see "expected, per you on <date>: <reason>". Rules ending within 3 days are flagged
+  "ending soon - still expected?"; when one ends, the alert messages again if the problem comes back.
 - The cabling map draws a Linux server as one box with each cable on its own port (`eno1`, `eno2`, a bond), the
   changes feed follows each port, and the CSV names it. Re-install the Updates script on the machine to get ports.
 - The Cabling page shows a back panel for every server that reports its ports (name, speed and the other end of each

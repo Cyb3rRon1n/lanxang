@@ -371,7 +371,8 @@ class AlertRecord(Base):
 
 
 class AlertQuietRecord(Base):
-    """What not to send: a muted alert (key), a muted device (device_id), or a pause of everything (key "*")."""
+    """What not to send: a muted alert (key), a muted device (device_id), or a pause of everything (key "*").
+    A mute with a reason is an *expected* rule: the owner says it is normal, and the AI is told why."""
 
     __tablename__ = "alert_quiet"
 
@@ -381,6 +382,8 @@ class AlertQuietRecord(Base):
     label: Mapped[str] = mapped_column(default="")
     until: Mapped[datetime | None] = mapped_column(default=None)      # None = always
     created_at: Mapped[datetime]
+    reason: Mapped[str] = mapped_column(default="")                   # "" = a plain mute
+    alert_key: Mapped[str] = mapped_column(default="")                # the alert an expected rule was made on
 
 
 class UpdateStatusRecord(Base):

@@ -5,6 +5,7 @@ writes its own messages, tagged with the problem they are about (Text); before s
 whether that problem or its device is muted, or alerts are paused. The page always shows everything.
 """
 
+import unicodedata
 from datetime import timedelta
 
 from sqlalchemy import delete, select
@@ -17,6 +18,9 @@ from lanxang.clock import utcnow
 
 EVENT_DAYS = 7          # a one-off finding stays under "Needs action" this long
 KEEP_DAYS = 30          # resolved alerts are kept this long
+EXPECT_DAYS = (7, 30, 90)   # how long "This is expected" lasts; no "always" - the re-check is the point
+ENDING_SOON_DAYS = 3        # an expected rule this close to its end asks "still expected?"
+REASON_CHARS = 120
 
 
 class Text(str):
@@ -33,6 +37,38 @@ def issue(kind, subject, title, detail="", level="problem", href="", device_id=N
 
     return {"key": f"{kind}:{subject}", "title": title, "detail": detail, "level": level, "href": href,
             "device_id": device_id}
+
+
+def clean_reason(value):
+    """An expected rule's reason on one line: control characters become spaces, runs of spaces one; "" when empty
+    or over REASON_CHARS."""
+
+    if not isinstance(value, str):
+        return ""
+    text = " ".join("".join(" " if unicodedata.category(c).startswith("C") else c for c in value).split())
+    return text if len(text) <= REASON_CHARS else ""
+
+
+def expected_day(moment, tz):
+    """The date an expected rule shows (made on, ends) in the alerts' time zone (notify.timezone; UTC when unset)."""
+
+    from lanxang.alerts.quiet import local
+
+    return local(moment, tz).date().isoformat()
+
+
+def _alert_key(key, alert_id, event):
+    """Which alert an expected rule labels: the problem's key, or for a one-off finding (whose keys repeat) the row."""
+
+    return f"event:{alert_id}" if event else key
+
+
+def _covers(rule, key, device_id):
+    """Does this mute (or pause) silence the problem with this key / device? An expected rule silences like a mute;
+    it only *labels* the alert it was made on (alert_key)."""
+
+    return rule["key"] == "*" or bool(key and rule["key"] == key) or \
+        (device_id is not None and rule["device_id"] == device_id)
 
 
 def _row(record):
@@ -89,8 +125,9 @@ class AlertStore:
             session.commit()
         return True
 
-    def mute(self, alert_id, days, now):
-        """No messages about this problem - or its whole device when it has one - for days (0 = always)."""
+    def mute(self, alert_id, days, now, reason=""):
+        """No messages about this problem - or its whole device when it has one - for days (0 = always).
+        With a reason it is an expected rule (see expect())."""
 
         with Session(self.engine) as session:
             row = session.get(AlertRecord, alert_id)
@@ -101,9 +138,20 @@ class AlertStore:
             else:
                 rule = AlertQuietRecord(key=row.key, label=row.title)
             rule.until, rule.created_at = (now + timedelta(days=days)) if days else None, now
+            rule.reason = reason
+            rule.alert_key = _alert_key(row.key, row.id, row.event) if reason else ""
             session.add(rule)
             session.commit()
         return True
+
+    def expect(self, alert_id, reason, days, now):
+        """"This is expected": a mute with the owner's reason that ends after days; the AI sees the reason.
+        False for an unknown alert; a reason clean_reason() rejects or days outside EXPECT_DAYS raise ValueError."""
+
+        reason = clean_reason(reason)
+        if not reason or not isinstance(days, int) or isinstance(days, bool) or days not in EXPECT_DAYS:
+            raise ValueError("a reason of 1-120 characters and 7, 30 or 90 days")
+        return self.mute(alert_id, days, now, reason)
 
     def pause(self, hours, now):
 
@@ -127,17 +175,30 @@ class AlertStore:
             session.execute(delete(AlertQuietRecord).where(AlertQuietRecord.until.is_not(None),
                                                            AlertQuietRecord.until <= now))
             session.commit()
-            return [{"id": r.id, "key": r.key, "device_id": r.device_id, "label": r.label, "until": r.until}
-                    for r in session.scalars(select(AlertQuietRecord).order_by(AlertQuietRecord.created_at))]
+            rules = session.scalars(select(AlertQuietRecord).order_by(AlertQuietRecord.created_at))
+            return [{"id": r.id, "key": r.key, "device_id": r.device_id, "label": r.label, "until": r.until,
+                     "reason": r.reason or "", "since": r.created_at, "alert_key": r.alert_key or ""} for r in rules]
 
     def allowed(self, key, device_id, now):
         """Should a message about this problem go out now?"""
 
-        for rule in self.quiet(now):
-            if rule["key"] == "*" or (key and rule["key"] == key) or \
-                    (device_id is not None and rule["device_id"] == device_id):
-                return False
-        return True
+        return not any(_covers(rule, key, device_id) for rule in self.quiet(now))
+
+    def expected(self, now):
+        """Active expected rules, for the AI: title, reason, since, until, scope, whether the alert it was made on
+        was seen in the last day (seen_today) and whether they end within ENDING_SOON_DAYS (ending_soon)."""
+
+        rules = [q for q in self.quiet(now) if q["reason"]]
+        if not rules:
+            return []
+        with Session(self.engine) as session:
+            seen = {_alert_key(r.key, r.id, r.event) for r in session.scalars(select(AlertRecord).where(
+                AlertRecord.seen_at >= now - timedelta(days=1)))}
+        return [{"title": q["label"], "reason": q["reason"], "since": q["since"], "until": q["until"],
+                 "device_id": q["device_id"], "key": q["key"],
+                 "seen_today": q["alert_key"] in seen,
+                 "ending_soon": q["until"] is not None and q["until"] - now <= timedelta(days=ENDING_SOON_DAYS)}
+                for q in rules]
 
     def listing(self, now, days=7):
         """{"open": [...], "watch": [...], "resolved": [...]} - newest first; old events and rows tidied."""
@@ -151,9 +212,13 @@ class AlertStore:
             session.commit()
             rows = [_row(r) for r in session.scalars(select(AlertRecord).order_by(AlertRecord.opened_at.desc()))]
 
+        quiet = self.quiet(now)
+        expected = [q for q in quiet if q["reason"]]
+        for row in rows:                                    # the expected rule made on this alert, if any
+            mine = _alert_key(row["key"], row["id"], row["event"])
+            row["expected"] = next((q for q in expected if q["alert_key"] == mine), None)
         live = [r for r in rows if r["resolved_at"] is None]
         live.sort(key=lambda r: r["acked_at"] is not None)          # acknowledged ones sink, order kept
-        quiet = self.quiet(now)
         return {"open": [r for r in live if r["level"] == "problem"],
                 "paused_until": next((q["until"] for q in quiet if q["key"] == "*"), None),
                 "muted": [q for q in quiet if q["key"] != "*"],
