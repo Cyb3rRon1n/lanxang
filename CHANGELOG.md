@@ -81,6 +81,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   the "1 hour" window is now "Last 60 min" so it can't be mistaken for "This hour".
 - Trends' storage "full in" date needs at least 3 days of history and a rise of a point or more; before that it says
   "not enough history yet" instead of projecting a date from a few hours.
+- Home's "Since you were here" times follow the viewer's own time zone on a first visit too (they were UTC until the
+  browser had reported its zone).
 
 ## 1.6.0 - 2026-11-25
 

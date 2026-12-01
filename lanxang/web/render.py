@@ -416,6 +416,7 @@ function say(d,now,mode){
   var p=parts(d),q=parts(now),days=Math.round((Date.UTC(q.y,q.m-1,q.d)-Date.UTC(p.y,p.m-1,p.d))/86400000),min=Math.floor((now-d)/60000);
   if(mode==="clock")return hm(p);
   if(mode==="day")return days===0?"Today":days===1?"Yesterday":D[p.w]+" "+ymd(p);
+  if(mode==="stamp")return days===0?hm(p):ymd(p)+" "+hm(p);
   if(min<1)return "just now";
   if(min<60)return min+" min ago";
   if(min<360)return Math.floor(min/60)+" h ago";

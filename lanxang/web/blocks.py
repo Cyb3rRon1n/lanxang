@@ -128,7 +128,7 @@ def timeline(items, display=None):
         shown = clock.hhmm(here, display) if here.date() == today else f"{clock.day(here, display)} {clock.hhmm(here, display)}"
         state = state if state in ("ok", "attention") else "info"
         more = f' <span class="muted">{_esc(text)}</span>' if text else ""
-        rows.append(f'<li class="{state}"><time datetime="{when.replace(microsecond=0).isoformat()}Z">{_esc(shown)}</time> '
+        rows.append(f'<li class="{state}"><time datetime="{when.replace(microsecond=0).isoformat()}Z" data-when="stamp">{_esc(shown)}</time> '
                     f'<b>{_esc(title)}</b>{more}</li>')
 
     return f'<ol class="timeline">{"".join(rows)}</ol>'
