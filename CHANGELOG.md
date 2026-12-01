@@ -75,6 +75,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 - Activity reaches back again: host samples (one per scan) no longer fill the page's 300-event window, and they sit
   with the routine scans instead of under **Important**. Activity and Home's Recent activity no longer print
   internal source names (`HostSample`, `ProxmoxScan`).
+- Exposure: "Via VPN" is purple, no longer a second green next to "Inbound". A lane whose collector is quiet says
+  "last reading 2 h ago" (or "last reading failed") instead of "no recent data" over numbers it still shows. The
+  Ingress and VPN egress tiles, cloudflared ("tunnel") and gluetun ("VPN gateway") carry plain-word subtitles, and
+  the "1 hour" window is now "Last 60 min" so it can't be mistaken for "This hour".
 
 ## 1.6.0 - 2026-11-25
 

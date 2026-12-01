@@ -77,6 +77,21 @@ def test_stale_sources_grey_out_bands(temp_db):
     store.set_status("conntrack", False, {"error": "Operation not permitted"}, NOW)
     bands = {b["id"]: b for b in build_posture(store, NOW)["bands"]}
     assert bands["direct"]["stale"] and not bands["inbound"]["stale"]
+    assert bands["direct"]["failed"] and bands["direct"]["read_at"] == "2026-10-08T13:00:00"   # newest traffic hour
+    store.set_status("conntrack", True, {"flows": 3}, NOW - timedelta(hours=3))    # an old good reading: say when
+    bands = {b["id"]: b for b in build_posture(store, NOW)["bands"]}
+    assert bands["direct"]["stale"] and not bands["direct"]["failed"]
+    assert bands["direct"]["read_at"] == (NOW - timedelta(hours=3)).isoformat()
+
+
+def test_plain_word_subtitles(temp_db):
+    store = PostureStore(temp_db)
+    seed(store)
+    result = build_posture(store, NOW)
+    nodes = {n["id"]: n for n in result["nodes"]}
+    assert nodes["in:tunnel"]["sub"] == "tunnel · 4 connections" and nodes["vpn:gluetun"]["sub"].startswith("VPN gateway · ")
+    s = strip(result)
+    assert s["ingress"]["hint"] == "how visitors get in" and s["vpn"]["hint"] == "traffic sent out via the VPN"
 
 
 def test_window_live_uses_current_hour_only(temp_db):

@@ -21,6 +21,7 @@ POSTURE_STYLE = """
 #strip .chip .k { font-size:.75rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
 #strip .chip .v { font-size:1.25rem; font-weight:600; margin-top:4px; }
 #strip .chip .d { font-size:.8125rem; color:var(--muted); }
+#strip .chip .h { font-size:.75rem; color:var(--muted); }
 #strip .chip.ok .v { color:var(--ok-text); } #strip .chip.warn { border-color:var(--red); } #strip .chip.warn .v { color:var(--bad-text); }
 #strip .chip.review { border-color:var(--orange); background:var(--warn-bg); } #strip .chip.review .v { color:var(--warn-text); }
 #strip .chip.unknown .v { color:var(--muted); }
@@ -51,7 +52,7 @@ POSTURE_STYLE = """
 .lane .col { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .lane .col.list { flex:1 1 220px; }
 .lane .arrow { color:var(--muted); font-size:1.125rem; }
-.lane.inbound .arrow { color:var(--blue); } .lane.vpn .arrow { color:var(--green); }
+.lane.inbound .arrow { color:var(--blue); } .lane.vpn .arrow { color:var(--purple); }
 #posture-map .box { position:relative; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; text-align:left; font:inherit;
        font-size:.875rem; padding:7px 10px; margin:0; background:var(--surface2); border:1px solid var(--line2); border-radius:8px;
        color:var(--text); cursor:pointer; overflow:hidden; }   /* #id beats chat.css's global .ok/.bad colours */
@@ -106,12 +107,18 @@ off.textContent = OFF_TEXT;
 let windowName = "24h", timer = null;
 
 function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+function ago(iso) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso + "Z")) / 60000));
+  return m < 60 ? m + " min ago" : m < 2880 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago";
+}
 function fmt(n) { const u = ["B","KB","MB","GB","TB"]; let i = 0; while (n >= 1000 && i < 4) { n /= 1000; i++; } return (i ? n.toFixed(1) : n.toFixed(0)) + " " + u[i]; }
 
 function renderStrip(items) {
   strip.replaceChildren(...items.map((item) => {
     const chip = el("div", undefined, "chip " + item.state);
-    chip.append(el("div", item.label, "k"), el("div", item.value, "v"), el("div", item.detail, "d"));
+    chip.append(el("div", item.label, "k"));
+    if (item.hint) chip.append(el("div", item.hint, "h"));      // plain words for the jargon labels
+    chip.append(el("div", item.value, "v"), el("div", item.detail, "d"));
     return chip;
   }));
 }
@@ -256,7 +263,8 @@ function lanes(data) {
                               if (e.source.startsWith("src:")) bytes[e.source] = (bytes[e.source] || 0) + e.bytes; });
   return data.bands.map((band) => {
     const lane = el("section", undefined, "lane " + band.id + (band.stale ? " stale" : ""));
-    lane.append(el("h3", band.label + (band.stale ? " · no recent data" : "")));
+    lane.append(el("h3", band.label + (!band.stale ? "" : band.read_at ? " · last reading " + ago(band.read_at)
+                                       : band.failed ? " · last reading failed" : " · no reading yet")));
     const row = el("div", undefined, "cols");
     const byX = {};
     data.nodes.filter((n) => n.band === band.id).forEach((n) => (byX[n.x] = byX[n.x] || []).push(n));
@@ -370,13 +378,13 @@ def render_posture_page():
         + '<div class="posture"><section class="mapcard">'
         + '<div class="mapbar"><h2 style="margin:0;font-size:1rem">Network posture</h2>'
         + '<div class="windows seg" role="group" aria-label="Time window">'
-        + '<button type="button" data-window="live" aria-pressed="false" title="The current hour, refreshed every 30 seconds">'
+        + '<button type="button" data-window="live" aria-pressed="false" title="Since the start of the current hour, refreshed every 30 seconds">'
           'This hour</button>'
-        + '<button type="button" data-window="1h" aria-pressed="false" title="Since one hour ago">1 hour</button>'
+        + '<button type="button" data-window="1h" aria-pressed="false" title="The 60 minutes up to now">Last 60 min</button>'
         + '<button type="button" data-window="24h" aria-pressed="true" title="Since 24 hours ago">24 hours</button></div>'
         + '<div class="legend"><span><i style="background:var(--blue)"></i>Inbound</span>'
         + '<span><i style="background:var(--muted)"></i>Outbound</span>'
-        + '<span><i style="background:var(--green)"></i>Via VPN</span>'
+        + '<span><i style="background:var(--purple)"></i>Via VPN</span>'
         + '<span><i style="background:var(--orange)"></i>New / unreviewed</span></div></div>'
         + '<div id="posture-map" aria-label="Inbound, outbound and VPN traffic"></div>'
         + '<p class="muted" id="posture-msg">Click a destination for details. Bars = share of traffic; orange = '
