@@ -414,7 +414,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             scan_minutes=scan_minutes, seen=seen,
             viewer_zone=viewer_zone,
             posture=posture, hosts=hosts,
-            events=interesting_events(safe("events", lambda: query.recent_events(200)) or []),
+            events=interesting_events(safe("events", lambda: query.recent_events(200, exclude=["atlas.host.sample"])) or []),
             storage=storage, trends=safe("trends", lambda: build_trends(PostureStore(), now, display)),
             analysis=safe("analysis", query.latest_analysis), now=now,
             access_reviews=safe("access reviews", lambda: AccessStore().places("review"), "sign-ins") or [],
@@ -494,7 +494,11 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             from lanxang.web import changes_feed
             window = (parse_qs(self.path.partition("?")[2]).get("changes") or ["24h"])[0]
             window = window if window in changes_feed.WINDOWS else "24h"
-            events, now = query.recent_events(300), utcnow()
+            # host samples come every scan: fetched on their own so they can't fill the window and cut it short
+            events = sorted(query.recent_events(300, exclude=["atlas.host.sample"])
+                            + query.recent_events(100, only=["atlas.host.sample"]),
+                            key=lambda e: e.created_at, reverse=True)
+            now = utcnow()
             feed = changes_feed.collect(now, window, self._change_sources(query))
             body = render_history_page(events, changes=changes_feed.render(feed, now, window),
                                        viewer_zone=self._viewer_zone())

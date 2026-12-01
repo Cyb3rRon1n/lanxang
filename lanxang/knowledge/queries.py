@@ -18,15 +18,23 @@ class KnowledgeQueries:
 
     def recent_events(
         self,
-        limit: int = 10
+        limit: int = 10,
+        exclude=(),
+        only=()
     ):
+        """Newest first. exclude / only: event types to leave out / keep (so frequent ones can't fill the window)."""
 
         initialize_database(engine)
 
         with Session(engine) as session:
 
+            rows = session.query(EventRecord)
+            if exclude:
+                rows = rows.filter(EventRecord.event_type.not_in(list(exclude)))
+            if only:
+                rows = rows.filter(EventRecord.event_type.in_(list(only)))
             return (
-                session.query(EventRecord)
+                rows
                 .order_by(
                     EventRecord.created_at.desc()
                 )

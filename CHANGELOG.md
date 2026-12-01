@@ -72,6 +72,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   Services copy no longer assumes Cloudflare, CrowdSec or Authelia; the login badge names Authelia only when
   `posture.auth_middleware` is Authelia.
 - The chat's `get_posture` listed no routes as unprotected; it now lists every route without a login in front.
+- Activity reaches back again: host samples (one per scan) no longer fill the page's 300-event window, and they sit
+  with the routine scans instead of under **Important**. Activity and Home's Recent activity no longer print
+  internal source names (`HostSample`, `ProxmoxScan`).
 
 ## 1.6.0 - 2026-11-25
 

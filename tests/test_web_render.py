@@ -194,10 +194,10 @@ def test_render_history_page_shows_events():
     html = render_history_page(events, today=date(2026, 1, 2))
 
     assert ">Today<" in html and ">Yesterday<" in html
-    assert "proxmox changes detected" in html and "\u00d72 today, latest" in html   # one row per type per day
+    assert "proxmox changes detected" in html and "\u00d72 today<" in html   # one row per type per day
     assert ".ev[hidden]" in html and 'data-cat="scan" hidden' in html and 'data-filter="important" aria-pressed="true"' in html
     assert 'data-cat="change"' in html and 'data-cat="scan"' in html and 'data-cat="action"' in html
-    assert "&lt;b&gt;" in html and "Discovery" in html
+    assert "&lt;b&gt;" in html and "Discovery" not in html and "ProxmoxScan" not in html   # internal source names stay out
     assert 'data-filter="alert"' in html and 'data-ask="Summarize what happened' in html
 
 

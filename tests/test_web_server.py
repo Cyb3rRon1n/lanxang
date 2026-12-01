@@ -488,3 +488,22 @@ def test_overview_skips_the_briefing(running_server, monkeypatch):
 
     assert _get(running_server + "/overview")[0] == 200
     assert called == []
+
+
+def test_history_reaches_past_a_flood_of_host_samples(running_server, temp_db):
+
+    from sqlalchemy.orm import Session
+    from lanxang.clock import utcnow
+    from lanxang.database.models import EventRecord
+
+    now = utcnow()
+    with Session(temp_db) as session:       # a change a few days back, then far more samples than the window holds
+        session.add(EventRecord(event_type="atlas.proxmox.changes_detected", source="ProxmoxScan", payload="{}",
+                                created_at=now - timedelta(days=4)))
+        session.add_all([EventRecord(event_type="atlas.host.sample", source="HostSample", payload="{}",
+                                     created_at=now - timedelta(minutes=5 * i)) for i in range(400)])
+        session.commit()
+
+    status, body = _get(running_server + "/history")
+    assert status == 200 and "proxmox changes detected" in body
+    assert 'data-cat="scan" hidden><span class="time">' in body and "HostSample" not in body

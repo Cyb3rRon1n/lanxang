@@ -63,7 +63,7 @@ def test_home_all_good_verdict_cards_and_links():
     for href in ('href="/posture"', 'href="/overview"', 'href="/history"'):
         assert href in html
     assert "Security posture" in html and "Host health" in html and "Recent activity" in html
-    assert "&lt;b&gt;x&lt;/b&gt;" in html and "<b>x</b>" not in html
+    assert "b&gt;x" not in html and "<b>x</b>" not in html     # the internal source name isn't shown
     assert "proxmox changes detected" in html and "&times;3" in html
     assert 'href="/?home" aria-current="page"' in html
 

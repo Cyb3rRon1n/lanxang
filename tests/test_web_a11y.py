@@ -239,7 +239,7 @@ def test_activity_uses_the_zone_the_browser_reported(monkeypatch):
     events = [Event(datetime(2026, 11, 19, 3)), Event(datetime(2026, 11, 18, 23))]
     html = render_history_page(events, today=date(2026, 11, 18), viewer_zone="America/New_York")
     assert html.count('<section class="day">') == 1 and 'data-zone="America/New_York"' in html
-    assert "\u00d72 today, latest" in html                       # both are 18 Nov in New York: one row, counted
+    assert "\u00d72 today<" in html                       # both are 18 Nov in New York: one row, counted
     monkeypatch.setattr(render, "DISPLAY", DisplayConfig(time_zone="UTC"))
     assert "data-zone" not in render_history_page(events, viewer_zone="America/New_York")   # a chosen zone wins
 

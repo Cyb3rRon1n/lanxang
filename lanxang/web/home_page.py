@@ -443,7 +443,7 @@ def _activity_card(events):
     inner = "<ul>" + "".join(
         f'<li><span class="muted">{when(e.created_at)}</span> {_esc(event_label(e.event_type))}'
         + (f' <span class="muted">&times;{count}</span>' if count > 1 else "")
-        + f' <span class="muted">({_esc(e.source)})</span></li>'
+        + "</li>"
         for e, count in events
     ) + "</ul>"
 
