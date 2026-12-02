@@ -19,13 +19,15 @@ batch of alerts as one short brief.
 - **Device inventory**: every device on the LAN, found from ARP, SNMP and LLDP. New ones wait for you to name them;
   important ones alert you when they drop off.
 - **Cabling map**: a wired view from the internet down to every switch port — link speeds, PoE, spanning tree,
-  link bundles, VLANs and your patch panels — read over SNMP and (optionally) your UniFi console.
+  link bundles, VLANs and your patch panels — read over SNMP and (optionally) your UniFi console. Servers report
+  their own ports, so cables are labelled at both ends, and each server gets a back panel you arrange in the page.
 - **Security watch**: new open ports on LAN devices, a rogue DHCP server, ARP spoofing of your gateway, expiring
   TLS certificates, what reaches the internet and what the internet can reach, and whether your torrent client is
   still behind its VPN.
 - **Health**: cable errors, temperatures near their limit, full disks, crashed or restart-looping containers.
 - **Alerts where you already look**: ntfy, Discord, Slack, email, any webhook, Signal, or 100+ services through
-  Apprise. One alert when a problem starts, one when it clears.
+  Apprise. One alert when a problem starts, one when it clears. Mark a routine one as expected, with a reason the
+  AI assistant also sees.
 - **Containers and VMs**: Docker, Proxmox and libvirt — what's running, what's unhealthy, and restart, stop or
   resize when you approve it.
 - **Security analyst** (optional): related alerts arrive as one plain-English brief with a verdict, and the daily
