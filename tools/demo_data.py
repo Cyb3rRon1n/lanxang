@@ -252,6 +252,13 @@ printer = next(d for d in inventory.devices() if d["ip"] == "192.0.2.30")
 AlertStore().sync("devices", [{"key": "offline:printer", "title": "Printer is offline", "level": "problem",
                                "detail": "not seen on the network for 20 minutes", "href": f"/devices/{printer['id']}",
                                "device_id": printer["id"]}], now - timedelta(minutes=20))
+speaker = next(d for d in inventory.devices() if d["name"] == "kitchen-speaker")
+AlertStore().sync("devices-watch", [{"key": "quiet:kitchen-speaker", "title": "kitchen-speaker went quiet",
+                                     "level": "watch", "detail": "not seen on the network for 2 hours",
+                                     "href": f"/devices/{speaker['id']}", "device_id": speaker["id"]}],
+                  now - timedelta(hours=2))
+quiet = next(a for a in AlertStore().listing(now)["watch"] if a["key"] == "devices-watch:quiet:kitchen-speaker")
+AlertStore().expect(quiet["id"], "Unplugged at night to save power", 30, now - timedelta(days=3))
 
 uptime = UptimeStore()
 for minute in range(60, 0, -1):
