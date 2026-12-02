@@ -162,10 +162,10 @@ def test_fit_labels():
     assert advisor.fit(58, _hw(0, 65536, unified=True)) == "slow"
 
 
-def test_suggest_on_4070_is_llama31():
-    result = _suggested(_hw())
-    assert result["suggested"]["model"] == "llama3.1:8b"
-    assert result["runner_up"] is None
+def test_suggest_on_4070_goes_by_analyst_and_chat():
+    result = _suggested(_hw())                     # no model is Recommended at chat; best mean of the two ratings
+    assert result["suggested"]["model"] == "qwen3:14b"
+    assert result["why"] == "No Recommended model fits; this is the best that does (Usable)."
 
 
 def test_own_result_beats_shipped():

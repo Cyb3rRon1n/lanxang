@@ -19,7 +19,7 @@ def quiet(temp_db, isolated_cwd, monkeypatch):
     """No real host, no real Ollama: the machine is unknown until a test chooses one."""
 
     monkeypatch.setattr(advisor, "local_ips", lambda: set())
-    monkeypatch.setattr(advisor_page, "installed_models", lambda host: ["llama3.1:8b"])
+    monkeypatch.setattr(advisor_page, "installed_models", lambda host: ["qwen3:14b", "llama3.1:8b"])
     monkeypatch.setattr(advisor_page, "utcnow", lambda: NOW)
 
 
@@ -59,9 +59,9 @@ def test_choose_then_advice_for_12gb():
 
     assert status == 200
     assert view["hardware"]["source"] == "you" and view["hardware"]["line"] == "12 GB GPU, chosen by you"
-    assert view["advice"]["suggested"]["model"] == "llama3.1:8b"
+    assert view["advice"]["suggested"]["model"] == "qwen3:14b"
     assert view["advice"]["suggested"]["installed"] is True
-    assert api.handle("GET", "/api/advisor")[1]["advice"]["suggested"]["model"] == "llama3.1:8b"
+    assert api.handle("GET", "/api/advisor")[1]["advice"]["suggested"]["model"] == "qwen3:14b"
 
 
 def test_choose_unknown_key_is_400():
@@ -139,7 +139,7 @@ def test_tags_unreachable_still_returns_advice(monkeypatch):
     view = post("/api/advisor/choose", {"key": "12"})[1]
 
     assert view["installed_known"] is False
-    assert view["advice"]["suggested"]["model"] == "llama3.1:8b"
+    assert view["advice"]["suggested"]["model"] == "qwen3:14b"
     assert view["advice"]["suggested"]["installed"] is None
 
 

@@ -55,7 +55,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   instructions and tools (which answer from made-up data, so nothing on your network is touched), graded without an
   AI judge: looks things up, sticks to facts, answers the question, keeps it short, reliable output. The Setup
   panel shows a chat rating beside the analyst one, **Test on my hardware** runs both, and the suggestion goes by the
-  weaker of the two, since one model does both jobs.
+  weaker of the two, since one model does both jobs. Every model on the shipped list now has a chat rating
+  (docs/hardware.md), so on a 12 GB card the suggestion moves from `llama3.1:8b` to `qwen3:14b`; `gemma3:12b` is
+  Not suited for chat (no tool calling in Ollama).
 - A GitHub link at the foot of the sidebar opens the project page in a new tab; hovering it shows the running
   version.
 - Update status (step 1, read-only): a new **Updates** section on the Hosts page shows, per machine, the updates and
