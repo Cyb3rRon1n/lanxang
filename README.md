@@ -57,6 +57,19 @@ It never changes anything on its own. Restarting a container or a VM is only eve
   <br><sub>The cabling map and port panels, shown with example data.</sub>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/alerts-dark.png">
+    <img src="docs/images/screenshots/alerts-light.png" alt="Lanxang alerts page: a printer that is offline with Investigate, Acknowledge, Mute and This is expected buttons, and a speaker that went quiet marked expected with the reason Unplugged at night to save power" width="90%">
+  </picture>
+  <br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/services-dark.png">
+    <img src="docs/images/screenshots/services-light.png" alt="Lanxang services page: what is reachable from the internet (behind a login or with the app's own login), what Lanxang can't tell yet, and what stays on the home network" width="90%">
+  </picture>
+  <br><sub>Alerts, with one marked as expected, and what the internet can reach, shown with example data.</sub>
+</p>
+
 ## The name
 
 Lanxang (ລ້ານຊ້າງ, *Lan Xang*) is Lao for "a million elephants". It was the name of the Lao kingdom founded by
