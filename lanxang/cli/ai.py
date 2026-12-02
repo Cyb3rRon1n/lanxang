@@ -486,17 +486,8 @@ def chat():
 analyst_app = typer.Typer(name="analyst", help="The security analyst (intelligence.analyst).")
 
 
-@analyst_app.command("test")
-def analyst_test(
-    model: str = typer.Option("", "--model", help="Model to rate (default: intelligence.model)"),
-    pause: float = typer.Option(10.0, "--pause", help="Seconds to rest between cases, so the GPU isn't hammered"),
-    json_output: bool = typer.Option(False, "--json", help="Print the result as JSON")
-):
-    """
-    Rate a model as a security analyst: run 20 made-up incidents through it and grade
-    the answers - right call, sticks to facts, catches what matters, stays calm,
-    reliable output - plus its speed. Changes nothing; the result is kept for Setup.
-    """
+def _rate(suite, status, model, pause, json_output, noun):
+    """Run one test suite (evals or evals.chat) against a model, save the result for Setup and print it."""
 
     from rich.markup import escape
 
@@ -519,7 +510,7 @@ def analyst_test(
         if not json_output:
             console.print(escape(f"{done}/{total} {row['id']}: {row['seconds']:.1f}s {row['problem'][:200] or 'ok'}"))
 
-    result = evals.run(settings, provider=provider, pause=pause, progress=progress)
+    result = suite.run(settings, provider=provider, pause=pause, progress=progress)
 
     if not evals.reached(result):
         problem = result["cases"][0]["problem"][:200] if result["cases"] else "no cases"
@@ -527,17 +518,52 @@ def analyst_test(
                       f"{escape(problem)}[/red]")
         raise typer.Exit(1)
 
-    PostureStore().set_status(f"analyst_test:{settings.intelligence.model}", True, result, utcnow())
+    PostureStore().set_status(f"{status}:{settings.intelligence.model}", True, result, utcnow())
 
     if json_output:
         print(json.dumps(result))
         return
 
-    for key, name in evals.CATEGORY_NAMES.items():
+    for key, name in suite.CATEGORY_NAMES.items():
         console.print(f"{name}: {result['scores'][key]}")
     speed = result["median_seconds"]
-    console.print(f"Speed: {speed}s per answered brief (median)" if speed is not None else "Speed: n/a")
+    console.print(f"Speed: {speed}s per answered {noun} (median)" if speed is not None else "Speed: n/a")
     console.print(f"[bold]{escape(result['model'])}: {result['overall']}/100 - {escape(result['label'])}[/bold]")
+
+
+@analyst_app.command("test")
+def analyst_test(
+    model: str = typer.Option("", "--model", help="Model to rate (default: intelligence.model)"),
+    pause: float = typer.Option(10.0, "--pause", help="Seconds to rest between cases, so the GPU isn't hammered"),
+    json_output: bool = typer.Option(False, "--json", help="Print the result as JSON")
+):
+    """
+    Rate a model as a security analyst: run 20 made-up incidents through it and grade
+    the answers - right call, sticks to facts, catches what matters, stays calm,
+    reliable output - plus its speed. Changes nothing; the result is kept for Setup.
+    """
+
+    from lanxang.intelligence import evals
+
+    _rate(evals, "analyst_test", model, pause, json_output, "brief")
+
+
+@app.command("chat-test")
+def chat_test(
+    model: str = typer.Option("", "--model", help="Model to rate (default: intelligence.model)"),
+    pause: float = typer.Option(10.0, "--pause", help="Seconds to rest between questions, so the GPU isn't hammered"),
+    json_output: bool = typer.Option(False, "--json", help="Print the result as JSON")
+):
+    """
+    Rate a model for chat: ask it 15 questions about a made-up homelab, with the real
+    chat tools answering from made-up data, and grade the answers - looks things up,
+    sticks to facts, answers the question, keeps it short, reliable output - plus its
+    speed. Changes nothing; the result is kept for Setup.
+    """
+
+    from lanxang.intelligence.evals import chat
+
+    _rate(chat, chat.STATUS, model, pause, json_output, "reply")
 
 
 app.add_typer(analyst_app)

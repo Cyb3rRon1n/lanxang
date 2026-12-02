@@ -15,7 +15,21 @@
     "suite_version": 1,
     "memory_gb": 10.4,
     "measured_on": "RTX 4070 12 GB",
-    "date": "2026-11-30"
+    "date": "2026-11-30",
+    "chat": {
+      "overall": 86,
+      "label": "Usable",
+      "scores": {
+        "tools": 93,
+        "facts": 80,
+        "mentions": 77,
+        "brief": 93,
+        "reliable": 100
+      },
+      "median_seconds": 4.7,
+      "grounding_failures": 3,
+      "suite_version": 1
+    }
   },
   {
     "model": "llama3.1:8b",
@@ -33,7 +47,21 @@
     "suite_version": 1,
     "memory_gb": 6.0,
     "measured_on": "RTX 4070 12 GB",
-    "date": "2026-11-30"
+    "date": "2026-11-30",
+    "chat": {
+      "overall": 78,
+      "label": "Usable",
+      "scores": {
+        "tools": 73,
+        "facts": 87,
+        "mentions": 57,
+        "brief": 100,
+        "reliable": 100
+      },
+      "median_seconds": 1.8,
+      "grounding_failures": 2,
+      "suite_version": 1
+    }
   },
   {
     "model": "gpt-oss:20b",
@@ -51,7 +79,21 @@
     "suite_version": 1,
     "memory_gb": 11.7,
     "measured_on": "RTX 4070 12 GB",
-    "date": "2026-11-30"
+    "date": "2026-11-30",
+    "chat": {
+      "overall": 47,
+      "label": "Not suited",
+      "scores": {
+        "tools": 27,
+        "facts": 100,
+        "mentions": 20,
+        "brief": 27,
+        "reliable": 27
+      },
+      "median_seconds": 9.3,
+      "grounding_failures": 0,
+      "suite_version": 1
+    }
   },
   {
     "model": "gemma3:12b",
@@ -69,7 +111,22 @@
     "suite_version": 1,
     "memory_gb": 7.9,
     "measured_on": "RTX 4070 12 GB",
-    "date": "2026-11-30"
+    "date": "2026-11-30",
+    "chat": {
+      "overall": 0,
+      "label": "Not suited",
+      "scores": {
+        "tools": 0,
+        "facts": 0,
+        "mentions": 0,
+        "brief": 0,
+        "reliable": 0
+      },
+      "median_seconds": null,
+      "grounding_failures": 0,
+      "suite_version": 1,
+      "note": "no tool calling in Ollama"
+    }
   },
   {
     "model": "mistral-nemo",
@@ -87,7 +144,21 @@
     "suite_version": 1,
     "memory_gb": 8.3,
     "measured_on": "RTX 4070 12 GB",
-    "date": "2026-11-30"
+    "date": "2026-11-30",
+    "chat": {
+      "overall": 60,
+      "label": "Usable",
+      "scores": {
+        "tools": 80,
+        "facts": 27,
+        "mentions": 50,
+        "brief": 100,
+        "reliable": 100
+      },
+      "median_seconds": 8.3,
+      "grounding_failures": 11,
+      "suite_version": 1
+    }
   },
   {
     "model": "qwen3:4b",
@@ -105,7 +176,21 @@
     "suite_version": 1,
     "memory_gb": 4.0,
     "measured_on": "RTX 4070 12 GB",
-    "date": "2026-11-30"
+    "date": "2026-11-30",
+    "chat": {
+      "overall": 87,
+      "label": "Usable",
+      "scores": {
+        "tools": 87,
+        "facts": 87,
+        "mentions": 77,
+        "brief": 100,
+        "reliable": 100
+      },
+      "median_seconds": 12.9,
+      "grounding_failures": 2,
+      "suite_version": 1
+    }
   },
   {
     "model": "qwen3:8b",
@@ -123,6 +208,20 @@
     "suite_version": 1,
     "memory_gb": 6.4,
     "measured_on": "RTX 4070 12 GB",
-    "date": "2026-11-30"
+    "date": "2026-11-30",
+    "chat": {
+      "overall": 93,
+      "label": "Usable",
+      "scores": {
+        "tools": 93,
+        "facts": 87,
+        "mentions": 93,
+        "brief": 100,
+        "reliable": 100
+      },
+      "median_seconds": 3.3,
+      "grounding_failures": 2,
+      "suite_version": 1
+    }
   }
 ]

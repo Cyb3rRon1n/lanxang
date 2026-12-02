@@ -2,6 +2,7 @@ import json
 
 from lanxang.config.models import LanxangConfig
 from lanxang.intelligence import analyst, evals
+from lanxang.intelligence.evals import chat as chat_evals
 from lanxang.intelligence.providers.base import AIProvider, AIProviderError
 
 
@@ -247,7 +248,9 @@ def test_scorecard_entry_keeps_the_rating_not_the_cases():
 
 def test_shipped_scorecard_is_valid():
     for entry in evals.load_scorecard():
-        assert set(entry) == ENTRY_KEYS
+        assert set(entry) - {"chat"} == ENTRY_KEYS
+        chat = entry["chat"]                       # every shipped model is chat-rated, so Setup ranks by both
+        assert chat["label"] in evals.LABELS and set(chat["scores"]) == set(chat_evals.CATEGORIES)
         assert entry["label"] in evals.LABELS and entry["suite_version"] == evals.SUITE_VERSION
         assert set(entry["scores"]) == set(evals.CATEGORIES)
         assert isinstance(entry["memory_gb"], (int, float)) and entry["memory_gb"] > 0

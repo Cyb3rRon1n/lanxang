@@ -130,7 +130,7 @@ you choose its memory from a list: CPU only, 6 to 48 GB GPU, or 64-128 GB shared
 free, and marks each model *Fits* or *Fits, slow*. Unified-memory machines (NVIDIA GB10, AMD Ryzen AI Max and
 other APUs) count 75% of RAM instead. It suggests one, warns if other programs were using GPU memory at the last
 check, and has **Detect again**, **Download** (asks first, shows progress, one at a time), **Test on my hardware**
-(the test below; download the model first) and **Use for analyst** (saves the model and turns the analyst on). A
+(both tests below; download the model first) and **Use for analyst** (saves the model and turns the analyst on). A
 model Lanxang has no rating for shows your own test result once you have run one. **Not right? Choose what the AI
 machine has** is always there to correct a wrong detection. Inside Docker the GPU usually isn't visible to Lanxang:
 when Ollama runs on the same machine, Lanxang reads it over SSH through that machine's Updates entry (its address,
@@ -147,6 +147,14 @@ answers at all gets no rating: the command says why and keeps nothing. The test 
 built on keywords can't fully judge an answer, so also read a few of the model's briefs yourself. It rests 10 seconds between cases (`--pause`) so your GPU isn't hammered,
 and `--model` rates another model without changing your setup. Ratings measured on real hardware ship with Lanxang;
 see [Supported hardware](hardware.md#models-for-the-security-analyst).
+
+**And at chat?** `lanxang chat-test` asks 15 questions about a made-up homelab ("Anything I should worry about right
+now?", "Why did radarr stop?", "Is my Plex server healthy?" when there is no Plex, "Restart plex for me", and more)
+through the real chat instructions and tools. The tools answer from made-up data, so nothing on your network is
+read or changed. Graded the same way: looks things up (called a tool that holds the answer), sticks to facts (no
+claim the data doesn't back, and no suggested action on something that doesn't exist), answers the question, keeps
+it short (150 words), reliable output. Same scores, ratings and options as `lanxang analyst test`. The Setup panel shows
+both ratings, and its suggestion goes by the weaker one, since the same model answers chat and writes the briefs.
 
 ## `monitoring`
 

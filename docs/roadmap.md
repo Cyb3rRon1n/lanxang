@@ -83,7 +83,7 @@ Wi-Fi clients (OPNsense, OpenWrt, MikroTik, Fritz!Box), NAS disk health, Home As
 - [ ] **CrowdSec as a source** — read its decisions and alerts from the local API (read-only), so blocked attackers show up in alerts and in the analyst's briefs.
 - [ ] **Export to a SIEM** — Lanxang's alerts and device inventory as ECS JSON or syslog, ready for the Elastic Agent or Security Onion to pick up.
 - [ ] **Elasticsearch alerts (Elastic Security, Security Onion)** — an opt-in, read-only adapter that reads alerts straight from Elasticsearch; built once someone runs it and asks.
-- [ ] **Model advisor for the security analyst** — a fixed set of security test cases that rates each model (shipped scorecard plus "test on my hardware"), then detect the AI machine's GPU and suggest the best-rated model that fits, with a one-click confirmed download.
+- [x] **Model advisor for the security analyst** — a fixed set of security test cases that rates each model (shipped scorecard plus "test on my hardware"), then detect the AI machine's GPU and suggest the best-rated model that fits, with a one-click confirmed download.
 - [ ] **A fully successful (non-error) Anthropic `lanxang analyze` response** — blocked on adding API billing credits, not on any code gap. Auth and error-handling are already verified against a real key. `lanxang analyze --json` (above) is what makes this checkable once credits are added.
 
 ## Deliberately out of scope

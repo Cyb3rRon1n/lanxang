@@ -162,10 +162,10 @@ def test_fit_labels():
     assert advisor.fit(58, _hw(0, 65536, unified=True)) == "slow"
 
 
-def test_suggest_on_4070_is_llama31():
-    result = _suggested(_hw())
-    assert result["suggested"]["model"] == "llama3.1:8b"
-    assert result["runner_up"] is None
+def test_suggest_on_4070_goes_by_analyst_and_chat():
+    result = _suggested(_hw())                     # no model is Recommended at chat; best mean of the two ratings
+    assert result["suggested"]["model"] == "qwen3:14b"
+    assert result["why"] == "No Recommended model fits; this is the best that does (Usable)."
 
 
 def test_own_result_beats_shipped():
@@ -198,14 +198,15 @@ def test_installed_unrated_listed():
     result = _suggested(_hw(), installed=["llama3.1:latest", "mymodel:7b"])
     rows = {row["model"]: row for row in result["rows"]}
     assert rows["llama3.1:8b"]["installed"] is False
-    assert result["unrated"] == [{"name": "llama3.1:latest", "own": None}, {"name": "mymodel:7b", "own": None}]
+    assert result["unrated"] == [{"name": "llama3.1:latest", "own": None, "own_chat": None},
+                                {"name": "mymodel:7b", "own": None, "own_chat": None}]
 
 
 def test_unrated_model_carries_the_owners_own_test_result():
     own = {"mymodel:7b": {"overall": 71, "label": "Usable", "date": "2026-12-01"}}
     result = _suggested(_hw(), own=own, installed=["mymodel:7b"])
 
-    assert result["unrated"] == [{"name": "mymodel:7b", "own": own["mymodel:7b"]}]
+    assert result["unrated"] == [{"name": "mymodel:7b", "own": own["mymodel:7b"], "own_chat": None}]
     assert all(row["model"] != "mymodel:7b" for row in result["rows"])      # shown, never suggested
 
 
@@ -318,3 +319,47 @@ def test_small_amd_vram_with_lots_of_ram_is_a_likely_apu(tmp_path):
     amd = [{"name": "AMD GPU", "memory_mb": 512, "used_mb": None}]
     assert not advisor.likely_apu(amd, 16 * 1024)                                       # too little RAM to say
     assert not advisor.likely_apu([{"name": "AMD GPU", "memory_mb": 16368, "used_mb": None}], 65536)   # a real card
+
+
+def _with_chat(entry, overall, label):
+    return {**entry, "chat": {"overall": overall, "label": label, "scores": {}}}
+
+
+def test_weak_chat_score_moves_the_suggestion():
+    card = [_with_chat(_entry("a", 5, 90, "Recommended"), 50, "Not suited"),
+            _with_chat(_entry("b", 5, 82, "Recommended"), 85, "Recommended")]
+    result = advisor.advise(_hw(), card, {}, None)
+    assert result["suggested"]["model"] == "b"
+    rows = {row["model"]: row for row in result["rows"]}
+    assert rows["a"]["chat"] == {"overall": 50, "label": "Not suited", "own": False, "date": None}
+
+
+def test_chat_not_measured_goes_by_the_analyst_alone():
+    card = [_entry("a", 5, 90, "Recommended"), _with_chat(_entry("b", 5, 85, "Recommended"), 80, "Recommended")]
+    result = advisor.advise(_hw(), card, {}, None)
+    assert result["suggested"]["model"] == "a"
+    assert {row["model"]: row["chat"] for row in result["rows"]}["a"] is None
+
+
+def test_testing_one_model_for_chat_does_not_favour_an_untested_one():
+    card = [_entry("a", 5, 90, "Recommended"), _entry("b", 5, 85, "Recommended")]
+    own_chat = {"a": {"overall": 70, "label": "Usable", "date": "2026-12-01"}}
+    result = advisor.advise(_hw(), card, {}, None, own_chat)
+    assert result["suggested"]["model"] == "a"
+    assert result["suggested"]["chat"] == {"overall": 70, "label": "Usable", "own": True, "date": "2026-12-01"}
+
+
+def test_own_chat_result_beats_shipped_chat():
+    card = [_with_chat(_entry("a", 5, 90, "Recommended"), 85, "Recommended")]
+    own_chat = {"a": {"overall": 40, "label": "Not suited", "date": "2026-12-01"}}
+    result = advisor.advise(_hw(), card, {}, ["a", "x:1"], own_chat)
+    assert result["rows"][0]["chat"] == {"overall": 40, "label": "Not suited", "own": True, "date": "2026-12-01"}
+    assert result["suggested"] is None
+    assert result["why"] == "No model that fits rates Usable or better."
+
+
+def test_own_results_reads_chat_prefix_separately():
+    statuses = {"analyst_test:m": {"ok": True, "detail": {"overall": 80, "label": "Recommended"}, "updated_at": NOW},
+                "chat_test:m": {"ok": True, "detail": {"overall": 60, "label": "Usable"}, "updated_at": NOW}}
+    assert advisor.own_results(statuses)["m"]["overall"] == 80
+    assert advisor.own_results(statuses, "chat_test")["m"]["overall"] == 60
