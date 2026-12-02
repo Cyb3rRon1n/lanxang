@@ -36,9 +36,9 @@ It never changes anything on its own. Restarting a container or a VM is only eve
 ## What it does
 
 - **Device inventory**: every device on the LAN, found without installing anything on them. New ones come with clues - the maker, the name and model they announce, where they're plugged in - and a suggested name; important ones alert you when they drop off.
-- **Network and cabling map**: a wired view from the internet down to every switch port, read over SNMP and (optionally) your UniFi console, with your patch panels added by hand.
+- **Network and cabling map**: a wired view from the internet down to every switch port, read over SNMP and (optionally) your UniFi console, with your patch panels added by hand. Servers report their own network ports, so each cable is labelled at both ends (`pve1 eno2 ↔ core-switch 14`), and each server gets a back panel you can arrange in the page. The map fits your screen, zooms, and exports as SVG.
 - **Containers and VMs**: Docker containers, Proxmox and libvirt guests: what's running, what's unhealthy, and restart/stop/resize when you approve it.
-- **Alerts where you already look**: ntfy, Discord, Slack, email, any webhook, Signal, or 100+ more services through Apprise.
+- **Alerts where you already look**: ntfy, Discord, Slack, email, any webhook, Signal, or 100+ more services through Apprise. Mark a routine one as **expected** with a reason, and it goes quiet for up to 90 days while the AI assistant knows why.
 - **Update status**: which Linux machines (apt or dnf) and Home Assistant have updates or security fixes waiting, when each last updated, and which need a restart. Read over SSH by one small read-only script; nothing is ever installed for you.
 - **Security posture**: what reaches the internet and what the internet can reach, new sign-in locations, and whether your torrent client is still behind its VPN.
 - **Security analyst** (optional): related alerts arrive as one short brief with a verdict - fine, worth a look, or act today - and the daily summary says whether anything needs you. Setup suggests a model that fits your GPU. Every alert title is still listed under it, and if the model is slow or names anything that isn't in your alerts, the alerts go out as before.
@@ -52,9 +52,9 @@ It never changes anything on its own. Restarting a container or a VM is only eve
   <br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/cabling-ports-dark.png">
-    <img src="docs/images/screenshots/cabling-ports-light.png" alt="Switch front panels for the gateway, the switch and the access point: which device is on each port, a PoE port powering the access point, and a panel explaining the selected port" width="90%">
+    <img src="docs/images/screenshots/cabling-ports-light.png" alt="Port panels for the gateway, the switch, the access point and a server's back panel: which device is on each port, a PoE port powering the access point, and a panel explaining the selected port" width="90%">
   </picture>
-  <br><sub>The cabling map and switch front panels, shown with example data.</sub>
+  <br><sub>The cabling map and port panels, shown with example data.</sub>
 </p>
 
 ## The name
