@@ -3,7 +3,7 @@
 All notable changes to Lanxang. Versions follow [semantic versioning](https://semver.org); the
 Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every release.
 
-## Unreleased
+## 1.7.0 - 2026-12-02
 
 ### Changed
 - Tables fit a phone: under 600px wide each row becomes a card with the column names as labels, so nothing is cut
