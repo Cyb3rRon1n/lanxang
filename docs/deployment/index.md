@@ -19,6 +19,32 @@ The typical setup:
 
 Because Lanxang runs on the same cluster it inspects, connecting back to the Proxmox API is a same-network call rather than something exposed externally.
 
+## Pick an always-on machine
+
+Lanxang can't report an outage of the machine it runs on. Put it on the box you take down least: a small always-on host on
+the UPS battery (a mini PC, a NUC, a Proxmox node that only runs light services) rather than the big server you rebuild,
+re-cable or reboot for updates. A laptop works for a quick look, but alerts, outage history and the daily summary need it
+running all the time.
+
+It needs a wired spot on the same LAN it watches, so ARP discovery sees every device. In a VM or LXC, bridge it to the LAN
+rather than NAT.
+
+## Moving hardware or re-cabling
+
+Devices are recognised by MAC address, not IP. A device that comes back on a new address keeps its name, notes and
+history, and the cabling map is rebuilt from the switches on every refresh, so new ports show up as they really are.
+
+What doesn't follow automatically:
+
+- **Addresses in `lanxang.yaml`.** Switches, the router, Proxmox and update hosts are reached by IP. Give each a DHCP
+  reservation (or a static address) before the move.
+- **A second network port has its own MAC.** Plug each server back into the same port, or its reservation won't match.
+- **Labels in `cabling.yaml`** are tied to a port. Update them if a cable lands on a different one.
+- **Uplinks you set by hand** on a device stay as entered. Check them on the map afterwards.
+
+Expect one offline alert per device while things are unplugged; each clears when the device returns. Afterwards, press
+**Refresh map** and compare it with the one you saved before.
+
 ## Authentication: use a scoped API token, not the root password
 
 Lanxang's [`proxmox` configuration](../configuration.md#proxmox) accepts either a password or an API token. **Prefer the token.** Generate one in the Proxmox UI under **Datacenter → Permissions → API Tokens** (create a dedicated user first, e.g. `lanxang@pve` under the *Proxmox VE authentication server* realm, rather than tokenizing `root@pam`), and grant it a role scoped to only what Lanxang actually needs — the built-in `PVEAuditor` role is read-only and sufficient for `lanxang proxmox scan`. `lanxang proxmox restart` needs additional power-management permission on top of that — confirmed against a real Proxmox instance, granting the built-in `PVEVMUser` role (which includes `VM.PowerMgmt`) at path `/` is enough. `lanxang init` prompts for the token directly and writes it into `lanxang.yaml` for you; it does not create the token in Proxmox itself, so generate it in the UI first.
