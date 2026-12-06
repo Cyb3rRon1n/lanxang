@@ -5,6 +5,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.0.0 - 2026-12-06
+
 ### Changed (breaking)
 - The last of the old Atlas names are gone. Re-running the installer moves an existing install over by itself:
   - The compose project and services are `lanxang` and `lanxang-scan` (were `atlas` / `atlas-scan`). The installer
