@@ -86,3 +86,38 @@ def test_fetch_unifi_errors():
 def test_public_ip_is_not_shown():
     devices = [dict(DEVICES[0], ip="9.9.9.9")]
     assert parse_unifi(devices, [])["devices"][0]["ip"] == ""
+
+
+class FlakyOpener(FakeOpener):
+    """Fails the first `fails` API reads: an HTTP status, or a reply cut off mid-JSON."""
+    def __init__(self, fails, how=502):
+        super().__init__(); self.fails, self.how = fails, how
+    def open(self, request, timeout=None):
+        url = request.full_url if hasattr(request, "full_url") else request
+        if not url.endswith("/api/auth/login") and self.fails:
+            self.fails -= 1
+            self.calls.append((url, None))
+            if self.how == "cut":
+                return _Cut()
+            import urllib.error
+            raise urllib.error.HTTPError(url, self.how, "bad gateway", {}, None)
+        return super().open(request, timeout)
+
+
+class _Cut(io.BytesIO):
+    def __init__(self): super().__init__(b'{"data": [{"mac": "02:00')
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+
+@pytest.mark.parametrize("how", [502, 500, "cut"])
+def test_one_console_hiccup_is_retried_not_reported(how, monkeypatch):
+    from lanxang.wiring import unifi
+    monkeypatch.setattr(unifi, "RETRY_PAUSE", 0)
+    config = WiringUnifi(enabled=True, url="https://192.0.2.1")
+    env = {"LANXANG_UNIFI_USER": "a", "LANXANG_UNIFI_PASS": "b"}
+    opener = FlakyOpener(1, how)
+    assert len(fetch_unifi(config, env, 5, opener_factory=lambda: opener)["devices"]) == 4
+    assert sum(1 for url, _ in opener.calls if url.endswith("/api/auth/login")) == 1          # no second login
+    with pytest.raises(WiringError, match="502"):
+        fetch_unifi(config, env, 5, opener_factory=lambda: FlakyOpener(2, 502))             # twice: a real problem

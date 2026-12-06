@@ -5,6 +5,11 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Fixed
+- A UniFi console that answers one read with a server error (500/502) or cuts a big reply short is asked once more
+  in the same scan, instead of raising "Can't read unifi" that cleared itself on the next scan. A console that fails
+  twice is still reported.
+
 ## 1.8.1 - 2026-12-06
 
 ### Added

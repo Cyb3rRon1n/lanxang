@@ -6,14 +6,18 @@ community clients, not an official schema, and vary by firmware - every read
 here uses .get() with a default so a renamed field degrades, never crashes.
 """
 
+import http.client
 import http.cookiejar
 import ipaddress
 import json
 import ssl
+import time
 import urllib.error
 import urllib.request
 
 from lanxang.wiring import WiringError, normalize_mac
+
+RETRY_PAUSE = 3      # seconds before the one retry of a read the console fumbled
 
 
 def _lan_ip(value):
@@ -140,9 +144,17 @@ def _session(config, env, timeout, opener_factory, read):
                                            json.dumps({"username": user, "password": password}).encode(),
                                            {"Content-Type": "application/json"}), timeout=timeout)
 
-        def get(path):
-            with opener.open(f"{base}/proxy/network/api/s/{config.site}/{path}", timeout=timeout) as response:
-                return json.load(response).get("data") or []
+        def get(path, retry=True):
+            # The console now and then answers 500/502 or cuts a big reply short; one retry rides that out
+            # instead of a "Can't read" alert that clears itself on the next scan.
+            try:
+                with opener.open(f"{base}/proxy/network/api/s/{config.site}/{path}", timeout=timeout) as response:
+                    return json.load(response).get("data") or []
+            except (urllib.error.HTTPError, ValueError, http.client.IncompleteRead) as error:
+                if not retry or (isinstance(error, urllib.error.HTTPError) and error.code < 500):
+                    raise
+                time.sleep(RETRY_PAUSE)
+                return get(path, retry=False)
 
         return read(get)
 
@@ -150,7 +162,7 @@ def _session(config, env, timeout, opener_factory, read):
         if error.code in (401, 403):
             raise WiringError("UniFi login refused - check LANXANG_UNIFI_USER/PASS (a local, read-only account)")
         raise WiringError(f"UniFi API error {error.code}")
-    except (urllib.error.URLError, OSError, ValueError) as error:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as error:
         raise WiringError(f"UniFi unreachable: {getattr(error, 'reason', error)}")
 
 
