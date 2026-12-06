@@ -5,6 +5,11 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Added
+- Every box on the cabling map says what it is under its name: Router, Switch, Wi-Fi access point, Server, or for
+  other devices the kind set on the Devices page (Computer, Phone or tablet, TV or streamer, Smart home...). The
+  tooltip adds the model.
+
 ### Fixed
 - The cabling map shows an access point or switch Lanxang can't read (a mesh Wi-Fi router in bridge mode, found by
   LLDP) on its switch port, with the devices on that port listed behind it. Before, a port with more than three

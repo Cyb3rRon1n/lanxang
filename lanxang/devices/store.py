@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from lanxang.database import initialize_database
 from lanxang.database.engine import engine
 from lanxang.database.models import DeviceRecord, NotificationRecord, SightingRecord, SourceRunRecord
+from lanxang.devices import KIND_NAMES  # noqa: F401 - the Devices pages read it from here
 from lanxang.devices.linking import match
 from lanxang.devices.status import device_status
 from lanxang.devices.wiring import effective_connection
