@@ -132,6 +132,7 @@ PAGE_STYLE = f"""
   .tchip { display:inline-flex; align-items:center; gap:.3em; padding:1px 8px 1px 6px; border-radius:999px; font-size:.75rem;
     line-height:1.5; color:var(--text); border:1px solid var(--c); background:color-mix(in srgb, var(--c) 14%, transparent); }
   .tchip .ic { color:var(--c); margin:0; width:1em; height:1em; }
+  .tico .ic { color:var(--c); }
   :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   /* Status is never colour alone: every status dot also carries a glyph (ok ✓, warning !, down ×, unknown –). */
   :root :is(.dot, .ddot) { width:14px; height:14px; border-radius:50%; display:inline-flex; align-items:center;

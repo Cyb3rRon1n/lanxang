@@ -8,7 +8,9 @@ data into innerHTML.
 import json
 from urllib.parse import quote, urlencode
 
+from lanxang.devices import KIND_GROUPS
 from lanxang.devices.store import CONNECTIONS, KIND_NAMES, KINDS, STATES
+from lanxang.web.device_types import colour, kind_chip
 from lanxang.web.icons import icon
 from lanxang.wiring import wiring_node
 from lanxang.web.render import section_tabs, ask_chips, ask_item, _esc, empty_state, plural, render_page, when
@@ -198,6 +200,8 @@ DEVICES_STYLE = """
 .tile { display:flex; gap:8px; align-items:center; padding:8px 10px; border-radius:8px; background:var(--surface2);
         border:1px solid var(--line2); color:var(--text); text-decoration:none; font-size:.875rem; min-width:0; }
 .tile:hover { border-color:var(--blue); text-decoration:none; }
+.tile { border-left:4px solid var(--c, var(--line2)); }
+.dcard.tgroup { border-left:4px solid var(--c); } .dcard.tgroup h2 .ic { color:var(--c); }
 .tile .t { flex:1; min-width:0; } .tile .t div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tile .sub { font-size:.75rem; color:var(--muted); }
 .ddot { width:9px; height:9px; border-radius:50%; flex:none; background:var(--muted); }
@@ -214,7 +218,8 @@ DEVICES_STYLE = """
 def _tile(device):
 
     sub = " \u00b7 ".join(x for x in (device["ip"], _sources(device)) if x)
-    return (f'<a class="tile" data-row href="/devices/{device["id"]}"><span class="ddot {_esc(device["status"])}"></span>'
+    return (f'<a class="tile" data-row style="--c:{colour(KIND_GROUPS.get(device["kind"], "other"))}" '
+            f'href="/devices/{device["id"]}"><span class="ddot {_esc(device["status"])}"></span>'
             f'<span class="t"><div>{_esc(device["name"])}</div><div class="sub">{_esc(sub or "-")}</div></span></a>')
 
 
@@ -255,11 +260,13 @@ def _name_and_kind(device, hint):
             f'<select id="kind-{device["id"]}" aria-label="Kind of device for {label}">{options}</select>')
 
 
-def _clues(device, hint):
-    """One muted line: what Lanxang knows that helps say what this device is."""
+def _clues(device, hint, guess=True):
+    """One muted line: what Lanxang knows that helps say what this device is (and, unless guess=False, its guess)."""
 
     parts = []
     found = (hint or {}).get("clues") or {}
+    if guess and (hint or {}).get("kind") not in (None, "other", device["kind"]):
+        parts.append(f'looks like {kind_chip(hint["kind"])}')
     if found.get("maker"):
         parts.append(f'made by <b>{_esc(found["maker"])}</b>')
     elif found.get("private"):
@@ -324,7 +331,8 @@ def render_devices_page(devices, hints=None):
     groups = {}
     for d in known:
         groups.setdefault(KIND_LABELS.get(d["kind"], KIND_LABELS["other"]), []).append(d)
-    grouped = "".join(f'<section class="dcard"><h2>{icon(label[0])}{_esc(label[1])} ({len(items)})</h2><div class="tiles">'
+    grouped = "".join(f'<section class="dcard tgroup" style="--c:{colour(KIND_GROUPS.get(items[0]["kind"], "other"))}">'
+                      f'<h2>{icon(label[0])}{_esc(label[1])} ({len(items)})</h2><div class="tiles">'
                       + "".join(_tile(d) for d in sorted(items, key=lambda d: d["name"].lower())) + "</div></section>"
                       for label, items in sorted(groups.items(), key=lambda kv: -len(kv[1])))
     hidden = (f'<details class="dcard"><summary>Ignored ({len(ignored)})</summary><div class="tiles" style="margin-top:10px">'
@@ -430,7 +438,7 @@ def _status_header(device, wired):
     mac = next((s["mac"] for s in device["sightings"] if s.get("mac")), None)
     seen = _when(device["last_seen"]) if device["last_seen"] else "never"
     facts = [f'<span class="schip {tone}">{_esc(word)}</span>',
-             f'<span>{_esc(KIND_NAMES.get(device["kind"], device["kind"]))}</span>',
+             kind_chip(device["kind"]),
              f'<span class="mono">{_esc(device["ip"] or "no IP")}</span>']
     if mac:
         facts.append(f'<span class="mono">{_esc(mac)}</span>')
@@ -472,7 +480,7 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
     note = '<div class="hint">Suggested; Save to keep it</div>'
     hint_kind = (hint or {}).get("kind")
     kind_note = (note if kind != device["kind"] else
-                 f'<div class="hint">Lanxang suggests: {_esc(KIND_NAMES.get(hint_kind, hint_kind))}</div>'
+                 f'<div class="hint">Lanxang suggests: {kind_chip(hint_kind)}</div>'
                  if hint_kind and hint_kind != kind else "")
     guess = '<div class="hint">Guessed wireless</div>' if device["connection_guessed"] else ""
 
@@ -533,7 +541,7 @@ def render_device_page(device, devices, ports=None, wiring=None, suggestion=None
 
     body = (
         DEVICE_STYLE + _status_header(device, _wired(wiring_node(device, wiring))) + _login_hint(suggestion)
-        + f"<div class=\"card\"><h2>Details</h2>{_clues(device, hint) if hint else ''}{form}</div>"
+        + f"<div class=\"card\"><h2>Details</h2>{_clues(device, hint, guess=False) if hint else ''}{form}</div>"
         + _open_ports(ports) +
         "<div class=\"card\"><h2>Where Lanxang saw it</h2><div class=\"table-wrap\"><table class=\"stack\"><thead><tr><th>Source</th>"
         + ("<th>ID</th>" if ids else "") + "<th>IP</th>"

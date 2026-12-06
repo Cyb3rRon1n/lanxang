@@ -14,6 +14,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   colour (Network gear, Server, Computer, Phone & TV, Smart home, Other), and a legend above the map counts each
   group; click one to pick those boxes out (the rest fade). The Network page's device tree uses the same chips. Every
   colour has light, dark and high-contrast values, and the type is always in words too. Export SVG keeps the colours.
+- The same type colours elsewhere: the Devices page's cards and tiles have a bar in their group's colour, a device's
+  page shows its type (and Lanxang's suggestion) as a chip, Triage says what a new device "looks like" as a chip, and
+  the cabling port map and patch panel tables put a type icon before each device.
 
 ### Fixed
 - The cabling map shows an access point or switch Lanxang can't read (a mesh Wi-Fi router in bridge mode, found by
