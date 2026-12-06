@@ -14,7 +14,7 @@ import io
 import json
 
 from lanxang.config.local import config_name
-from lanxang.web.device_types import box_style, legend, type_icon
+from lanxang.web.device_types import behind_list, box_style, legend, type_icon
 from lanxang.web.icons import icon
 from lanxang.web.render import _esc, plural, render_page
 from lanxang.wiring import traffic
@@ -41,6 +41,11 @@ CABLING_STYLE = """
 .type-legend .tchip { cursor:pointer; font:inherit; font-size:.8125rem; min-height:0; }
 .type-legend .tchip[aria-pressed="true"] { background:color-mix(in srgb, var(--c) 32%, transparent); box-shadow:0 0 0 1px var(--c); }
 .type-legend .tchip b { font-weight:600; color:var(--muted); }
+.behind-list h3 { font-size:.875rem; margin:12px 0 6px; }
+.behind-list details { border-top:1px solid var(--line); padding:6px 0; }
+.behind-list .bgroup { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:4px 0 0 12px; }
+.behind-list .bgroup > .muted { min-width:7.5em; font-size:.8125rem; }
+.behind-list a { text-decoration:none; }
 #diagram .frame { overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--deep); }
 #diagram .frame:fullscreen { border:0; border-radius:0; }
 #wiring-svg { display:block; touch-action:pan-y; user-select:none; -webkit-user-select:none; cursor:grab; }
@@ -397,7 +402,10 @@ DIAGRAM_SCRIPT = r"""
         }
         g.addEventListener("click", function () {
           var plate = document.getElementById("fp-" + c.id);
-          if (plate) { showView("faceplates"); plate.open = true; plate.scrollIntoView({behavior: window.lanxangReduced && lanxangReduced() ? "auto" : "smooth"}); }
+          var behind = document.getElementById("behind-" + c.id);
+          var smooth = {behavior: window.lanxangReduced && lanxangReduced() ? "auto" : "smooth"};
+          if (plate) { showView("faceplates"); plate.open = true; plate.scrollIntoView(smooth); }
+          else if (behind) { behind.open = true; behind.scrollIntoView(smooth); }
         });
       });
     }).catch(function (error) { say("Diagram layout failed: " + error); });
@@ -1161,7 +1169,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         '<div class="legend"><span><i style="background:var(--muted)"></i>100M</span>'
         '<span><i style="background:var(--blue)"></i>1G</span><span><i style="background:var(--teal)"></i>2.5G</span>'
         '<span><i style="background:var(--purple)"></i>10G</span><span>thick orange = over half full, red = over 80%</span><span>dashed = down</span><span>dotted grey = standby</span>'
-        '<span>click a box for its ports</span>'
+        '<span>click a box for its ports, or what is behind it</span>'
         '<button id="wiring-export" type="button">Export SVG</button></div>'
         + legend(snapshot["nodes"]) +
         '<div class="frame" tabindex="0" role="region" aria-label="Cabling map: drag to move it, Ctrl+wheel or + and - to zoom, 0 to fit">'
@@ -1172,6 +1180,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         '<button type="button" data-zoom="actual" aria-label="Actual size, 100%">100%</button>'
         '<button type="button" data-zoom="full" aria-label="Full screen" hidden>Full screen</button></div>'
         '<svg id="wiring-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>'
+        + behind_list(snapshot["nodes"]) +
         f'<script type="application/json" id="wiring-data">{data}</script></section>'
         + _health(snapshot) +
         '<section id="portmap"><h2>Port map</h2><div class="cab-tools">'

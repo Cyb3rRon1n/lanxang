@@ -17,6 +17,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 - The same type colours elsewhere: the Devices page's cards and tiles have a bar in their group's colour, a device's
   page shows its type (and Lanxang's suggestion) as a chip, Triage says what a new device "looks like" as a chip, and
   the cabling port map and patch panel tables put a type icon before each device.
+- What is behind a box: under the map, each box with devices behind it (an access point, an unmanaged switch, a
+  server's guests) lists them as chips grouped by type, each linked to its device page. Clicking a box with no
+  front panel opens its list, so this works on a phone too, where the hover tooltip does not.
 
 ### Fixed
 - The cabling map shows an access point or switch Lanxang can't read (a mesh Wi-Fi router in bridge mode, found by

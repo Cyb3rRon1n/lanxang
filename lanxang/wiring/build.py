@@ -153,7 +153,7 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
     def add_node(node_id, name, kind, ip="", mac=None, device_id=None):
         if node_id not in nodes:
             nodes[node_id] = {"id": node_id, "name": name, "kind": kind, "ip": ip or "", "mac": mac,
-                              "device_id": device_id, "behind": [], "ports": {}}
+                              "device_id": device_id, "behind": [], "behind_detail": [], "ports": {}}
         return nodes[node_id]
 
     def host_node(mac):
@@ -187,12 +187,27 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
             port = next((remote for remote in remotes if remote in names), port)
         return server_node(box_id, mac), port
 
+    def typed(mac):
+        """One device behind a box: its name, inventory id, and type and colour group from its inventory kind."""
+        name, device_id, _ = name_for(mac)
+        kind = (inventory.get(mac) or {}).get("kind")
+        known = kind in KIND_NAMES and kind != "other"
+        return {"name": name, "device_id": device_id, "type": KIND_NAMES[kind] if known else "Device",
+                "group": KIND_GROUPS[kind] if known else "other"}
+
+    def set_behind(box, macs):
+        box["behind_detail"] = [typed(mac) for mac in macs]
+        box["behind"] = [entry["name"] for entry in box["behind_detail"]]
+
     def add_behind(server, macs):
         """Everything else on the server's cable (its guests) - the server's own MACs aside."""
         for mac in macs:
-            name = name_for(mac)[0]
-            if owners.get(mac, (None,))[0] != server["box"] and name not in server["behind"]:
-                server["behind"].append(name)
+            if owners.get(mac, (None,))[0] != server["box"]:
+                entry = typed(mac)
+                if entry not in server["behind_detail"]:
+                    server["behind_detail"].append(entry)
+                if entry["name"] not in server["behind"]:
+                    server["behind"].append(entry["name"])
 
     def add_link(a, a_port, b, b_port, via):
         info = port_info.get((a, a_port)) or port_info.get((b, b_port)) or {}
@@ -330,8 +345,8 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
             name = name_for(neighbor["mac"])[0]
         box = add_node(f"n:{neighbor['mac']}", name, "ap" if "access point" in neighbor["caps"] else "switch",
                        neighbor["ip"], neighbor["mac"], neighbor["device_id"])
-        box["behind"] = [label for label in (name_for(mac)[0] for mac in macs
-                                             if mac != neighbor["mac"] and mac not in known_infra) if label != name]
+        set_behind(box, [mac for mac in macs if mac != neighbor["mac"] and mac not in known_infra
+                         and name_for(mac)[0] != name])
         add_link(node_id, port, box["id"], lldp_host[(node_id, port)][2][0] or "", "lldp")
         placed.update(macs)
 
@@ -368,7 +383,7 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
             named = [mac for mac in physical if not UNNAMED.match(name_for(mac)[0]) and name_for(mac)[0] != mac]
             primary = preferred if preferred in macs else (named or physical)[0]
             host = host_node(primary)
-            host["behind"] = [name_for(mac)[0] for mac in macs if mac != primary]
+            set_behind(host, [mac for mac in macs if mac != primary])
             add_link(node_id, port, host["id"], "", "fdb")
             placed.update(macs)
 
@@ -390,7 +405,7 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
             continue
         if len(members) > MANY:
             bridge = add_node(f"b:{upstream}:{port}", f"{len(members)} devices (unmanaged)", "bridge")
-            bridge["behind"] = [name_for(client["mac"])[0] for client in members]
+            set_behind(bridge, [client["mac"] for client in members])
             add_link(upstream, port, bridge["id"], "", "unifi")
         else:
             macs = [client["mac"] for client in members]
