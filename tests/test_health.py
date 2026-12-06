@@ -106,8 +106,8 @@ def test_check_proxmox_healthy_when_enabled_and_reachable():
         proxmox=ProxmoxConfig(
             enabled=True,
             host="192.168.1.10",
-            user="atlas@pve",
-            token_name="atlas-token",
+            user="lanxang@pve",
+            token_name="lanxang-token",
             token_value="secret",
         )
     )
@@ -128,8 +128,8 @@ def test_check_proxmox_unhealthy_when_enabled_but_unreachable():
         proxmox=ProxmoxConfig(
             enabled=True,
             host="192.168.1.10",
-            user="atlas@pve",
-            token_name="atlas-token",
+            user="lanxang@pve",
+            token_name="lanxang-token",
             token_value="secret",
         )
     )

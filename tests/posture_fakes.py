@@ -38,7 +38,7 @@ def make_client(extra=()):
         Container("gluetun", "abc123", "stack_default", {"stack_default": "172.18.0.3"}),
         Container("qbittorrent", "q1", "container:abc123", {}),
         Container("sonarr", "s1", "stack_default", {"stack_default": "172.18.0.13", "other": ""}),
-        Container("atlas-scan", "a1", "host", {"host": ""}),
+        Container("lanxang-scan", "a1", "host", {"host": ""}),
         *extra,
     ]
     for item in items:

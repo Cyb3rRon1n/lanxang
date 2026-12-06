@@ -14,7 +14,7 @@ STATE = {"status": "OL", "charge": "100", "runtime": "2400"}
 
 
 class Nut(socketserver.StreamRequestHandler):
-    """Speaks the part of the NUT protocol atlas uses: LIST UPS, LIST VAR, LOGOUT."""
+    """Speaks the part of the NUT protocol lanxang uses: LIST UPS, LIST VAR, LOGOUT."""
 
     def handle(self):
         for raw in self.rfile:

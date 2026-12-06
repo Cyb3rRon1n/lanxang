@@ -27,7 +27,7 @@ def seed(store):
     store.set_status("crowdsec", True, {"active": 37}, NOW)
     store.set_status("conntrack", True, {"flows": 330}, NOW)
     store.save_routes([
-        {"name": "atlas", "hosts": ["atlas.example.test"], "entrypoints": ["tunnel"], "protection": "authelia", "provider": "docker"},
+        {"name": "lanxang", "hosts": ["lanxang.example.test"], "entrypoints": ["tunnel"], "protection": "authelia", "provider": "docker"},
         {"name": "jellyfin", "hosts": ["jellyfin.example.test"], "entrypoints": ["tunnel"], "protection": "public", "provider": "docker"},
     ], NOW)
 

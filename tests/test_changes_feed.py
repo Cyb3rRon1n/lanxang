@@ -19,9 +19,9 @@ SOURCES = {
     "devices": lambda: [{"name": "Den TV", "ip": "192.0.2.41", "sightings": [{"first_seen": (NOW - timedelta(hours=3)).isoformat()}]},
                         {"name": "nas", "ip": "192.0.2.10", "sightings": [{"first_seen": "2026-01-01T00:00:00"}]}],
     "changes": lambda since: [
-        (NOW - timedelta(hours=4), "atlas.proxmox.changes_detected",
+        (NOW - timedelta(hours=4), "lanxang.proxmox.changes_detected",
          {"changes": [{"type": "guest_removed", "vmid": 110, "name": "old-vm", "guest_type": "qemu"}]}),
-        (NOW - timedelta(hours=6), "atlas.proxmox.changes_detected",
+        (NOW - timedelta(hours=6), "lanxang.proxmox.changes_detected",
          {"changes": [{"type": "guest_removed", "vmid": 110, "name": "old-vm", "guest_type": "qemu"}]})]}
 
 
@@ -64,10 +64,10 @@ def test_icons_not_emoji_and_new_devices_fold_into_one_row():
 
 def test_one_malformed_change_row_never_blanks_the_feed():
     sources = {**SOURCES, "changes": lambda since: [
-        (NOW - timedelta(hours=1), "atlas.proxmox.changes_detected", {"changes": ["test-vm stopped", {"type": "guest_removed"},
+        (NOW - timedelta(hours=1), "lanxang.proxmox.changes_detected", {"changes": ["test-vm stopped", {"type": "guest_removed"},
          {"type": "guest_removed", "vmid": 7, "name": "ok-vm", "guest_type": "lxc"}]}),
-        (NOW - timedelta(hours=2), "atlas.monitoring.changes_detected", ["not", "a", "dict"]),
-        (NOW - timedelta(hours=3), "atlas.monitoring.changes_detected", {"changes": "nope"})]}
+        (NOW - timedelta(hours=2), "lanxang.monitoring.changes_detected", ["not", "a", "dict"]),
+        (NOW - timedelta(hours=3), "lanxang.monitoring.changes_detected", {"changes": "nope"})]}
     texts = [text for _, _, text, _ in changes_feed.collect(NOW, "24h", sources)]
     assert "test-vm stopped" in texts and "Guest 'ok-vm' (7) removed" in texts and "Printer is offline" in texts
     assert "proxmox changes detected" in texts                  # the row that wouldn't format says what it was

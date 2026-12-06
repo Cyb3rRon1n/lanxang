@@ -61,7 +61,7 @@ def test_every_old_page_sits_under_one_top_tab():
 def test_docked_chat_shell_and_collapse_state():
     html = render_page("Devices", "", active="devices")
     assert '<div class="shell docked">' in html and 'id="chat-fab"' in html
-    assert 'id="chat-drawer" hidden' not in html and "atlasChatCollapsed" in html
+    assert 'id="chat-drawer" hidden' not in html and "lanxangChatCollapsed" in html
     assert 'dispatchEvent(new Event("resize"))' in html
     assert '<div class="shell">' in render_page("Chat", "", drawer=False)
 
@@ -123,7 +123,7 @@ def test_posture_and_network_scripts_are_valid_javascript(tmp_path):
     from types import SimpleNamespace
     from lanxang.web.render import render_history_page
     from lanxang.web.devices_pages import render_devices_page
-    ev = SimpleNamespace(created_at="2026-01-01 00:00:00", event_type="atlas.scan.completed", source="x", payload="{}")
+    ev = SimpleNamespace(created_at="2026-01-01 00:00:00", event_type="lanxang.scan.completed", source="x", payload="{}")
     pages = {"posture": render_posture_page(), "home": render_home_page(None, build_hosts(None, None, None), []),
              "history": render_history_page([ev]), "devices": render_devices_page([]),
              "access": __import__("lanxang.web.access_page", fromlist=["x"]).render_access_page(

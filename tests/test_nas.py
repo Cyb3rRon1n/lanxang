@@ -9,7 +9,7 @@ from lanxang.web.home_page import build_storage
 
 
 def _config(**kw):
-    return NasConfig(**{"enabled": True, "kind": "truenas", "url": "https://192.0.2.20", "user": "atlas", **kw})
+    return NasConfig(**{"enabled": True, "kind": "truenas", "url": "https://192.0.2.20", "user": "lanxang", **kw})
 
 
 class FakeTrueNAS:
@@ -90,7 +90,7 @@ class FakeSynology:
     def post(self, url, data=None, **kw):
         self.calls.append(data["method"])
         if data["method"] == "login":
-            assert data["account"] == "atlas" and data["passwd"] == "pw"
+            assert data["account"] == "lanxang" and data["passwd"] == "pw"
             return Reply({"success": False, "error": {"code": self.login_error}} if self.login_error
                          else {"success": True, "data": {"sid": "abc"}})
         if data["method"] == "logout":

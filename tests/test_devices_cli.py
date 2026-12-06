@@ -11,12 +11,12 @@ from lanxang.devices.store import InventoryStore
 
 runner = CliRunner()
 
-PROXMOX_ATLAS_YAML = (
+PROXMOX_YAML = (
     "proxmox:\n"
     "  enabled: true\n"
     "  host: proxmox.local\n"
     "  user: root@pam\n"
-    "  token_name: atlas\n"
+    "  token_name: lanxang\n"
     "  token_value: secret\n"
 )
 
@@ -69,7 +69,7 @@ def test_scan_with_nothing_new_or_offline_does_not_publish_event(temp_db, isolat
 
     assert result.exit_code == 0
     event_types = [event.event_type for event in KnowledgeQueries().recent_events()]
-    assert "atlas.devices.scan.completed" not in event_types
+    assert "lanxang.devices.scan.completed" not in event_types
 
 
 def test_scan_disabled_does_nothing(temp_db, isolated_cwd):
@@ -84,10 +84,10 @@ def test_scan_disabled_does_nothing(temp_db, isolated_cwd):
 
 def test_map_records_failed_proxmox_run_when_discover_resources_raises(temp_db, isolated_cwd, monkeypatch):
     """Token auth means connect() succeeds without network I/O - discover_resources
-    is where a down Proxmox actually surfaces, and atlas map must still record
+    is where a down Proxmox actually surfaces, and lanxang map must still record
     (and survive) that failure rather than crashing before anything is saved."""
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_YAML)
 
     monkeypatch.setattr(cli_main, "connect", lambda *args, **kwargs: object())
 
@@ -107,7 +107,7 @@ def test_map_records_failed_proxmox_run_when_discover_resources_raises(temp_db, 
 
 def test_map_only_sights_running_guests(temp_db, isolated_cwd, monkeypatch):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_YAML)
 
     monkeypatch.setattr(cli_main, "connect", lambda *args, **kwargs: object())
     monkeypatch.setattr(cli_main, "discover_resources", lambda client: [
@@ -123,7 +123,7 @@ def test_map_only_sights_running_guests(temp_db, isolated_cwd, monkeypatch):
 
 def test_map_stopped_guest_does_not_refresh_last_seen(temp_db, isolated_cwd, monkeypatch):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_YAML)
     monkeypatch.setattr(cli_main, "connect", lambda *args, **kwargs: object())
 
     guest = {"vmid": 100, "name": "plex", "type": "lxc", "status": "running", "template": None}

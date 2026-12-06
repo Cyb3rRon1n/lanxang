@@ -253,7 +253,7 @@ class InventoryStore:
 
     def merge(self, device_id, into_id, now=None):
         """Operator merge: every sighting and queued alert moves to into_id, the empty device goes.
-        Set-based updates, not select-then-loop: a sighting atlas-scan commits between this
+        Set-based updates, not select-then-loop: a sighting lanxang-scan commits between this
         method's SELECT and its delete would otherwise be orphaned instead of moved."""
 
         with Session(self.engine) as session:

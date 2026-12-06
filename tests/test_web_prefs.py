@@ -162,12 +162,12 @@ def test_head_script_defaults_when_storage_is_blocked():
 
 
 def test_head_script_applies_saved_prefs_and_ignores_junk():
-    store = {"atlas-theme": "system", "lanxang-pref-motion": "on", "lanxang-pref-contrast": "on",
+    store = {"lanxang-theme": "system", "lanxang-pref-motion": "on", "lanxang-pref-contrast": "on",
              "lanxang-pref-text": "l", "lanxang-pref-density": "compact", "lanxang-pref-sidebar": "on"}
     assert run_head(store)["attrs"] == {"data-theme": "system", "data-motion": "on", "data-contrast": "on",
                                         "data-text": "l", "data-density": "compact", "data-sidebar": "on"}
-    assert run_head({"atlas-theme": "dark"})["attrs"] == {"data-theme": "dark"}       # the old key keeps working
-    junk = {"atlas-theme": "neon", "lanxang-pref-text": "xl", "lanxang-pref-density": "<b>"}
+    assert run_head({"lanxang-theme": "dark"})["attrs"] == {"data-theme": "dark"}       # the old key keeps working
+    junk = {"lanxang-theme": "neon", "lanxang-pref-text": "xl", "lanxang-pref-density": "<b>"}
     assert run_head(junk)["attrs"] == {}
 
 

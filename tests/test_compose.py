@@ -49,10 +49,10 @@ def test_parse_compose_file_parses_services(tmp_path):
     assert sonarr.ports == []
 
 
-def test_atlas_scan_runs_posture_watch_with_net_admin():
+def test_lanxang_scan_runs_posture_watch_with_net_admin():
     import yaml
     data = yaml.safe_load(open("docker-compose.yml"))
-    scan = data["services"]["atlas-scan"]
+    scan = data["services"]["lanxang-scan"]
     assert "NET_ADMIN" in scan["cap_add"]
     assert "while :; do lanxang posture watch; sleep 30; done &" in "\n".join(scan["command"])   # restarts if it dies
     assert "lanxang uptime check" in "\n".join(scan["command"]) and "lanxang ups check" in "\n".join(scan["command"])
@@ -69,8 +69,8 @@ def test_docker_proxy_allows_what_the_container_list_reads():
 def test_service_names_and_old_env_names_survive_the_rename():
     import yaml
     data = yaml.safe_load(open("docker-compose.yml"))
-    assert {"atlas", "atlas-scan"} <= set(data["services"])   # existing overrides name these
-    web = data["services"]["atlas"]
+    assert {"lanxang", "lanxang-scan"} <= set(data["services"])   # existing overrides name these
+    web = data["services"]["lanxang"]
     assert web["image"] == "ghcr.io/cyb3rron1n/lanxang:${LANXANG_TAG:-latest}"
     assert "${LANXANG_PORT:-8420}" in web["ports"][0]
 
@@ -86,25 +86,25 @@ def _mount_sources(tmp_path, env_text):
     (tmp_path / ".env").write_text(env_text)
     out = subprocess.run(["docker", "compose", "config", "--format", "json"], cwd=tmp_path, capture_output=True,
                          text=True, check=True).stdout
-    return {v["source"].rsplit("/", 1)[1] for v in json.loads(out)["services"]["atlas"]["volumes"]
+    return {v["source"].rsplit("/", 1)[1] for v in json.loads(out)["services"]["lanxang"]["volumes"]
             if v.get("type") == "bind"}
 
 
 def test_compose_mounts_lanxang_yaml(tmp_path):
     (tmp_path / "lanxang.yaml").write_text("name: mine\n")
-    assert "lanxang.yaml" in _mount_sources(tmp_path, "LANXANG_CONFIG=atlas.yaml\n")   # a stale variable is ignored
+    assert "lanxang.yaml" in _mount_sources(tmp_path, "LANXANG_CONFIG=lanxang.yaml\n")   # a stale variable is ignored
 
 
-def test_an_atlas_scan_minutes_override_is_not_shadowed():
+def test_an_lanxang_scan_minutes_override_is_not_shadowed():
     import yaml
-    scan = yaml.safe_load(open("docker-compose.yml"))["services"]["atlas-scan"]
+    scan = yaml.safe_load(open("docker-compose.yml"))["services"]["lanxang-scan"]
     assert not any("SCAN_MINUTES" in k for k in scan["environment"])
     assert "$${LANXANG_SCAN_MINUTES:-15}" in "\n".join(scan["command"])
 
 
 def test_scan_loop_batches_alerts_and_flushes_them():
     import yaml
-    scan = yaml.safe_load(open("docker-compose.yml"))["services"]["atlas-scan"]
+    scan = yaml.safe_load(open("docker-compose.yml"))["services"]["lanxang-scan"]
     script = "\n".join(scan["command"])
     start = script.index("export LANXANG_NOTIFY_BATCH=1")
     loop = script[start:]

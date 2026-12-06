@@ -63,7 +63,7 @@ def test_status_roundtrip(temp_db):
 
 def test_save_routes_reports_change_only_when_set_differs(temp_db):
     store = PostureStore(temp_db)
-    routes = [{"name": "atlas", "hosts": ["atlas.example.test"], "entrypoints": ["websecure"],
+    routes = [{"name": "lanxang", "hosts": ["lanxang.example.test"], "entrypoints": ["websecure"],
                "protection": "authelia", "provider": "docker"}]
     assert store.save_routes(routes, NOW) is True
     assert store.save_routes(routes, NOW + timedelta(minutes=1)) is False

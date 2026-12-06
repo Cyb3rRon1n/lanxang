@@ -65,7 +65,7 @@ def send_ntfy(config, text):
     token = config.token or os.environ.get("LANXANG_NTFY_TOKEN", "")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     _post_json(config.url.rstrip("/"), {"topic": config.topic, "title": _title(text), "message": _body(text),
-                                        "markdown": True, "tags": ["atlas"]}, headers)
+                                        "markdown": True, "tags": ["lanxang"]}, headers)
 
 
 def webhook_payload(url, text):
@@ -76,7 +76,7 @@ def webhook_payload(url, text):
     if url.startswith("https://hooks.slack.com/"):
         return {"text": text.replace("**", "*")}
 
-    return {"title": _title(text), "text": _plain(text), "source": "atlas"}
+    return {"title": _title(text), "text": _plain(text), "source": "lanxang"}
 
 
 def send_webhook(url, text):

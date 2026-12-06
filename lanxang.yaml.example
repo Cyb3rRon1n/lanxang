@@ -27,8 +27,8 @@ fleet:
       user: lanxang
       port: 22
       identity_file: ''
-# Posture page (`lanxang posture watch`, run by the atlas-scan container). Off by default.
-# Needs net.netfilter.nf_conntrack_acct=1 on the host and NET_ADMIN on atlas-scan
+# Posture page (`lanxang posture watch`, run by the lanxang-scan container). Off by default.
+# Needs net.netfilter.nf_conntrack_acct=1 on the host and NET_ADMIN on lanxang-scan
 # (already in docker-compose.yml) for the read-only conntrack listing.
 # posture:
 #   enabled: true
@@ -59,6 +59,6 @@ fleet:
 #   email: {host: smtp.example.com, port: 587, user: lanxang@example.com, to: [me@example.com]}
 #   apprise: [tgram://bottoken/ChatID]
 # Sign-in for the web page: builtin = Lanxang's own admin password (first visit asks for the
-# setup code from `docker compose logs atlas`); proxy = Authelia/Authentik/... in front does it.
+# setup code from `docker compose logs lanxang`); proxy = Authelia/Authentik/... in front does it.
 web:
   auth: builtin

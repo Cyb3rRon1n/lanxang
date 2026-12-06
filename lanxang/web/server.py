@@ -120,7 +120,7 @@ TRUSTED_PROXIES = ("127.0.0.0/8", "::1/128", "172.16.0.0/12")
 
 class LanxangWebHandler(BaseHTTPRequestHandler):
 
-    auth = None     # an lanxang.web.auth.Auth when web.auth is builtin; None = an auth proxy guards the host
+    auth = None     # a lanxang.web.auth.Auth when web.auth is builtin; None = an auth proxy guards the host
     trusted_proxies = TRUSTED_PROXIES   # peers whose X-Forwarded-For is believed (web.trusted_proxies)
     timeout = 30    # seconds a connection may sit idle mid-request; without it a slow client holds a thread forever
 
@@ -295,10 +295,10 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             topology = topology or {}
             pve = (topology.get("proxmox") or {}).get("host")
             lan = {h.get("address"): h["name"] for h in topology.get("lan", [])}
-            scans = query.events_since(["atlas.proxmox.scan.completed"], since)
+            scans = query.events_since(["lanxang.proxmox.scan.completed"], since)
             node_set = {n["name"] for _, p in scans for n in p.get("nodes", [])}
             names = {next(iter(node_set)): lan[pve]} if len(node_set) == 1 and pve in lan else {}    # as /trends
-            samples = query.events_since(["atlas.host.sample"], since)
+            samples = query.events_since(["lanxang.host.sample"], since)
 
             return build_history(samples, scans, topology.get("host") or "this host", names)
         except Exception as error:
@@ -343,7 +343,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
         settings = safe("config", load_config)
         health_settings = settings.health if settings else None
         topology = safe("topology", query.latest_topology, "hosts")
-        pve_scan = safe("proxmox scan", lambda: query.latest_event_payload("atlas.proxmox.scan.completed"), "hosts")
+        pve_scan = safe("proxmox scan", lambda: query.latest_event_payload("lanxang.proxmox.scan.completed"), "hosts")
         host_issues = safe("host issues", lambda: ((PostureStore().statuses().get("host") or {}).get("detail")
                                                     or {}).get("issues"), "hosts")
         local = safe("host health", lambda: get_host_health(health_settings.status_urls if health_settings else None),
@@ -395,9 +395,9 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
 
         def storage_history():
             fresh = now - timedelta(minutes=3 * scan_minutes)
-            scans = query.events_since(["atlas.proxmox.scan.completed"], week)
+            scans = query.events_since(["lanxang.proxmox.scan.completed"], week)
             trend = (storage_trend(scans, fresh_after=fresh)
-                     or storage_trend([], query.events_since(["atlas.host.sample"], week), fresh))
+                     or storage_trend([], query.events_since(["lanxang.host.sample"], week), fresh))
             return trend and {**trend, "warn": storage["state"] == "warn"}   # a degraded pool never reads as fine
 
         vitals = safe("vitals", lambda: build_vitals(runs, internet, internet_days, uptime_days,
@@ -495,7 +495,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             window = (parse_qs(self.path.partition("?")[2]).get("changes") or ["24h"])[0]
             window = window if window in changes_feed.WINDOWS else "24h"
             # host samples come every scan: fetched on their own so they can't fill the window and cut it short
-            events = sorted(query.recent_events(300) + query.recent_events(100, only=["atlas.host.sample"]),
+            events = sorted(query.recent_events(300) + query.recent_events(100, only=["lanxang.host.sample"]),
                             key=lambda e: e.created_at, reverse=True)
             now = utcnow()
             feed = changes_feed.collect(now, window, self._change_sources(query))
@@ -525,25 +525,25 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             topology = query.latest_topology() or {}
             pve = (topology.get("proxmox") or {}).get("host")
             lan = {h.get("address"): h["name"] for h in topology.get("lan", [])}
-            scans = query.events_since(["atlas.proxmox.scan.completed"], since)
+            scans = query.events_since(["lanxang.proxmox.scan.completed"], since)
             node_set = {n["name"] for _, p in scans for n in p.get("nodes", [])}
             # a single-node install is the LAN host at the Proxmox address - show the name people use (as on Home)
             names = {next(iter(node_set)): lan[pve]} if len(node_set) == 1 and pve in lan else {}
-            samples = query.events_since(["atlas.host.sample"], since)
+            samples = query.events_since(["lanxang.host.sample"], since)
             longer = None
             if max(len(samples), len(scans)) < MIN_POINTS:    # too little here: does a longer window have enough?
                 for key in [k for k in TREND_WINDOWS if TREND_WINDOWS[k] > TREND_WINDOWS[window]]:
                     start = now - timedelta(days=TREND_WINDOWS[key])
-                    if max(len(query.events_since(["atlas.host.sample"], start)),
-                           len(query.events_since(["atlas.proxmox.scan.completed"], start))) >= MIN_POINTS:
+                    if max(len(query.events_since(["lanxang.host.sample"], start)),
+                           len(query.events_since(["lanxang.proxmox.scan.completed"], start))) >= MIN_POINTS:
                         longer = key
                         break
             # the storage "full in" estimate uses the whole stored history, whatever window is on screen
             full = max(TREND_WINDOWS, key=TREND_WINDOWS.get)
             start = now - timedelta(days=TREND_WINDOWS[full])
             history = ((samples, scans) if window == full else
-                       (query.events_since(["atlas.host.sample"], start),
-                        query.events_since(["atlas.proxmox.scan.completed"], start)))
+                       (query.events_since(["lanxang.host.sample"], start),
+                        query.events_since(["lanxang.proxmox.scan.completed"], start)))
             body = render_trends_page(samples, scans, window, now, topology.get("host") or "this host", names, longer,
                                       history)
         elif path == "/map":
@@ -799,7 +799,7 @@ def run_server(host="127.0.0.1", port=8420, auth=None, trusted_proxies=None):
     Blocks until interrupted (Ctrl+C) - on-demand like every other
     Lanxang command, not a background/daemon process; the user starts
     it explicitly in a foreground terminal and stops it the same way.
-    auth: an lanxang.web.auth.Auth to require sign-in, None when a proxy does it.
+    auth: a lanxang.web.auth.Auth to require sign-in, None when a proxy does it.
     """
 
     from lanxang.web import render

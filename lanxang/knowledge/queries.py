@@ -11,7 +11,7 @@ from lanxang.database.models import (
 )
 
 
-HOST_SAMPLE = "atlas.host.sample"
+HOST_SAMPLE = "lanxang.host.sample"
 
 
 class KnowledgeQueries:
@@ -117,7 +117,7 @@ class KnowledgeQueries:
 
     def latest_environment(self):
         """
-        The newest picture of the environment. Each atlas-scan command saves only its own part (the map: topology;
+        The newest picture of the environment. Each lanxang-scan command saves only its own part (the map: topology;
         a Proxmox scan: virtualization) and leaves the rest empty, so a part the newest row lacks is taken from
         the most recent row that has it. Stored rows stay as saved - the trends read them one by one.
         """

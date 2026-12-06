@@ -57,7 +57,7 @@ call("Emulation.setDeviceMetricsOverride", width=1280, height=800, deviceScaleFa
 
 def shoot(name, url, scheme, script=""):
     # the viewer's saved choice, set before the page loads; light is the default
-    sid = call("Page.addScriptToEvaluateOnNewDocument", source=f'try {{ localStorage.clear(); localStorage.setItem("atlas-theme", "{scheme}") }} catch (e) {{}}')["identifier"]
+    sid = call("Page.addScriptToEvaluateOnNewDocument", source=f'try {{ localStorage.clear(); localStorage.setItem("lanxang-theme", "{scheme}") }} catch (e) {{}}')["identifier"]
     call("Page.navigate", url=url)
     time.sleep(2)                                         # the cabling diagram lays itself out after load
     if script:

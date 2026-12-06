@@ -1,5 +1,5 @@
 """
-Internet health (part of `lanxang uptime check`, once a minute in atlas-scan): is the connection up, how fast does
+Internet health (part of `lanxang uptime check`, once a minute in lanxang-scan): is the connection up, how fast does
 it answer, and when it drops, is it the router or the internet provider?
 
   internet   a TCP connect to a few public DNS servers (Cloudflare, Google, Quad9 by default, port 443). Up when

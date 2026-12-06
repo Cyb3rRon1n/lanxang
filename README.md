@@ -16,7 +16,7 @@
 
 **Know every device on your home network, what changed, and what needs you — without sending anything to the cloud.**
 
-Lanxang (formerly Atlas) is a self-hosted monitor for homelabs. It finds every machine on your LAN, maps how they're cabled together, watches your Docker containers and Proxmox guests, and tells you when something new shows up or something important goes quiet. Ask it questions in plain language and it answers from what it actually sees, and let it sum up each batch of alerts in plain English, using a local AI model if you like.
+Lanxang is a self-hosted monitor for homelabs. It finds every machine on your LAN, maps how they're cabled together, watches your Docker containers and Proxmox guests, and tells you when something new shows up or something important goes quiet. Ask it questions in plain language and it answers from what it actually sees, and let it sum up each batch of alerts in plain English, using a local AI model if you like.
 
 It never changes anything on its own. Restarting a container or a VM is only ever *suggested*, and every action asks you first.
 
@@ -99,7 +99,7 @@ curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/main/install.sh 
 
 Prefer to read it first? `curl -fsSLO https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/main/install.sh`, then `less install.sh` and `bash install.sh`.
 
-The installer asks three things (port, whether the whole LAN may open the page, and which AI to use, if any), then prints the address. The first visit asks for a **setup code** to choose the admin password; the installer shows it, and `docker compose logs atlas` does too.
+The installer asks three things (port, whether the whole LAN may open the page, and which AI to use, if any), then prints the address. The first visit asks for a **setup code** to choose the admin password; the installer shows it, and `docker compose logs lanxang` does too.
 
 No Docker? `pip install` works as well; see [Getting started](https://cyb3rron1n.github.io/lanxang/getting-started/).
 
@@ -153,15 +153,15 @@ Chat and the security analyst send what they need (alert text, the names and add
 
 | Problem | Fix |
 |---|---|
-| The page doesn't load | From `~/lanxang`: `docker compose ps`, then `docker compose logs atlas`. By default it only listens on this machine; re-run the installer and choose "anyone on your LAN" to open it up |
-| Lost the setup code or password | `docker compose exec atlas lanxang auth setup-code`, or set a new password with `docker compose exec -it atlas lanxang auth password` |
-| No devices found | Devices are found by `atlas-scan`, which needs host networking: check `docker compose logs atlas-scan`, and set `scan.subnets` if your LAN isn't the machine's own subnet |
-| Alerts don't arrive | `docker compose exec atlas lanxang notify test` shows each channel's error |
+| The page doesn't load | From `~/lanxang`: `docker compose ps`, then `docker compose logs lanxang`. By default it only listens on this machine; re-run the installer and choose "anyone on your LAN" to open it up |
+| Lost the setup code or password | `docker compose exec lanxang lanxang auth setup-code`, or set a new password with `docker compose exec -it lanxang lanxang auth password` |
+| No devices found | Devices are found by `lanxang-scan`, which needs host networking: check `docker compose logs lanxang-scan`, and set `scan.subnets` if your LAN isn't the machine's own subnet |
+| Alerts don't arrive | `docker compose exec lanxang lanxang notify test` shows each channel's error |
 | Restarting a container fails with "403" | Docker access is read-only; set `LANXANG_DOCKER_WRITE=1` in `.env` and `docker compose up -d` |
 
 ## Upgrade and uninstall
 
-Run the installer again to upgrade: it keeps your `.env`, `lanxang.yaml` and data. Coming from Atlas? Re-running the installer moves your `atlas.yaml` and `ATLAS_*` settings to the new names; see [Upgrading from atlas](https://cyb3rron1n.github.io/lanxang/getting-started/#upgrading-from-atlas). To remove Lanxang, run `bash install.sh --uninstall`; it asks before deleting your data.
+Run the installer again to upgrade: it keeps your `.env`, `lanxang.yaml` and data. To remove Lanxang, run `bash install.sh --uninstall`; it asks before deleting your data.
 
 ## Learn more
 

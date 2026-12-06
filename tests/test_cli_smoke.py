@@ -75,7 +75,7 @@ def test_init_with_proxmox_token_auth_redacts_secret_from_log(isolated_cwd):
         ["init"],
         input=(
             "homelab\n"
-            "y\n192.168.1.10\natlas@pve\ny\natlas-token\nsupersecret\nn\n"
+            "y\n192.168.1.10\nlanxang@pve\ny\nlanxang-token\nsupersecret\nn\n"
             "anthropic\nclaude-opus-5\n"
             "n\ny\n"
         )
@@ -105,7 +105,7 @@ def test_init_with_proxmox_password_auth(isolated_cwd):
         ["init"],
         input=(
             "homelab\n"
-            "y\n192.168.1.10\natlas@pve\nn\nhunter2\nn\n"
+            "y\n192.168.1.10\nlanxang@pve\nn\nhunter2\nn\n"
             "anthropic\nclaude-opus-5\n"
             "n\ny\n"
         )
@@ -439,7 +439,7 @@ def test_analyze_json_with_plan_reports_it_without_running_it(isolated_cwd, temp
 
     event_types = [e.event_type for e in KnowledgeQueries().recent_events()]
 
-    assert "atlas.action.container_stopped" not in event_types
+    assert "lanxang.action.container_stopped" not in event_types
 
 
 def test_analyze_prints_suggested_action_for_known_container_only(
@@ -448,7 +448,7 @@ def test_analyze_prints_suggested_action_for_known_container_only(
     """
     Seeds an environment with one known container ('plex'), then has
     the (mocked) AI provider return one recommendation targeting that
-    real container and one targeting a container Atlas never observed
+    real container and one targeting a container Lanxang never observed
     ('ghost'). Only the grounded suggestion should be printed - this
     exercises the real LanxangAnalyzer cross-check, not a mocked one.
     """
@@ -745,8 +745,8 @@ def test_analyze_confirms_plan_executes_all_steps_and_logs_events(
     plan_events = [e for e in events if e.source == "PlanStep"]
     assert len(plan_events) == 2
     assert {e.event_type for e in plan_events} == {
-        "atlas.action.container_stopped",
-        "atlas.action.container_restarted",
+        "lanxang.action.container_stopped",
+        "lanxang.action.container_restarted",
     }
 
 
@@ -1057,7 +1057,7 @@ def test_chat_saves_transcript_as_a_single_event_on_exit(isolated_cwd, temp_db):
     events = KnowledgeQueries().recent_events(10)
     transcript_events = [
         event for event in events
-        if event.event_type == "atlas.chat.transcript_saved"
+        if event.event_type == "lanxang.chat.transcript_saved"
     ]
 
     assert len(transcript_events) == 1
@@ -1098,7 +1098,7 @@ def test_chat_exiting_immediately_does_not_save_a_transcript(
     events = KnowledgeQueries().recent_events(10)
     transcript_events = [
         event for event in events
-        if event.event_type == "atlas.chat.transcript_saved"
+        if event.event_type == "lanxang.chat.transcript_saved"
     ]
 
     assert transcript_events == []
@@ -1388,7 +1388,7 @@ def test_proxmox_scan_when_disabled_does_not_attempt_connection(isolated_cwd):
     assert "Proxmox integration disabled." in result.output
 
 
-PROXMOX_ENABLED_ATLAS_YAML = (
+PROXMOX_ENABLED_YAML = (
     "proxmox:\n"
     "  enabled: true\n"
     "  host: proxmox.local\n"
@@ -1404,7 +1404,7 @@ def test_proxmox_scan_first_run_prints_no_changes_section(isolated_cwd, temp_db)
     than claiming "no changes" (which implies a comparison happened).
     """
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     with (
         patch("lanxang.cli.virt.connect", return_value=MagicMock()),
@@ -1433,7 +1433,7 @@ def test_proxmox_scan_first_run_prints_no_changes_section(isolated_cwd, temp_db)
 
 def test_proxmox_scan_second_run_reports_changes(isolated_cwd, temp_db):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     first_guests = [
         {
@@ -1479,17 +1479,17 @@ def test_proxmox_scan_second_run_reports_changes(isolated_cwd, temp_db):
         event.event_type for event in KnowledgeQueries().recent_events()
     ]
 
-    assert "atlas.proxmox.changes_detected" in event_types
+    assert "lanxang.proxmox.changes_detected" in event_types
 
 
 def test_proxmox_scan_ignores_other_commands_saving_an_empty_virtualization(isolated_cwd, temp_db):
-    """atlas-scan's other commands save the environment with virtualization = {} between Proxmox scans; that
+    """lanxang-scan's other commands save the environment with virtualization = {} between Proxmox scans; that
     used to make every scan report the whole cluster as newly added."""
 
     from lanxang.core.application import application
     from lanxang.knowledge.store import KnowledgeStore
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
     guests = [{"vmid": 100, "name": "plex", "node": "pve1", "type": "qemu", "status": "running", "cpu": 0.1,
                "maxcpu": 4, "mem": 100, "maxmem": 1000, "disk": 0, "maxdisk": 0, "uptime": 10}]
 
@@ -1517,7 +1517,7 @@ def test_proxmox_restart_when_disabled_does_not_attempt_connection(isolated_cwd)
 
 def test_proxmox_restart_guest_not_found(isolated_cwd):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     with (
         patch("lanxang.cli.virt.connect", return_value=MagicMock()),
@@ -1539,7 +1539,7 @@ PROXMOX_GUEST = {
 
 def test_proxmox_restart_declined_does_not_restart_guest(isolated_cwd):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     with (
         patch("lanxang.cli.virt.connect", return_value=MagicMock()),
@@ -1563,7 +1563,7 @@ def test_proxmox_restart_confirmed_restarts_guest_and_logs_event(
     isolated_cwd, temp_db
 ):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     with (
         patch("lanxang.cli.virt.connect", return_value=MagicMock()),
@@ -1587,7 +1587,7 @@ def test_proxmox_restart_confirmed_restarts_guest_and_logs_event(
 
     events = KnowledgeQueries().recent_events()
 
-    assert events[0].event_type == "atlas.action.guest_restarted"
+    assert events[0].event_type == "lanxang.action.guest_restarted"
 
 
 def test_proxmox_stop_when_disabled_does_not_attempt_connection(isolated_cwd):
@@ -1600,7 +1600,7 @@ def test_proxmox_stop_when_disabled_does_not_attempt_connection(isolated_cwd):
 
 def test_proxmox_stop_declined_does_not_stop_guest(isolated_cwd):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     with (
         patch("lanxang.cli.virt.connect", return_value=MagicMock()),
@@ -1624,7 +1624,7 @@ def test_proxmox_stop_confirmed_stops_guest_and_logs_event(
     isolated_cwd, temp_db
 ):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     with (
         patch("lanxang.cli.virt.connect", return_value=MagicMock()),
@@ -1649,12 +1649,12 @@ def test_proxmox_stop_confirmed_stops_guest_and_logs_event(
 
     events = KnowledgeQueries().recent_events()
 
-    assert events[0].event_type == "atlas.action.guest_stopped"
+    assert events[0].event_type == "lanxang.action.guest_stopped"
 
 
 def test_proxmox_resize_requires_cpus_or_memory(isolated_cwd):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     result = runner.invoke(app, ["proxmox", "resize", "100"])
 
@@ -1664,7 +1664,7 @@ def test_proxmox_resize_requires_cpus_or_memory(isolated_cwd):
 
 def test_proxmox_resize_prints_hotplug_caveat_for_qemu_guest(isolated_cwd):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     with (
         patch("lanxang.cli.virt.connect", return_value=MagicMock()),
@@ -1686,7 +1686,7 @@ def test_proxmox_resize_prints_hotplug_caveat_for_qemu_guest(isolated_cwd):
 
 def test_proxmox_resize_omits_hotplug_caveat_for_lxc_guest(isolated_cwd):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     lxc_guest = {**PROXMOX_GUEST, "type": "lxc"}
 
@@ -1712,7 +1712,7 @@ def test_proxmox_resize_confirmed_resizes_guest_and_logs_event(
     isolated_cwd, temp_db
 ):
 
-    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_ATLAS_YAML)
+    (isolated_cwd / "lanxang.yaml").write_text(PROXMOX_ENABLED_YAML)
 
     with (
         patch("lanxang.cli.virt.connect", return_value=MagicMock()),
@@ -1740,7 +1740,7 @@ def test_proxmox_resize_confirmed_resizes_guest_and_logs_event(
 
     events = KnowledgeQueries().recent_events()
 
-    assert events[0].event_type == "atlas.action.guest_resized"
+    assert events[0].event_type == "lanxang.action.guest_resized"
 
 
 def test_monitor_when_disabled_does_not_attempt_connection(isolated_cwd):
@@ -1919,7 +1919,7 @@ def test_monitor_flags_metric_over_threshold_and_publishes_event(
         event.event_type for event in KnowledgeQueries().recent_events()
     ]
 
-    assert "atlas.monitoring.threshold_exceeded" in event_types
+    assert "lanxang.monitoring.threshold_exceeded" in event_types
 
 
 def test_monitor_does_not_publish_threshold_event_when_nothing_exceeds(
@@ -1953,7 +1953,7 @@ def test_monitor_does_not_publish_threshold_event_when_nothing_exceeds(
         event.event_type for event in KnowledgeQueries().recent_events()
     ]
 
-    assert "atlas.monitoring.threshold_exceeded" not in event_types
+    assert "lanxang.monitoring.threshold_exceeded" not in event_types
 
 
 def test_monitor_flags_container_over_its_own_allocation_threshold(
@@ -2114,7 +2114,7 @@ def test_monitor_publishes_changes_detected_event_when_metric_crosses_since_last
         event.event_type for event in KnowledgeQueries().recent_events()
     ]
 
-    assert "atlas.monitoring.changes_detected" in event_types
+    assert "lanxang.monitoring.changes_detected" in event_types
 
 
 def test_discover_persists_both_builtin_and_plugin_data(isolated_cwd, temp_db):
@@ -2205,7 +2205,7 @@ def test_restart_confirmed_restarts_container_and_logs_event(
 
     events = KnowledgeQueries().recent_events()
 
-    assert events[0].event_type == "atlas.action.container_restarted"
+    assert events[0].event_type == "lanxang.action.container_restarted"
 
 
 def test_restart_with_unknown_node_refuses(isolated_cwd, temp_db):
@@ -2240,7 +2240,7 @@ def test_restart_with_node_connects_via_ssh_and_logs_node(isolated_cwd, temp_db)
     assert "restarted" in result.output
 
     mock_docker_client.assert_any_call(
-        base_url="ssh://atlas@10.0.0.5:22",
+        base_url="ssh://lanxang@10.0.0.5:22",
         use_ssh_client=True
     )
 
@@ -2298,7 +2298,7 @@ def test_libvirt_restart_confirmed_restarts_guest_and_logs_event(
 
     events = KnowledgeQueries().recent_events()
 
-    assert events[0].event_type == "atlas.action.libvirt_guest_restarted"
+    assert events[0].event_type == "lanxang.action.libvirt_guest_restarted"
 
 
 def test_libvirt_restart_with_node_uses_connect_uri_and_logs_node(
@@ -2338,7 +2338,7 @@ def test_libvirt_restart_with_node_uses_connect_uri_and_logs_node(
     assert "restarted" in result.output
 
     for call in mock_run.call_args_list:
-        assert call.args[0][1:3] == ["-c", "qemu+ssh://atlas@10.0.0.5/system"]
+        assert call.args[0][1:3] == ["-c", "qemu+ssh://lanxang@10.0.0.5/system"]
 
     events = KnowledgeQueries().recent_events()
     payload = json.loads(events[0].payload)
@@ -2389,7 +2389,7 @@ def test_libvirt_stop_confirmed_stops_guest_and_logs_event(isolated_cwd, temp_db
 
     events = KnowledgeQueries().recent_events()
 
-    assert events[0].event_type == "atlas.action.libvirt_guest_stopped"
+    assert events[0].event_type == "lanxang.action.libvirt_guest_stopped"
 
 
 def test_libvirt_resize_requires_at_least_one_flag(isolated_cwd, temp_db):
@@ -2431,7 +2431,7 @@ def test_libvirt_resize_confirmed_resizes_guest_and_logs_event(isolated_cwd, tem
 
     events = KnowledgeQueries().recent_events()
 
-    assert events[0].event_type == "atlas.action.libvirt_guest_resized"
+    assert events[0].event_type == "lanxang.action.libvirt_guest_resized"
 
     payload = json.loads(events[0].payload)
 
@@ -2703,7 +2703,7 @@ def test_stop_confirmed_stops_container_and_logs_event(
 
     events = KnowledgeQueries().recent_events()
 
-    assert events[0].event_type == "atlas.action.container_stopped"
+    assert events[0].event_type == "lanxang.action.container_stopped"
 
 
 def _fake_container_with_limits(**host_config):
@@ -2764,7 +2764,7 @@ def test_resize_confirmed_with_cpus_only(isolated_cwd, temp_db):
 
     events = KnowledgeQueries().recent_events()
 
-    assert events[0].event_type == "atlas.action.container_resized"
+    assert events[0].event_type == "lanxang.action.container_resized"
 
 
 def test_resize_confirmed_with_memory_only(isolated_cwd, temp_db):

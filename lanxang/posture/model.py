@@ -21,7 +21,7 @@ WINDOWS = {"live": timedelta(0), "1h": timedelta(hours=1), "24h": timedelta(hour
 NEW_FOR = timedelta(days=7)
 BASELINE = timedelta(hours=24)   # posture_seen's first day is learning, not "new"
 STALE_AFTER = timedelta(minutes=5)
-LAN_STALE_AFTER = timedelta(hours=2)   # lanxang lan check runs with each atlas-scan pass (15 min default)
+LAN_STALE_AFTER = timedelta(hours=2)   # lanxang lan check runs with each lanxang-scan pass (15 min default)
 MAX_SOURCES, MAX_DESTS, MAX_BUSIEST = 8, 10, 6   # dest boxes: 6 busiest, then unreviewed ones
 COL, ROW = 200, 64
 BANDS = {"inbound": 40, "direct": 220, "vpn": 0}   # vpn y is computed after direct's height

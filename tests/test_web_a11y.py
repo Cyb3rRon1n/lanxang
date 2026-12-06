@@ -219,13 +219,13 @@ def test_services_page_hides_empty_lanes():
 
 
 class Event:
-    def __init__(self, created_at, event_type="atlas.device.new"):
+    def __init__(self, created_at, event_type="lanxang.device.new"):
         self.created_at, self.event_type, self.source, self.payload = created_at, event_type, "lan", "{}"
 
 
 def test_activity_groups_by_the_chosen_zone_day(monkeypatch):
     late = datetime(2026, 11, 19, 3)            # 03:00 UTC is still 18 Nov in New York
-    events = [Event(late), Event(datetime(2026, 11, 18, 20), "atlas.alert.x")]
+    events = [Event(late), Event(datetime(2026, 11, 18, 20), "lanxang.alert.x")]
     monkeypatch.setattr(render, "DISPLAY", DisplayConfig(time_zone="America/New_York"))
     assert render_history_page(events).count('<section class="day">') == 1
     monkeypatch.setattr(render, "DISPLAY", None)                  # browser: UTC on the server, then DAY_SCRIPT

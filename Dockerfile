@@ -18,7 +18,7 @@ WORKDIR /app
 
 # conntrack lists the kernel connection table for the posture page. The file
 # capability lets the non-root lanxang user use NET_ADMIN (granted only to the
-# atlas-scan service via cap_add) without running as root. lanxang-dhcp-python is
+# lanxang-scan service via cap_add) without running as root. lanxang-dhcp-python is
 # a copy of the interpreter holding only cap_net_bind_service, used solely by
 # `lanxang lan check` to hear DHCP offers on UDP port 68. openssh-client reads
 # update status from the machines in updates.hosts (`lanxang updates check`); libnss-wrapper gives ssh a

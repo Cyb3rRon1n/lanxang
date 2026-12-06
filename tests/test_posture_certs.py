@@ -70,7 +70,7 @@ def test_due_once_a_day():
 def self_signed(tmp_path, days):
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost"),
-                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Atlas Test")])
+                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Lanxang Test")])
     start = datetime.now(timezone.utc) - timedelta(days=1)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
             .serial_number(x509.random_serial_number()).not_valid_before(start)
@@ -105,7 +105,7 @@ def test_fetch_reads_expiry_of_a_real_untrusted_cert(tmp_path):
     got = fetch("localhost", port, timeout=5)
     thread.join(5)
     listener.close()
-    assert got["error"].startswith("invalid:") and got["expires"] == expires and got["issuer"] == "Atlas Test"
+    assert got["error"].startswith("invalid:") and got["expires"] == expires and got["issuer"] == "Lanxang Test"
     assert fetch("localhost", port, timeout=1)["error"].startswith("unreachable:")
 
 

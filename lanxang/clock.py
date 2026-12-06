@@ -1,4 +1,4 @@
-"""atlas keeps times as naive UTC (the database columns, every comparison). datetime.utcnow() did exactly that but
+"""Lanxang keeps times as naive UTC (the database columns, every comparison). datetime.utcnow() did exactly that but
 is deprecated and going away; this is the same value without the warning.
 
 The rest turns a stored time into words for people, following the display: settings (clock, time zone, date

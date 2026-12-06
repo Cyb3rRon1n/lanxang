@@ -1,7 +1,7 @@
 """
 Made-up home network for screenshots: python tools/demo_data.py <dir> [--degraded | --wide]
 
-Writes <dir>/lanxang.yaml and <dir>/inventory/atlas.db (plus a small maker table) through the same store APIs
+Writes <dir>/lanxang.yaml and <dir>/inventory/lanxang.db (plus a small maker table) through the same store APIs
 the scans use. Everything is invented: addresses on 192.0.2.0/24 (TEST-NET-1), example.org names.
 Run the web UI from <dir> to see it, with a week of history behind the current state. --degraded puts the NAS
 pool "tank" in DEGRADED for the hardware docs (and skips the history, which takes most of the run). --wide (also
@@ -17,7 +17,7 @@ DIR = Path(sys.argv[1] if len(sys.argv) > 1 else "demo").resolve()
 DEGRADED = "--degraded" in sys.argv
 WIDE = "--wide" in sys.argv
 (DIR / "inventory").mkdir(parents=True, exist_ok=True)
-os.chdir(DIR)                                   # the stores open inventory/atlas.db relative to here
+os.chdir(DIR)                                   # the stores open inventory/lanxang.db relative to here
 
 (DIR / "lanxang.yaml").write_text("""\
 name: homeserver
@@ -145,12 +145,12 @@ while not (DEGRADED or WIDE) and tick < now - timedelta(minutes=45):    # ~50 s;
         inventory.record_run("unifi", seen_by_unifi, now=tick)
     inventory.record_run("proxmox", guests, now=tick)
     hours = (tick - now).total_seconds() / 3600
-    KnowledgeStore().save_event(LanxangEvent("atlas.host.sample", "HostSample", {
+    KnowledgeStore().save_event(LanxangEvent("lanxang.host.sample", "HostSample", {
         "cpu": round(8 + 6 * (tick.hour in range(18, 23)) + k % 5, 1), "mem": round(41 + k % 7 / 2, 1),
         "disk": round(37 + hours / 168, 1), "temp": 46 + k % 4, "storage": {"tank": round(43.75 + hours / 336, 2)}},
         timestamp=tick))
     if tick.minute == 0:
-        KnowledgeStore().save_event(LanxangEvent("atlas.proxmox.scan.completed", "proxmox", {"nodes": [
+        KnowledgeStore().save_event(LanxangEvent("lanxang.proxmox.scan.completed", "proxmox", {"nodes": [
             {"name": "pve1", "status": "online", "cpu": 0.05 + k % 4 / 100, "mem": (16 + k % 3) * 2**30,
              "maxmem": 64 * 2**30, "disk": round((310 + hours / 24) * 2**30), "maxdisk": 960 * 2**30,
              "zfs": [{"name": "rpool", "health": "ONLINE", "size": 1800 * 10**9, "alloc": round((620 + hours / 6) * 10**9)}]}]},
@@ -199,7 +199,7 @@ environment.update("topology", {
     "lan": [{"name": name, "address": f"192.0.2.{octet}", "reachable": octet != 30}
             for octet, name, _, _, _, _ in DEVICES[:13]]})
 KnowledgeStore().save_environment(environment)
-KnowledgeStore().save_event(LanxangEvent("atlas.proxmox.scan.completed", "proxmox", {"nodes": [
+KnowledgeStore().save_event(LanxangEvent("lanxang.proxmox.scan.completed", "proxmox", {"nodes": [
     {"name": "pve1", "status": "online", "cpu": 0.07, "mem": 17 * 2**30, "maxmem": 64 * 2**30,
      "disk": 310 * 2**30, "maxdisk": 960 * 2**30,
      "zfs": [{"name": "rpool", "health": "ONLINE", "size": 1800 * 10**9, "alloc": 620 * 10**9}]}]}))
@@ -239,13 +239,13 @@ for hour in range(24, 0, -1):                          # a day of outbound traff
                           for n, (src, band, size) in enumerate((("homeserver", "direct", 40 * 10**6),
                                                                  ("media", "vpn", 90 * 10**6)))],
                          now - timedelta(hours=hour), track_seen=False)
-for minutes, event_type, payload in ((300, "atlas.proxmox.changes_detected", {"changes": [
+for minutes, event_type, payload in ((300, "lanxang.proxmox.changes_detected", {"changes": [
                                          {"type": "guest_status_changed", "vmid": 120, "name": "test-vm",
                                           "from": "running", "to": "stopped"}]}),
-                                     (90, "atlas.monitoring.changes_detected", {"changes": [
+                                     (90, "lanxang.monitoring.changes_detected", {"changes": [
                                          {"type": "container_metric_crossed", "container": "photos",
                                           "metric": "memory"}]}),
-                                     (40, "atlas.devices.updated", {"name": "kitchen-speaker"})):
+                                     (40, "lanxang.devices.updated", {"name": "kitchen-speaker"})):
     KnowledgeStore().save_event(LanxangEvent(event_type, "demo", payload))
 
 printer = next(d for d in inventory.devices() if d["ip"] == "192.0.2.30")
@@ -266,4 +266,4 @@ for minute in range(60, 0, -1):
                                                                for c in settings.uptime.checks}},
                 now - timedelta(minutes=minute))
 
-print(f"{len(inventory.devices())} devices in {DIR / 'inventory' / 'atlas.db'}")
+print(f"{len(inventory.devices())} devices in {DIR / 'inventory' / 'lanxang.db'}")

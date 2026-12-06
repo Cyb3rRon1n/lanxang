@@ -270,7 +270,7 @@ def analyze(
 
     runtime.events.publish(
         LanxangEvent(
-            event_type="atlas.analysis.completed",
+            event_type="lanxang.analysis.completed",
             source="LanxangAnalyzer",
             payload={
                 "provider": settings.intelligence.provider,
@@ -472,7 +472,7 @@ def chat():
 
         runtime.events.publish(
             LanxangEvent(
-                event_type="atlas.chat.transcript_saved",
+                event_type="lanxang.chat.transcript_saved",
                 source="LanxangChat",
                 payload={"messages": transcript}
             )

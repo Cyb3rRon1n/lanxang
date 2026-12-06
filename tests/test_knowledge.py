@@ -24,7 +24,7 @@ def test_save_and_query_events(temp_db):
 
     store.save_event(
         LanxangEvent(
-            event_type="atlas.discovery.completed",
+            event_type="lanxang.discovery.completed",
             source="test",
             payload={"ok": True}
         )
@@ -33,20 +33,20 @@ def test_save_and_query_events(temp_db):
     events = KnowledgeQueries().recent_events()
 
     assert len(events) == 1
-    assert events[0].event_type == "atlas.discovery.completed"
+    assert events[0].event_type == "lanxang.discovery.completed"
     assert events[0].source == "test"
 
 
 def test_latest_event_payload_picks_newest_of_type(temp_db):
 
     store = KnowledgeStore()
-    assert KnowledgeQueries().latest_event_payload("atlas.proxmox.scan.completed") is None
+    assert KnowledgeQueries().latest_event_payload("lanxang.proxmox.scan.completed") is None
 
-    for event_type, payload in (("atlas.proxmox.scan.completed", {"n": 1}), ("other", {"n": 2}),
-                                ("atlas.proxmox.scan.completed", {"n": 3})):
+    for event_type, payload in (("lanxang.proxmox.scan.completed", {"n": 1}), ("other", {"n": 2}),
+                                ("lanxang.proxmox.scan.completed", {"n": 3})):
         store.save_event(LanxangEvent(event_type=event_type, source="test", payload=payload))
 
-    assert KnowledgeQueries().latest_event_payload("atlas.proxmox.scan.completed") == {"n": 3}
+    assert KnowledgeQueries().latest_event_payload("lanxang.proxmox.scan.completed") == {"n": 3}
 
 
 def test_saved_event_keeps_its_own_time(temp_db):
@@ -54,9 +54,9 @@ def test_saved_event_keeps_its_own_time(temp_db):
 
     from datetime import datetime
 
-    KnowledgeStore().save_event(LanxangEvent("atlas.host.sample", "test", {"cpu": 5}, timestamp=datetime(2026, 1, 2, 3, 4)))
+    KnowledgeStore().save_event(LanxangEvent("lanxang.host.sample", "test", {"cpu": 5}, timestamp=datetime(2026, 1, 2, 3, 4)))
 
-    assert KnowledgeQueries().events_since(["atlas.host.sample"], datetime(2026, 1, 1)) == [
+    assert KnowledgeQueries().events_since(["lanxang.host.sample"], datetime(2026, 1, 1)) == [
         (datetime(2026, 1, 2, 3, 4), {"cpu": 5})]
 
 
@@ -174,7 +174,7 @@ def test_save_and_query_analysis(temp_db):
 
 def test_store_and_queries_self_heal_a_database_with_no_tables(tmp_path, monkeypatch):
     """
-    Regression test: the committed inventory/atlas.db once predated
+    Regression test: the committed inventory/lanxang.db once predated
     AnalysisRecord and was missing the 'analysis' table entirely, and
     nothing called initialize_database() automatically - so the first
     real save_analysis()/latest_analysis() call crashed with
@@ -212,7 +212,7 @@ def test_initialize_database_creates_parent_directory_for_default_engine(
     explicitly rather than relying on the default argument, so that
     branch never actually fired outside of a direct, no-argument call -
     meaning a genuinely fresh directory with no inventory/ folder yet
-    (e.g. running any command other than `atlas discover`, whose
+    (e.g. running any command other than `lanxang discover`, whose
     save_inventory() incidentally creates inventory/ as a side effect
     and was masking this) crashed with "unable to open database file".
     The fix compares identity against `default_engine` instead.
@@ -222,12 +222,12 @@ def test_initialize_database_creates_parent_directory_for_default_engine(
     an absolute path the first time anything imports it, so reusing it
     across a cwd change within the same process (as pytest's
     isolated_cwd fixture does) doesn't behave like a real, separate
-    `atlas` invocation and risks touching the real local database.
+    `lanxang` invocation and risks touching the real local database.
     """
 
     import lanxang.database as database_module
 
-    fresh_path = tmp_path / "inventory" / "atlas.db"
+    fresh_path = tmp_path / "inventory" / "lanxang.db"
     fresh_engine = create_engine(f"sqlite:///{fresh_path}")
 
     monkeypatch.setattr(database_module, "DATABASE_PATH", fresh_path)
@@ -243,7 +243,7 @@ def test_initialize_database_creates_parent_directory_for_default_engine(
 
 
 def test_latest_environment_fills_parts_the_newest_save_left_empty(temp_db):
-    """Each atlas-scan command saves only its own part; the newest row alone used to look nearly empty."""
+    """Each lanxang-scan command saves only its own part; the newest row alone used to look nearly empty."""
 
     store = KnowledgeStore()
     for part in ({"system": {"hostname": "homelab"}, "containers": {"web": 1}}, {"system": {"hostname": "newer"}},
@@ -269,13 +269,13 @@ def test_recent_events_leave_host_samples_out_unless_asked(temp_db):
 
     now = datetime(2026, 12, 1, 12)
     with Session(temp_db) as session:          # every caller (chat tool, `lanxang history`) gets the change, not samples
-        session.add(EventRecord(event_type="atlas.proxmox.changes_detected", source="x", payload="{}",
+        session.add(EventRecord(event_type="lanxang.proxmox.changes_detected", source="x", payload="{}",
                                 created_at=now - timedelta(days=2)))
-        session.add_all([EventRecord(event_type="atlas.host.sample", source="x", payload="{}",
+        session.add_all([EventRecord(event_type="lanxang.host.sample", source="x", payload="{}",
                                      created_at=now - timedelta(minutes=15 * i)) for i in range(30)])
         session.commit()
 
     query = KnowledgeQueries()
-    assert [e.event_type for e in query.recent_events()] == ["atlas.proxmox.changes_detected"]
+    assert [e.event_type for e in query.recent_events()] == ["lanxang.proxmox.changes_detected"]
     assert len(query.recent_events(5, samples=True)) == 5
-    assert {e.event_type for e in query.recent_events(50, only=["atlas.host.sample"])} == {"atlas.host.sample"}
+    assert {e.event_type for e in query.recent_events(50, only=["lanxang.host.sample"])} == {"lanxang.host.sample"}

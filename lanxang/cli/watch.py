@@ -1,4 +1,4 @@
-"""The watchers atlas-scan runs: LAN scan, map, posture, access, wiring, ports, certificates, uptime, UPS."""
+"""The watchers lanxang-scan runs: LAN scan, map, posture, access, wiring, ports, certificates, uptime, UPS."""
 
 import json
 
@@ -101,7 +101,7 @@ def network_map(
 
 def _scan_extras(settings, store):
     """The checks `lanxang scan` also runs - NAS, Home Assistant, DNS filter, router, summaries. They have no line
-    of their own in atlas-scan, so they run however the LAN part ends: off, failed or fine."""
+    of their own in lanxang-scan, so they run however the LAN part ends: off, failed or fine."""
 
     if settings.dns_filter.enabled:
         try:
@@ -167,7 +167,7 @@ def lan_scan(
     Find every device on the LAN and update the device inventory: links
     each sighting to a known device when certain, queues new devices for
     triage, and sends alerts (every notify: channel) for new devices and
-    for important devices gone quiet. Run by the atlas-scan container.
+    for important devices gone quiet. Run by the lanxang-scan container.
     """
 
     from lanxang.devices import lan
@@ -213,7 +213,7 @@ def lan_scan(
         _scan_extras(settings, store)
     if result["new"] or result["offline"] or result["notify_errors"]:
         application.runtime.events.publish(
-            LanxangEvent(event_type="atlas.devices.scan.completed", source="LanScan", payload=result)
+            LanxangEvent(event_type="lanxang.devices.scan.completed", source="LanScan", payload=result)
         )
 
     if json_output:
@@ -333,7 +333,7 @@ def posture_watch(
 ):
     """
     Poll the connection table, routes, tunnel, VPN and CrowdSec every
-    posture.interval seconds for the posture page. Runs in the atlas-scan
+    posture.interval seconds for the posture page. Runs in the lanxang-scan
     container; needs NET_ADMIN for conntrack (read-only listing).
     """
 
@@ -349,7 +349,7 @@ def posture_watch(
         console.print(f"Posture collection is off (posture.enabled: false in {config_name()}).")
         if once:
             return
-        # Idle instead of exiting: atlas-scan restarts this command in a loop, and exiting
+        # Idle instead of exiting: lanxang-scan restarts this command in a loop, and exiting
         # would print the line above every 30 s forever on default installs.
         while True:
             time.sleep(3600)
@@ -395,8 +395,8 @@ app.add_typer(
 def sample():
     """
     Record one host sample (CPU load %, RAM %, root disk %, hottest sensor,
-    configured storage_paths usage, container counts) as an atlas.host.sample
-    event for the Trends charts. atlas-scan runs it every cycle.
+    configured storage_paths usage, container counts) as a lanxang.host.sample
+    event for the Trends charts. lanxang-scan runs it every cycle.
     """
 
     import psutil
@@ -432,7 +432,7 @@ def sample():
             containers.append({"name": c.name, "status": state.get("Status", c.status),
                                "health": (state.get("Health") or {}).get("Status", ""),
                                "exit_code": state.get("ExitCode"),
-                               "on_demand": str(labels.get("lanxang.on-demand", labels.get("atlas.on-demand", ""))).lower() in ("1", "true", "yes")})
+                               "on_demand": str(labels.get("lanxang.on-demand", "")).lower() in ("1", "true", "yes")})
         states = [container_state(c) for c in containers]
         payload["containers"] = {
             "total": len(containers),
@@ -441,7 +441,7 @@ def sample():
             "unhealthy": sum(c["health"] == "unhealthy" for c in containers),
         }
 
-    application.runtime.events.publish(LanxangEvent(event_type="atlas.host.sample", source="HostSample", payload=payload))
+    application.runtime.events.publish(LanxangEvent(event_type="lanxang.host.sample", source="HostSample", payload=payload))
     console.print(json.dumps(payload))
 
     # host health alerts: temperatures near their limit, memory/disks nearly full, crashed containers
@@ -463,7 +463,7 @@ def access_collect(
 ):
     """
     Read new Traefik access-log lines and app sign-ins, geolocate new IPs
-    locally (DB-IP City Lite + the posture ASN table). atlas-scan runs this
+    locally (DB-IP City Lite + the posture ASN table). lanxang-scan runs this
     every scan cycle; first run starts at the end of the log.
     """
 
@@ -565,7 +565,7 @@ def ports_check(
     """
     TCP-connects to ~25 common service ports on every device online now, reads
     this host's listening sockets and the router's port forwards / UPnP. The
-    first run learns; later runs alert once per newly open port. atlas-scan
+    first run learns; later runs alert once per newly open port. lanxang-scan
     runs it every pass.
     """
 
@@ -620,7 +620,7 @@ def certs_check(
     Opens a TLS connection to every hostname in the Traefik routes (plus
     security.cert_hosts) and reads each certificate's expiry date. Alerts at
     14 and 3 days left, on an untrusted certificate, and when it's renewed.
-    atlas-scan runs it every pass; it only checks once a day.
+    lanxang-scan runs it every pass; it only checks once a day.
     """
 
 
@@ -669,7 +669,7 @@ def internet_check(
     Asks Shodan's free InternetDB what it last saw on your home's public IP
     (the one posture watch reads). Alerts on an open port that isn't in
     posture.expected_ports and on reported CVEs. Sends the IP to Shodan, so
-    it is off unless posture.internet_view is true. atlas-scan runs it every
+    it is off unless posture.internet_view is true. lanxang-scan runs it every
     pass; it only looks up once a day, or when the IP changes.
     """
 
@@ -706,7 +706,7 @@ def internet_check(
 def internet_speed(force: bool = typer.Option(False, "--force", help="Test now, not just once a day after 04:00")):
     """
     Download, upload and ping against speed.cloudflare.com (about 260 MB). Off unless internet.speed_test is true;
-    atlas-scan runs it every pass and it tests once a day, after 04:00 in notify.timezone.
+    lanxang-scan runs it every pass and it tests once a day, after 04:00 in notify.timezone.
     """
 
     from lanxang.monitoring.speedtest import run
@@ -738,7 +738,7 @@ uptime_app = typer.Typer(
 @uptime_app.command("check")
 def uptime_check(json_output: bool = typer.Option(False, "--json", help="Print the results as JSON")):
     """
-    One pass over uptime.checks (and the checks added on the web page). atlas-scan runs it once a minute;
+    One pass over uptime.checks (and the checks added on the web page). lanxang-scan runs it once a minute;
     a check is down after uptime.fail_after failures in a row, and alerts once then and once when it's back.
     """
 
@@ -788,7 +788,7 @@ ups_app = typer.Typer(name="ups", help="UPS watch over NUT (Network UPS Tools): 
 def ups_check(json_output: bool = typer.Option(False, "--json", help="Print the result as JSON")):
     """
     Reads the NUT server in ups: (host, port 3493) and alerts once on a power cut, once when the battery runs
-    low, and once when power is back. atlas-scan runs it once a minute; it does nothing until ups.enabled.
+    low, and once when power is back. lanxang-scan runs it once a minute; it does nothing until ups.enabled.
     """
 
 
@@ -828,7 +828,7 @@ def lan_check(
     """
     One DHCP discover (no address is taken) plus a look at the ARP table for
     the gateway's MAC. Alerts once per new problem. Needs host networking -
-    atlas-scan runs it every pass.
+    lanxang-scan runs it every pass.
     """
 
 
@@ -879,7 +879,7 @@ vpn_app = typer.Typer(
 def vpn_check():
     """
     Probe each vpn.clients qBittorrent; alert (every notify: channel) after two
-    bad checks in a row, and again when it recovers. atlas-scan runs it every cycle.
+    bad checks in a row, and again when it recovers. lanxang-scan runs it every cycle.
     """
 
     from lanxang.access.store import AccessStore

@@ -1,6 +1,6 @@
 """
 Update status (step 1: see, don't push): which machines are behind on updates, which have security fixes waiting,
-which need a restart and which don't update themselves. Read with `lanxang updates check`, which atlas-scan runs
+which need a restart and which don't update themselves. Read with `lanxang updates check`, which lanxang-scan runs
 every pass and which reads at most every updates.interval_hours; the Hosts page's Refresh runs it now.
 
 Sources (each opt-in; one that isn't set up is left out): updates.hosts over SSH (lanxang.updates.collect) and Home

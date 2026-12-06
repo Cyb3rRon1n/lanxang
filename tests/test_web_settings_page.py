@@ -13,7 +13,7 @@ from lanxang.web.settings_page import handle_post, render_settings_page
 
 @pytest.fixture
 def env(isolated_cwd, monkeypatch):
-    environ = {k: v for k, v in os.environ.items() if not k.startswith(("ATLAS_", "LANXANG_", "ANTHROPIC_"))}
+    environ = {k: v for k, v in os.environ.items() if not k.startswith(("LANXANG_", "ANTHROPIC_"))}
     monkeypatch.setattr(os, "environ", environ)
     monkeypatch.setattr(local, "_APPLIED", set())
     return environ
@@ -46,16 +46,16 @@ def receiver():
 
 def test_ntfy_test_sends_without_saving_then_save_and_turn_off(env, receiver, isolated_cwd):
     url, got = receiver
-    body = {"url": url, "topic": "atlas-home", "token": "tk_secret"}
+    body = {"url": url, "topic": "lanxang-home", "token": "tk_secret"}
 
     status, data = handle_post("/api/settings/ntfy/test", body)
-    assert status == 200 and "atlas-home" in data["message"]
-    assert got[0]["body"]["topic"] == "atlas-home" and got[0]["auth"] == "Bearer tk_secret"
+    assert status == 200 and "lanxang-home" in data["message"]
+    assert got[0]["body"]["topic"] == "lanxang-home" and got[0]["auth"] == "Bearer tk_secret"
     assert local.read_settings() == {} and local.secret_names() == set()          # a test saves nothing
 
     assert handle_post("/api/settings/ntfy/save", body)[0] == 200
     config = load_config()
-    assert config.notify.ntfy.topic == "atlas-home" and config.notify.ntfy.token == "tk_secret"
+    assert config.notify.ntfy.topic == "lanxang-home" and config.notify.ntfy.token == "tk_secret"
     assert "tk_secret" not in (isolated_cwd / "inventory" / "settings.yaml").read_text()
     assert stat.S_IMODE((isolated_cwd / "inventory" / "secrets.json").stat().st_mode) == 0o600
 
@@ -71,7 +71,7 @@ def test_ntfy_test_sends_without_saving_then_save_and_turn_off(env, receiver, is
     assert load_config().notify.ntfy.topic == "" and local.secret_names() == set()
 
 
-def test_atlas_yaml_fields_are_read_only_and_never_written(env, isolated_cwd):
+def test_lanxang_yaml_fields_are_read_only_and_never_written(env, isolated_cwd):
     (isolated_cwd / "lanxang.yaml").write_text("notify:\n  ntfy:\n    topic: mine\n")
     handle_post("/api/settings/ntfy/save", {"url": "https://ntfy.example.org", "topic": "theirs"})
     assert load_config().notify.ntfy.topic == "mine"
@@ -151,7 +151,7 @@ def test_anthropic_key_check_lists_models_only(env, monkeypatch):
     assert local.secret_names() == set()
 
 
-SWITCH = {"name": "core switch", "host": "192.0.2.2", "snmp_user": "atlas", "priv": "des",
+SWITCH = {"name": "core switch", "host": "192.0.2.2", "snmp_user": "lanxang", "priv": "des",
           "auth": "auth-pass", "priv_pass": "priv-pass"}
 
 
@@ -178,14 +178,14 @@ def test_switches_add_update_remove_and_turn_wiring_on(env, isolated_cwd):
 
 def test_blank_snmp_user_suggests_lanxang_only_for_a_new_switch(env, isolated_cwd):
     assert 'placeholder="lanxang"' in render_settings_page() and 'placeholder="lanxang@pve"' in render_settings_page()
-    handle_post("/api/settings/switches/save", SWITCH)                                  # saved earlier as "atlas"
+    handle_post("/api/settings/switches/save", SWITCH)                                  # saved earlier as "lanxang"
     handle_post("/api/settings/switches/save", {**SWITCH, "snmp_user": "", "auth": "", "priv_pass": ""})
     handle_post("/api/settings/switches/save", {**SWITCH, "name": "new one", "host": "192.0.2.4", "snmp_user": ""})
     users = {s.name: s.snmp_user for s in load_config().wiring.switches}
-    assert users == {"core switch": "atlas", "new one": "lanxang"}                      # never renames an existing one
+    assert users == {"core switch": "lanxang", "new one": "lanxang"}                      # never renames an existing one
 
 
-def test_switches_in_atlas_yaml_lock_the_card(env, isolated_cwd):
+def test_switches_in_lanxang_yaml_lock_the_card(env, isolated_cwd):
     (isolated_cwd / "lanxang.yaml").write_text("wiring:\n  switches:\n    - name: core\n      host: 192.0.2.2\n")
     status, data = handle_post("/api/settings/switches/save", SWITCH)
     assert status == 400 and "lanxang.yaml" in data["error"] and local.read_settings() == {}
@@ -250,7 +250,7 @@ def test_proxmox_test_reads_version_and_nodes(env, monkeypatch):
 
     got = {}
     monkeypatch.setattr(client, "connect", lambda host, user, **kw: got.update(host=host, **kw) or Api())
-    body = {"host": "192.0.2.10", "user": "atlas@pve", "token_name": "atlas", "token_value": "uuid-secret",
+    body = {"host": "192.0.2.10", "user": "lanxang@pve", "token_name": "lanxang", "token_value": "uuid-secret",
             "verify_ssl": False}
     status, data = handle_post("/api/settings/proxmox/test", body)
     assert status == 200 and data["message"] == "Connected: Proxmox VE 8.4.1, 1 node."
@@ -280,7 +280,7 @@ def test_network_test_errors_are_plain_words(env, monkeypatch):
 
     api = type("A", (), {"version": type("V", (), {"get": staticmethod(down)})()})()
     monkeypatch.setattr(client, "connect", lambda *a, **k: api)
-    body = {"host": "192.0.2.1", "user": "atlas@pve", "token_name": "t", "token_value": "x"}
+    body = {"host": "192.0.2.1", "user": "lanxang@pve", "token_name": "t", "token_value": "x"}
     status, data = handle_post("/api/settings/proxmox/test", body)
     assert status == 400 and data["error"] == "No answer from Proxmox at 192.0.2.1:8006 — check the host and that it's on."
 
@@ -332,36 +332,12 @@ def test_gear_chooser_shows_matching_cards_and_saves(env, isolated_cwd):
     assert '<section class="card" id="switches">' in render_settings_page()
 
 
-def test_setup_manages_an_old_atlas_keyed_install(env, receiver, isolated_cwd):
-    url, got = receiver
-    (isolated_cwd / "inventory").mkdir()
-    (isolated_cwd / "inventory" / "secrets.json").write_text(json.dumps(
-        {"ATLAS_WEBHOOK_1": f"{url}/one", "ATLAS_WEBHOOK_2": f"{url}/two", "ATLAS_NTFY_TOKEN": "tk_old"}))
-    local.save_settings({"notify": {"webhooks": ["${ATLAS_WEBHOOK_1}", "${ATLAS_WEBHOOK_2}"],
-                                    "ntfy": {"url": url, "topic": "t", "token": "${ATLAS_NTFY_TOKEN}"}}})
-    assert load_config().notify.webhooks == [f"{url}/one", f"{url}/two"]
-    assert local.secret_names() == {"LANXANG_WEBHOOK_1", "LANXANG_WEBHOOK_2", "LANXANG_NTFY_TOKEN"}
-    page = render_settings_page()
-    assert "set in .env" not in page and "saved — leave blank to keep it" in page      # saved, not from environment
-
-    handle_post("/api/settings/webhooks/save", {"urls": f"{url}/three"})
-    stored = json.loads((isolated_cwd / "inventory" / "secrets.json").read_text())
-    assert stored == {"LANXANG_NTFY_TOKEN": "tk_old", "LANXANG_WEBHOOK_1": f"{url}/three"}     # rewritten under the new name
-    assert load_config().notify.webhooks == [f"{url}/three"]
-
-    handle_post("/api/settings/ntfy/off", {})
-    stored = json.loads((isolated_cwd / "inventory" / "secrets.json").read_text())
-    assert stored == {"LANXANG_WEBHOOK_1": f"{url}/three"}
-    load_config()
-    assert "LANXANG_NTFY_TOKEN" not in env and "ATLAS_NTFY_TOKEN" not in env
-
-
 def test_messages_name_the_config_file_in_use(env, isolated_cwd):
     from typer.testing import CliRunner
 
     from lanxang.cli.main import app
 
-    for name in ("lanxang.yaml", "lanxang.yaml"):                # only lanxang.yaml, then both: lanxang.yaml wins
+    for name in ("lanxang.yaml",):
         (isolated_cwd / name).write_text("notify:\n  ntfy:\n    topic: mine\nsecurity:\n  port_watch: false\n")
         assert local.config_name() == name
         assert f"set in {name}" in render_settings_page()

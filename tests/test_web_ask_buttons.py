@@ -81,7 +81,7 @@ def _run_node(tmp_path, saved_log):
 
     script = CHAT_SCRIPT.split("<script>")[1].split("</script>")[0]
     seed = ('elements.log.dataset = {starters: JSON.stringify(["Q one", "Q two"])};\n'
-            f"sessionStorage.setItem('atlasChatLog', {saved_log!r});\n")
+            f"sessionStorage.setItem('lanxangChatLog', {saved_log!r});\n")
     path = Path(tmp_path) / "starters.js"
     path.write_text(NODE_SETUP + SESSION_STUB + seed + script + STARTER_ASSERTIONS)
     return subprocess.run([shutil.which("node"), str(path)], capture_output=True, text=True, timeout=10)

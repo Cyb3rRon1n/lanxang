@@ -60,7 +60,7 @@ class MonitoringConfig(BaseModel):
 class FleetNode(BaseModel):
     name: str
     host: str
-    user: str = "atlas"
+    user: str = "lanxang"
     port: int = 22
     identity_file: str = ""
 
@@ -90,7 +90,7 @@ class HealthConfig(BaseModel):
     status_urls: dict[str, str] = {}
     # label -> path inside the container whose usage the home page's storage card shows (e.g. a ro media mount)
     storage_paths: dict[str, str] = {}
-    # Host health alerts (lanxang sample, every atlas-scan pass): once per new problem and once when it clears.
+    # Host health alerts (lanxang sample, every lanxang-scan pass): once per new problem and once when it clears.
     alerts: bool = True
     temp_margin_c: float = 5.0      # alert this close to a sensor's own "high" limit (two samples in a row)
     memory_percent: float = 90.0
@@ -115,7 +115,7 @@ class MapConfig(BaseModel):
 
 class ScanConfig(BaseModel):
     # Whole-LAN device discovery (lanxang scan). Empty subnets = the default-route interface's network.
-    # How often atlas-scan re-runs (docker-compose.yml) is LANXANG_SCAN_MINUTES, an env
+    # How often lanxang-scan re-runs (docker-compose.yml) is LANXANG_SCAN_MINUTES, an env
     # var read by the compose loop itself - not a config field here.
     enabled: bool = True
     subnets: list[str] = []
@@ -229,7 +229,7 @@ class WiringSwitch(BaseModel):
     name: str
     host: str
     version: Literal["3", "2c"] = "3"
-    snmp_user: str = "atlas"
+    snmp_user: str = "lanxang"
     priv: Literal["aes", "des"] = "aes"   # des: older gear (e.g. Cisco Sx300) offers nothing else
 
 

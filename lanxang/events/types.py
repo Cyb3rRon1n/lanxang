@@ -2,8 +2,8 @@ DOCKER_DISCOVERED = "docker.discovered"
 
 PROXMOX_DISCOVERED = "proxmox.discovered"
 
-DISCOVERY_COMPLETED = "atlas.discovery.completed"
+DISCOVERY_COMPLETED = "lanxang.discovery.completed"
 
-PLUGIN_LOADED = "atlas.plugin.loaded"
+PLUGIN_LOADED = "lanxang.plugin.loaded"
 
-REPORT_GENERATED = "atlas.report.generated"
+REPORT_GENERATED = "lanxang.report.generated"

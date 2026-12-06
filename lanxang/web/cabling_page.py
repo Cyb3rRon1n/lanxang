@@ -493,12 +493,12 @@ DIAGRAM_SCRIPT = r"""
       var section = document.getElementById(button.dataset.view);
       if (section) { section.hidden = !on; }
     });
-    try { localStorage.setItem("atlas-cabling-view", name); } catch (e) {}
+    try { localStorage.setItem("lanxang-cabling-view", name); } catch (e) {}
   }
   document.querySelectorAll(".views button").forEach(function (button) {
     button.addEventListener("click", function () { showView(button.dataset.view); });
   });
-  try { var saved = localStorage.getItem("atlas-cabling-view"); if (saved) { showView(saved); } } catch (e) {}
+  try { var saved = localStorage.getItem("lanxang-cabling-view"); if (saved) { showView(saved); } } catch (e) {}
 
   var vlanPick = document.getElementById("vlan-filter");
   if (vlanPick) {

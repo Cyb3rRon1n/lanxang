@@ -67,7 +67,7 @@ def test_visitors_off_is_an_empty_state_with_the_config_key_tucked_away():
     html = render_access_page({"visitors": [], "logins": []}, "7d", enabled=False)
     assert 'class="empty"' in html and "Visitor tracking is off" in html
     assert "<details><summary>How to turn it on</summary>" in html and "access.enabled: true" in html
-    assert "atlas-scan" not in html
+    assert "lanxang-scan" not in html
 
 
 def test_chat_without_ai_points_to_the_setup_ai_card(monkeypatch):

@@ -134,7 +134,7 @@ class PostureStore:
         return {"ok": True}
 
     def set_status(self, source, ok, detail, now):
-        # one upsert: two processes (atlas-scan's loop and a manual run) may write the same source at once
+        # one upsert: two processes (lanxang-scan's loop and a manual run) may write the same source at once
         values = {"source": source, "ok": ok, "detail": json.dumps(detail), "updated_at": now}
         with Session(self.engine) as session:
             session.execute(sqlite_insert(PostureStatusRecord).values(**values).on_conflict_do_update(

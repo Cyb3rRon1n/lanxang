@@ -23,20 +23,20 @@ def _sources():
                                           "life": 92}, {"dev": "/dev/sdb", "health": "FAILED", "temp": None}])]}
 
 
-def test_prometheus_text_from_what_atlas_saved():
+def test_prometheus_text_from_what_lanxang_saved():
     settings = LanxangConfig(uptime={"checks": [{"name": "Media", "target": "https://media.example.org"}]},
                            dns_filter={"enabled": True, "url": "http://192.0.2.53"})
     text = render(collect(settings, NOW, _sources()))
-    for line in ('atlas_uptime_up{check="Media"} 1', 'atlas_uptime_response_ms{check="Media"} 12.5',
-                 'atlas_uptime_up{check="Internet"} 0', 'atlas_devices{state="known",status="seen"} 3',
-                 'atlas_alerts_open{level="watch"} 2', 'atlas_ups_on_battery{ups="rack"} 1',
-                 'atlas_ups_charge_percent{ups="rack"} 87', 'atlas_heartbeat_ok{name="Backup"} 0',
-                 'atlas_disk_healthy{host="pve",disk="/dev/sdb",model=""} 0',
-                 'atlas_disk_temperature_celsius{host="pve",disk="/dev/sda",model="Odd \\"name\\""} 36',
-                 'atlas_dns_blocking{server="Pi-hole"} 1', "# TYPE atlas_uptime_up gauge"):
+    for line in ('lanxang_uptime_up{check="Media"} 1', 'lanxang_uptime_response_ms{check="Media"} 12.5',
+                 'lanxang_uptime_up{check="Internet"} 0', 'lanxang_devices{state="known",status="seen"} 3',
+                 'lanxang_alerts_open{level="watch"} 2', 'lanxang_ups_on_battery{ups="rack"} 1',
+                 'lanxang_ups_charge_percent{ups="rack"} 87', 'lanxang_heartbeat_ok{name="Backup"} 0',
+                 'lanxang_disk_healthy{host="pve",disk="/dev/sdb",model=""} 0',
+                 'lanxang_disk_temperature_celsius{host="pve",disk="/dev/sda",model="Odd \\"name\\""} 36',
+                 'lanxang_dns_blocking{server="Pi-hole"} 1', "# TYPE lanxang_uptime_up gauge"):
         assert line in text, line
-    assert 'name="New"' not in text and 'check="Internet"} 0\natlas_uptime_response_ms{check="Internet"}' not in text
-    assert "/dev/sdb" not in text.split("atlas_disk_temperature_celsius")[1].split("#")[0]   # no temp = no line
+    assert 'name="New"' not in text and 'check="Internet"} 0\nlanxang_uptime_response_ms{check="Internet"}' not in text
+    assert "/dev/sdb" not in text.split("lanxang_disk_temperature_celsius")[1].split("#")[0]   # no temp = no line
 
 
 def test_broken_sources_are_left_out():
@@ -69,7 +69,7 @@ def test_metrics_needs_sign_in_or_the_api_token(temp_db, isolated_cwd):
     try:
         assert get()[0] == 401 and get("wrong")[0] == 401
         status, kind, body = get(auth.token())
-        assert status == 200 and kind.startswith("text/plain; version=0.0.4") and "atlas_alerts_open" in body
+        assert status == 200 and kind.startswith("text/plain; version=0.0.4") and "lanxang_alerts_open" in body
     finally:
         httpd.shutdown()
         httpd.server_close()

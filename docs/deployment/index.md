@@ -68,16 +68,16 @@ If you run [Homepage](https://gethomepage.dev) (or any dashboard), give Lanxang 
 
 ```yaml
 services:
-  atlas:                             # the web service keeps its pre-rename name
+  lanxang:
     ports: !reset []                 # no host port; Traefik reaches it on the shared network
     networks: [proxy]                # your Traefik network
     labels:
       - traefik.enable=true
-      - traefik.http.routers.atlas.rule=Host(`atlas.example.com`)
-      - traefik.http.routers.atlas.entrypoints=websecure
-      - traefik.http.routers.atlas.tls=true
-      - traefik.http.routers.atlas.middlewares=authelia@docker   # admins only
-      - traefik.http.services.atlas.loadbalancer.server.port=8420
+      - traefik.http.routers.lanxang.rule=Host(`lanxang.example.com`)
+      - traefik.http.routers.lanxang.entrypoints=websecure
+      - traefik.http.routers.lanxang.tls=true
+      - traefik.http.routers.lanxang.middlewares=authelia@docker   # admins only
+      - traefik.http.services.lanxang.loadbalancer.server.port=8420
 networks:
   proxy:
     external: true
@@ -93,7 +93,7 @@ Then the tile, in Homepage's `services.yaml` - with live counts from Lanxang's `
 ```yaml
 - Infrastructure:
   - Lanxang:
-      href: https://atlas.example.com/map
+      href: https://lanxang.example.com/map
       icon: mdi-radar
       description: Network map, inventory, history - chat via `lanxang chat`
       siteMonitor: http://lanxang:8420
@@ -142,28 +142,28 @@ the forward list, so with DMZ set Lanxang may still say "home only" - check Inte
 address only: a service reachable over global IPv6 gets no outside evidence. Services, Home, the Security page and
 the chat all count the same way.
 
-Keep what the tile shows current with the `atlas-scan` container (started by default alongside
-the `atlas` web service — nothing extra to do), or one host cron line instead:
+Keep what the tile shows current with the `lanxang-scan` container (started by default alongside
+the `lanxang` web service — nothing extra to do), or one host cron line instead:
 
 ```cron
-*/30 * * * * cd ~/lanxang && for c in discover "proxmox scan" map; do docker compose exec -T atlas lanxang $c >/dev/null 2>&1; done
+*/30 * * * * cd ~/lanxang && for c in discover "proxmox scan" map; do docker compose exec -T lanxang lanxang $c >/dev/null 2>&1; done
 ```
 
-Chat lives in the terminal: `docker compose exec atlas lanxang chat`, run from `~/lanxang` (a one-line `atlas-chat` wrapper script on the host makes it easy to reach from an SSH/Guacamole session). If you use Authelia, make sure admin-only rules end with a `deny` rule for the same domains — a rule whose `subject` doesn't match falls through to the default policy.
+Chat lives in the terminal: `docker compose exec lanxang lanxang chat`, run from `~/lanxang` (a one-line `lanxang-chat` wrapper script on the host makes it easy to reach from an SSH/Guacamole session). If you use Authelia, make sure admin-only rules end with a `deny` rule for the same domains — a rule whose `subject` doesn't match falls through to the default policy.
 
 ## Posture page
 
 The home page (`/`) is a posture map of what reaches the internet and what the internet can reach.
-It stays empty (with a banner saying so) until `lanxang posture watch` runs - the atlas-scan container
+It stays empty (with a banner saying so) until `lanxang posture watch` runs - the lanxang-scan container
 starts it once `posture.enabled: true` is set (see the `posture:` block in `lanxang.yaml.example`).
 On the Docker host:
 
 - Byte counts need conntrack accounting: `sysctl -w net.netfilter.nf_conntrack_acct=1` (persist it in
-  `/etc/sysctl.d/`). atlas-scan already has `NET_ADMIN`, used only for the read-only `conntrack -L`.
+  `/etc/sysctl.d/`). lanxang-scan already has `NET_ADMIN`, used only for the read-only `conntrack -L`.
 - `posture.crowdsec_api_key`: a bouncer key from `docker exec crowdsec cscli bouncers add lanxang`.
 - `posture.gluetun_api_key`: an API key for gluetun's control server (an `apikey` role in its
   `config.toml`), so the VPN exit IP can be compared with the home IP.
-- `posture.traefik_dynamic_dir`: Traefik's file-provider directory, mounted read-only into atlas-scan,
+- `posture.traefik_dynamic_dir`: Traefik's file-provider directory, mounted read-only into lanxang-scan,
   so file-defined routes count toward public exposure (docker-label routes are read from the socket).
 - `posture.host_ip`: the host's LAN address, so traffic from the host itself is attributed to "host".
 

@@ -106,36 +106,32 @@ def test_no_ai_choice_leaves_the_ai_section_to_the_setup_page(sandbox):
     assert "intelligence" not in written and written["web"]["auth"] == "builtin"
 
 
-def test_upgrade_keeps_the_new_name_when_both_are_set_and_clears_a_docker_folder(sandbox):
+def test_upgrade_clears_a_docker_made_folder(sandbox):
     home, run = sandbox
-    old = home / "atlas"
-    old.mkdir()
-    (old / "docker-compose.yml").write_text("services: {}\n")
-    (old / ".env").write_text("ATLAS_PORT=8420\nLANXANG_PORT=9000\nATLAS_BIND=0.0.0.0\nLANXANG_CONFIG=atlas.yaml\n")
-    (old / "atlas.yaml").write_text("name: mine\n")
-    (old / "lanxang.yaml").mkdir()                       # what docker leaves when the mounted file is missing
-    result = run("--yes", LANXANG_DIR="", HOME=str(home))
+    target = home / "lanxang"
+    target.mkdir()
+    (target / ".env").write_text("LANXANG_PORT=9000\n")
+    (target / "lanxang.yaml").mkdir()                       # what docker leaves when the mounted file is missing
+    result = run("--yes")
     assert result.returncode == 0, result.stderr
-    assert (old / "lanxang.yaml").read_text() == "name: mine\n"
-    env = (old / ".env").read_text().splitlines()
-    assert [line for line in env if "PORT" in line] == ["LANXANG_PORT=9000"]
-    assert "LANXANG_BIND=0.0.0.0" in env and not any("CONFIG" in line or "ATLAS_" in line for line in env)
+    assert [line for line in (target / ".env").read_text().splitlines() if "PORT" in line] == ["LANXANG_PORT=9000"]
+    assert not (target / "lanxang.yaml").exists()
 
 
-def test_old_atlas_install_is_upgraded_in_place_and_keeps_its_config(sandbox):
+def test_a_pre_2_0_install_in_the_old_folder_moves_to_the_new_names(sandbox):
     home, run = sandbox
-    old = home / "atlas"
+    old, new = home / "atlas", home / "lanxang"
     old.mkdir()
-    (old / "docker-compose.yml").write_text("services: {}\n")
-    (old / ".env").write_text("ATLAS_PORT=8420\nATLAS_TAG=0.12.1\n")
-    (old / "atlas.yaml").write_text("name: mine\njellyfin:\n  api_key: ${ATLAS_JELLYFIN_KEY}\n")
-    # no LANXANG_DIR: the installer must find ~/atlas by itself
-    result = run("--yes", LANXANG_DIR="", HOME=str(home))
+    (old / "docker-compose.yml").write_text("name: atlas\nservices: {}\n")
+    (old / "docker-compose.override.yml").write_text("services:\n  atlas:\n    user: '1000'\n  atlas-scan:\n    user: '1000'\n")
+    (old / ".env").write_text("LANXANG_PORT=8420\n")
+    (old / "lanxang.yaml").write_text("name: mine\n")
+    result = run("--yes", LANXANG_DIR="", HOME=str(home))   # no LANXANG_DIR: the installer finds the old folder
     assert result.returncode == 0, result.stderr
-    assert not (home / "lanxang").exists() and not (old / "atlas.yaml").exists()
-    assert (old / "lanxang.yaml").read_text() == "name: mine\njellyfin:\n  api_key: ${LANXANG_JELLYFIN_KEY}\n"
-    assert "${ATLAS_JELLYFIN_KEY}" in (old / "lanxang.yaml.before-1.3").read_text()
-    env = (old / ".env").read_text()
-    assert "LANXANG_PORT=8420" in env and "ATLAS_" not in env and "LANXANG_CONFIG" not in env
-    assert (old / ".env.before-1.3").read_text() == "ATLAS_PORT=8420\nATLAS_TAG=0.12.1\n"
-    assert (old / "docker-compose.yml").read_text() == (REPO / "docker-compose.yml").read_text()
+    assert not old.exists() and (new / "lanxang.yaml").read_text() == "name: mine\n"
+    assert yaml.safe_load((new / "docker-compose.override.yml").read_text())["services"] == {
+        "lanxang": {"user": "1000"}, "lanxang-scan": {"user": "1000"}}
+    assert (new / "docker-compose.override.yml.before-2.0").exists()
+    assert (new / "docker-compose.yml").read_text() == (REPO / "docker-compose.yml").read_text()
+    log = (home / "docker.log").read_text()
+    assert log.index("docker compose down") < log.index("docker compose up -d")

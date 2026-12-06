@@ -5,6 +5,24 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Changed (breaking)
+- The last of the old Atlas names are gone. Re-running the installer moves an existing install over by itself:
+  - The compose project and services are `lanxang` and `lanxang-scan` (were `atlas` / `atlas-scan`). The installer
+    stops the old containers, copies the `atlas_data`, `atlas_reports` and `atlas_logs` volumes to `lanxang_*` (the
+    old ones are kept until you remove them), moves an install in `~/atlas` to `~/lanxang`, and renames the services
+    in a `docker-compose.override.yml` (the old file is kept as `.before-2.0`). Scripts that run
+    `docker compose exec atlas ...` need `lanxang` instead.
+  - The database is `inventory/lanxang.db`; `atlas.db` is renamed on the first start. Stored event types are now
+    `lanxang.*` (were `atlas.*`), renamed once on the first start.
+  - Prometheus metrics are `lanxang_*` (were `atlas_*`): update dashboards and alert rules.
+  - ntfy messages are tagged `lanxang` and webhook payloads carry `"source": "lanxang"`.
+  - The default SNMPv3 user and fleet SSH user are `lanxang`. A switch set up with the old default needs
+    `snmp_user: atlas` in its entry, or a new SNMPv3 user on the switch.
+  - The sign-in cookie and the browser's saved view settings have new names: sign in again once, and re-pick the
+    theme and the chat panel's state.
+  - The `atlas.on-demand` container label, `atlas.yaml`, `ATLAS_*` variables and secrets saved under `ATLAS_*`
+    names are no longer read; they were kept only for the 1.x move to the new names. Use `lanxang.on-demand`.
+
 ### Fixed
 - A UniFi console that answers one read with a server error (500/502) or cuts a big reply short is asked once more
   in the same scan, instead of raising "Can't read unifi" that cleared itself on the next scan. A console that fails

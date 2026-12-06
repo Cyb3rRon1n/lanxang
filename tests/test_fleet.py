@@ -7,7 +7,7 @@ from lanxang.fleet import run_remote_doctor, run_remote_report, run_remote_trend
 
 def _node(**overrides):
 
-    defaults = {"name": "node1", "host": "10.0.0.5", "user": "atlas", "port": 22, "identity_file": ""}
+    defaults = {"name": "node1", "host": "10.0.0.5", "user": "lanxang", "port": 22, "identity_file": ""}
 
     return FleetNode(**{**defaults, **overrides})
 
@@ -39,7 +39,7 @@ def test_run_remote_doctor_uses_batch_mode_and_connect_timeout():
     assert args[0] == "/usr/bin/ssh"
     assert "-o" in args and "BatchMode=yes" in args
     assert "ConnectTimeout=5" in args
-    assert "atlas@10.0.0.5" in args
+    assert "lanxang@10.0.0.5" in args
     assert args[-3:] == ["lanxang", "doctor", "--json"]
 
 
@@ -54,12 +54,12 @@ def test_run_remote_doctor_includes_identity_file_when_set():
         patch("lanxang.fleet.manager.subprocess.run", return_value=fake_result) as mock_run,
     ):
 
-        run_remote_doctor(_node(identity_file="/home/atlas/.ssh/fleet_key"))
+        run_remote_doctor(_node(identity_file="/home/lanxang/.ssh/fleet_key"))
 
     args = mock_run.call_args.args[0]
 
     assert "-i" in args
-    assert "/home/atlas/.ssh/fleet_key" in args
+    assert "/home/lanxang/.ssh/fleet_key" in args
 
 
 def test_run_remote_doctor_when_healthy():
@@ -82,9 +82,9 @@ def test_run_remote_doctor_when_healthy():
     }
 
 
-def test_run_remote_doctor_when_remote_atlas_unhealthy_but_reachable():
+def test_run_remote_doctor_when_remote_lanxang_unhealthy_but_reachable():
     """
-    A remote `atlas doctor` that found something wrong exits 1 but
+    A remote `lanxang doctor` that found something wrong exits 1 but
     still prints valid JSON - that's a real "reachable but unhealthy"
     result, not an SSH failure.
     """
@@ -128,7 +128,7 @@ def test_run_remote_doctor_when_output_is_not_valid_json():
 
     fake_result = MagicMock()
     fake_result.returncode = 127
-    fake_result.stdout = "bash: atlas: command not found"
+    fake_result.stdout = "bash: lanxang: command not found"
     fake_result.stderr = ""
 
     with (
@@ -244,8 +244,8 @@ def test_run_remote_report_when_healthy():
 
 def test_run_remote_report_when_reachable_but_no_inventory():
     """
-    atlas report --json legitimately prints `null` when the remote
-    node hasn't run atlas discover yet - a reachable node with no
+    lanxang report --json legitimately prints `null` when the remote
+    node hasn't run lanxang discover yet - a reachable node with no
     data, not a parse failure.
     """
 

@@ -53,7 +53,7 @@ def test_get_posture_lists_routes_without_sign_in(isolated_cwd, temp_db):
     store = PostureStore()
     store.set_status("tunnel", True, {"connections": 4}, utcnow())
     store.save_routes([
-        {"name": "atlas", "hosts": ["atlas.example.test"], "entrypoints": ["tunnel"], "protection": "authelia", "provider": "docker"},
+        {"name": "lanxang", "hosts": ["lanxang.example.test"], "entrypoints": ["tunnel"], "protection": "authelia", "provider": "docker"},
         {"name": "jellyfin", "hosts": ["jf.example.test"], "entrypoints": ["tunnel"], "protection": "", "provider": "docker"},
     ], utcnow())
     result = run(config(), "get_posture")

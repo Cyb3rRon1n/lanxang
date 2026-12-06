@@ -30,7 +30,7 @@ def _ssh_args(node):
     return args
 
 
-def _run_remote_json(node, *atlas_args, timeout=20):
+def _run_remote_json(node, *args, timeout=20):
     """
     Shared by every "SSH out, run a lanxang --json subcommand, parse
     the payload" fleet collector (run_remote_doctor, run_remote_trends).
@@ -59,7 +59,7 @@ def _run_remote_json(node, *atlas_args, timeout=20):
 
     try:
         result = subprocess.run(
-            [ssh, *_ssh_args(node), "lanxang", *atlas_args],
+            [ssh, *_ssh_args(node), "lanxang", *args],
             capture_output=True,
             text=True,
             timeout=timeout
@@ -75,7 +75,7 @@ def _run_remote_json(node, *atlas_args, timeout=20):
         payload = json.loads(result.stdout)
 
     except json.JSONDecodeError:
-        return False, None, f"could not parse atlas {atlas_args[0]} output from remote host"
+        return False, None, f"could not parse lanxang {args[0]} output from remote host"
 
     return True, payload, None
 

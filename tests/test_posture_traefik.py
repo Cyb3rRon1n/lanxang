@@ -2,11 +2,11 @@ from lanxang.posture.collectors.traefik import collect_routes, routes_from_files
 
 
 CONTAINERS = [
-    {"name": "atlas", "labels": {
+    {"name": "lanxang", "labels": {
         "traefik.enable": "true",
-        "traefik.http.routers.atlas.rule": "Host(`atlas.example.test`)",
-        "traefik.http.routers.atlas.entrypoints": "websecure,tunnel",
-        "traefik.http.routers.atlas.middlewares": "authelia@docker"}},
+        "traefik.http.routers.lanxang.rule": "Host(`lanxang.example.test`)",
+        "traefik.http.routers.lanxang.entrypoints": "websecure,tunnel",
+        "traefik.http.routers.lanxang.middlewares": "authelia@docker"}},
     {"name": "jellyfin", "labels": {
         "traefik.enable": "true",
         "traefik.http.routers.jellyfin.rule": "Host(`jellyfin.example.test`) || Host(`jf.example.test`)",
@@ -19,7 +19,7 @@ CONTAINERS = [
 def test_routes_from_labels_reads_rule_entrypoints_and_protection():
     routes = routes_from_labels(CONTAINERS, "authelia")
     assert routes == [
-        {"name": "atlas", "hosts": ["atlas.example.test"], "entrypoints": ["websecure", "tunnel"],
+        {"name": "lanxang", "hosts": ["lanxang.example.test"], "entrypoints": ["websecure", "tunnel"],
          "protection": "authelia", "provider": "docker"},
         {"name": "jellyfin", "hosts": ["jellyfin.example.test", "jf.example.test"], "entrypoints": ["websecure"],
          "protection": "public", "provider": "docker"},
@@ -60,7 +60,7 @@ def test_collect_routes_merges_docker_and_files(tmp_path):
                 return [C(c["name"], c["labels"]) for c in CONTAINERS]
 
     names = [r["name"] for r in collect_routes(Client, str(tmp_path), "authelia")]
-    assert names == ["a", "atlas", "jellyfin"]
+    assert names == ["a", "jellyfin", "lanxang"]
 
 
 def test_auth_middleware_must_match_exactly():

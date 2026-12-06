@@ -2,9 +2,9 @@
 
 ## Our Commitment
 
-The Atlas project is committed to providing a welcoming, respectful, and collaborative environment for everyone.
+The Lanxang project is committed to providing a welcoming, respectful, and collaborative environment for everyone.
 
-Atlas exists because people enjoy building, learning, and improving self-hosted infrastructure together. Whether you are a beginner setting up your first server or an experienced administrator contributing advanced ideas, your participation is valued.
+Lanxang exists because people enjoy building, learning, and improving self-hosted infrastructure together. Whether you are a beginner setting up your first server or an experienced administrator contributing advanced ideas, your participation is valued.
 
 We are committed to making participation in this project a positive experience for everyone.
 
@@ -48,7 +48,7 @@ Technical disagreements are expected and healthy. They should remain focused on 
 
 # Technical Discussions
 
-Atlas is a technical project, and contributors will sometimes disagree about:
+Lanxang is a technical project, and contributors will sometimes disagree about:
 
 * Architecture decisions
 * Technology choices
@@ -88,7 +88,7 @@ For general community concerns, open a discussion or issue when appropriate.
 
 # Our Philosophy
 
-Atlas is built around collaboration.
+Lanxang is built around collaboration.
 
 The best infrastructure projects are not created by one person—they are created by communities sharing knowledge and improving ideas together.
 
@@ -96,4 +96,4 @@ Our goal is simple:
 
 > Build useful tools. Share knowledge. Help each other succeed.
 
-Thank you for helping make Atlas a welcoming project.
+Thank you for helping make Lanxang a welcoming project.

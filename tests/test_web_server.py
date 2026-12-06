@@ -126,7 +126,7 @@ def test_trends_suggests_a_longer_window_that_has_history(running_server, temp_d
 
     then = utcnow() - timedelta(days=3)
     with Session(temp_db) as session:       # a week-old run of samples, nothing in the last 24 h
-        session.add_all([EventRecord(event_type="atlas.host.sample", source="x", payload='{"cpu": 5}',
+        session.add_all([EventRecord(event_type="lanxang.host.sample", source="x", payload='{"cpu": 5}',
                                      created_at=then + timedelta(minutes=15 * i)) for i in range(8)])
         session.commit()
 
@@ -498,9 +498,9 @@ def test_history_reaches_past_a_flood_of_host_samples(running_server, temp_db):
 
     now = utcnow()
     with Session(temp_db) as session:       # a change a few days back, then far more samples than the window holds
-        session.add(EventRecord(event_type="atlas.proxmox.changes_detected", source="ProxmoxScan", payload="{}",
+        session.add(EventRecord(event_type="lanxang.proxmox.changes_detected", source="ProxmoxScan", payload="{}",
                                 created_at=now - timedelta(days=4)))
-        session.add_all([EventRecord(event_type="atlas.host.sample", source="HostSample", payload="{}",
+        session.add_all([EventRecord(event_type="lanxang.host.sample", source="HostSample", payload="{}",
                                      created_at=now - timedelta(minutes=5 * i)) for i in range(400)])
         session.commit()
 

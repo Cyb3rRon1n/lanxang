@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import OperationalError
 
@@ -52,7 +54,7 @@ def test_initialize_database_adds_missing_device_columns(tmp_path):
 
 def test_migrate_devices_table_tolerates_a_concurrent_migration(tmp_path, monkeypatch):
     """
-    atlas-web and atlas-scan share the same SQLite file and can both call
+    The web and scan containers share the same SQLite file and can both call
     initialize_database() at the same moment. Both would read `existing`
     before either ALTERs, so the loser's ALTER hits sqlite3's own "duplicate
     column name" error - that has to be treated as "already migrated, fine",
@@ -94,8 +96,8 @@ def _statements(engine):
     return seen
 
 
-def test_initialize_database_renames_lanxang_event_types_back(tmp_path, monkeypatch):
-    """Images built from main before 1.0 wrote lanxang.* event types; the stored names stay atlas.*."""
+def test_initialize_database_renames_pre_2_0_event_types_and_sources(tmp_path, monkeypatch):
+    """Before 2.0 event types were stored as atlas.* and sources as Atlas*: both are renamed once."""
 
     monkeypatch.setattr(database_module, "_HEALED", set())
     monkeypatch.setattr(database_module, "_READY", set())
@@ -105,9 +107,10 @@ def test_initialize_database_renames_lanxang_event_types_back(tmp_path, monkeypa
     monkeypatch.setattr(database_module, "_READY", set())
 
     with engine.begin() as connection:
-        for kind in ("lanxang.proxmox.scan.completed", "atlas.monitor.completed"):
+        for kind, source in (("atlas.proxmox.scan.completed", "proxmox"), ("atlas.chat.transcript_saved", "AtlasChat"),
+                             ("lanxang.devices.updated", "LanxangWeb")):
             connection.execute(text("INSERT INTO events (event_type, source, payload, created_at) "
-                                    "VALUES (:kind, 'test', '{}', '2026-11-01')"), {"kind": kind})
+                                    "VALUES (:kind, :source, '{}', '2026-11-01')"), {"kind": kind, "source": source})
 
     seen = _statements(engine)
     initialize_database(engine)
@@ -116,14 +119,30 @@ def test_initialize_database_renames_lanxang_event_types_back(tmp_path, monkeypa
     initialize_database(engine)  # second run is harmless
 
     with engine.connect() as connection:
-        kinds = sorted(connection.execute(text("SELECT event_type FROM events")).scalars())
+        rows = sorted(connection.execute(text("SELECT event_type, source FROM events")).all())
 
-    assert kinds == ["atlas.monitor.completed", "atlas.proxmox.scan.completed"]
-    assert sum(s.startswith("UPDATE events") for s in seen) == 1      # the second run found nothing to heal
+    assert rows == [("lanxang.chat.transcript_saved", "LanxangChat"), ("lanxang.devices.updated", "LanxangWeb"),
+                    ("lanxang.proxmox.scan.completed", "proxmox")]
+    assert sum(s.startswith("UPDATE events SET event_type") for s in seen) == 1   # the second run found nothing
+
+
+def test_the_old_database_file_is_moved_with_its_log(tmp_path):
+    from lanxang.database.engine import move_old_database
+
+    new, old = tmp_path / "lanxang.db", tmp_path / "atlas.db"
+    for suffix, body in (("", "main"), ("-wal", "log"), ("-shm", "index")):
+        Path(f"{old}{suffix}").write_text(body)
+    move_old_database(new, old)
+    assert new.read_text() == "main" and Path(f"{new}-wal").read_text() == "log"
+    assert not list(tmp_path.glob("atlas.db*")) and not Path(f"{new}-shm").exists()
+
+    old.write_text("stale")                      # a database already under the new name is never replaced
+    move_old_database(new, old)
+    assert new.read_text() == "main" and old.read_text() == "stale"
 
 
 def test_event_heal_never_writes_when_nothing_matches_and_runs_once(tmp_path, monkeypatch):
-    """The check is an index read: no UPDATE (no write lock) without lanxang.* rows, and once per process."""
+    """The check is an index read: no UPDATE (no write lock) without atlas.* rows, and once per process."""
 
     monkeypatch.setattr(database_module, "_HEALED", set())
     monkeypatch.setattr(database_module, "_READY", set())

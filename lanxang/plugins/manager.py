@@ -27,7 +27,7 @@ class PluginManager:
 
             runtime.events.publish(
                 LanxangEvent(
-                    event_type="atlas.plugin.loaded",
+                    event_type="lanxang.plugin.loaded",
                     source="PluginManager",
                     payload={
                         "plugin": plugin.name
