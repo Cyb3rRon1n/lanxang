@@ -5,6 +5,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 1.8.0 - 2026-12-06
+
 ### Added
 - Every box on the cabling map says what it is under its name: Router, Switch, Wi-Fi access point, Server, or for
   other devices the kind set on the Devices page (Computer, Phone or tablet, TV or streamer, Smart home...). The
