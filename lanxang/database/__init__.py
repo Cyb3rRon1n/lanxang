@@ -24,9 +24,10 @@ ALERT_QUIET_COLUMN_MIGRATIONS = {
     "alert_key": "VARCHAR NOT NULL DEFAULT ''",
 }
 
-# Images built from main between the rename and 1.0 wrote lanxang.* event types; stored names stay atlas.*.
+# Before 2.0, event types were stored as atlas.* and sources as Atlas*: renamed once on the first start.
 # A range (not LIKE, which is case-insensitive) so the check reads ix_events_type_time and takes no write lock.
-LANXANG_EVENTS = "event_type >= 'lanxang.' AND event_type < 'lanxang/'"
+OLD_EVENTS = "event_type >= 'atlas.' AND event_type < 'atlas/'"
+OLD_SOURCES = ("AtlasAnalyzer", "AtlasChat", "AtlasWeb", "AtlasAdvisor")
 CREATE_ATTEMPTS = 10  # create_all retries when another process is creating the same tables
 _HEALED = set()     # database URLs checked by this process: every store read calls initialize_database()
 
@@ -47,7 +48,7 @@ def _migrate_table(engine, table, migrations):
 
             except OperationalError as error:
 
-                # atlas-web and atlas-scan share this database and can both
+                # the web and scan containers share this database and can both
                 # start the migration at once; both read `existing` before
                 # either ALTERs, so the loser hits exactly this error, which
                 # means the column is already there - not a real failure.
@@ -62,12 +63,15 @@ def _heal_event_types(engine):
         return
 
     with engine.connect() as connection:
-        found = connection.execute(text(f"SELECT 1 FROM events WHERE {LANXANG_EVENTS} LIMIT 1")).first()
+        found = connection.execute(text(f"SELECT 1 FROM events WHERE {OLD_EVENTS} LIMIT 1")).first()
 
     if found:
         with engine.begin() as connection:
-            connection.execute(text(f"UPDATE events SET event_type = 'atlas.' || substr(event_type, 9) "
-                                    f"WHERE {LANXANG_EVENTS}"))
+            connection.execute(text(f"UPDATE events SET event_type = 'lanxang.' || substr(event_type, 7) "
+                                    f"WHERE {OLD_EVENTS}"))
+            for source in OLD_SOURCES:
+                connection.execute(text("UPDATE events SET source = :new WHERE source = :old"),
+                                   {"new": "Lanxang" + source[5:], "old": source})
     _HEALED.add(url)
 
 

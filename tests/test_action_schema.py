@@ -15,7 +15,7 @@ from lanxang.intelligence.providers.base import (
 def test_action_instructions_use_propose_only_wording():
 
     assert "can suggest eight actions" in ACTION_INSTRUCTIONS
-    assert "Atlas can currently execute eight actions" not in ACTION_INSTRUCTIONS
+    assert "Lanxang can currently execute eight actions" not in ACTION_INSTRUCTIONS
 
 
 def test_chat_system_prompt_states_it_cannot_run_anything_itself():

@@ -74,7 +74,7 @@ logs/
 
 # ==========================
 
-# Atlas Local Data
+# Lanxang Local Data
 
 # ==========================
 
@@ -85,9 +85,9 @@ inventory/generated/
 
 # Operational database - grows a new row on every command run,
 # self-heals its schema on first use (see lanxang.database.initialize_database)
-inventory/atlas.db
-inventory/atlas.db-wal
-inventory/atlas.db-shm
+inventory/lanxang.db
+inventory/lanxang.db-wal
+inventory/lanxang.db-shm
 inventory/settings.yaml
 inventory/secrets.json
 inventory/*.tmp
@@ -164,7 +164,6 @@ site/
 
 # ==========================
 
-atlas.yaml
 lanxang.yaml
 demo/
 

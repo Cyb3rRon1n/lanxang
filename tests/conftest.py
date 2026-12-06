@@ -29,7 +29,7 @@ def isolated_cwd(tmp_path, monkeypatch):
 def temp_db(tmp_path, monkeypatch):
     """
     Point KnowledgeStore/KnowledgeQueries at a throwaway SQLite file
-    instead of the committed inventory/atlas.db.
+    instead of the committed inventory/lanxang.db.
 
     store.py and queries.py each did `from lanxang.database.engine import
     engine`, binding the name locally - patching
@@ -39,7 +39,7 @@ def temp_db(tmp_path, monkeypatch):
     """
 
     engine = create_engine(
-        f"sqlite:///{tmp_path / 'test-atlas.db'}"
+        f"sqlite:///{tmp_path / 'test-lanxang.db'}"
     )
 
     Base.metadata.create_all(engine)

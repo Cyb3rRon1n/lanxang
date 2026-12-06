@@ -11,7 +11,7 @@ from lanxang.web.icons import icon
 from lanxang.web.render import _esc, event_label, segmented, when
 
 WINDOWS = {"24h": timedelta(hours=24), "7d": timedelta(days=7)}
-CHANGE_EVENTS = ("atlas.proxmox.changes_detected", "atlas.monitoring.changes_detected")
+CHANGE_EVENTS = ("lanxang.proxmox.changes_detected", "lanxang.monitoring.changes_detected")
 
 
 def collect(now, window, sources, since=None):
@@ -52,7 +52,7 @@ def collect(now, window, sources, since=None):
         if key in shown:                                 # the same list again (before the fix, every Proxmox scan
             continue                                     # said the whole cluster was added): once is enough
         shown.add(key)
-        proxmox = event_type.startswith("atlas.proxmox")
+        proxmox = event_type.startswith("lanxang.proxmox")
         changes = payload.get("changes") if isinstance(payload, dict) else None
         for change in (changes if isinstance(changes, list) else [])[:20]:
             try:

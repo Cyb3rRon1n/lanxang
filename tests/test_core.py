@@ -5,7 +5,7 @@ from lanxang.events import EventBus
 from lanxang.intelligence.context import LanxangEnvironmentContext
 
 
-def test_atlas_context_defaults_are_empty_dicts():
+def test_lanxang_context_defaults_are_empty_dicts():
 
     context = LanxangContext()
 
@@ -27,7 +27,7 @@ def test_module_registry_register_get_all():
     assert registry.all() == {"docker": "docker-module"}
 
 
-def test_atlas_runtime_wires_context_environment_and_events(isolated_cwd):
+def test_lanxang_runtime_wires_context_environment_and_events(isolated_cwd):
 
     runtime = LanxangRuntime()
 

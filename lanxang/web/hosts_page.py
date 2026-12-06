@@ -61,7 +61,7 @@ def _meter(label, value, points=None, name=""):
 def build_history(samples, scans, host_name, node_names=None):
     """
     {name: {"cpu": [...], "mem": [...], "disk": [...]}} oldest first, for render_hosts_summary(): this host from
-    atlas.host.sample payloads, each Proxmox node from atlas.proxmox.scan.completed (percentages, names mapped
+    lanxang.host.sample payloads, each Proxmox node from lanxang.proxmox.scan.completed (percentages, names mapped
     through node_names the way /trends does). samples/scans: [(time, payload)].
     """
 

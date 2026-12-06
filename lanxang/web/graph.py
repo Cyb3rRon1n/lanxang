@@ -52,7 +52,7 @@ def build_graph(devices, topology, include_ignored=False, include_wireless=False
 
     proxmox_host = next((device for device in candidates if proxmox_host_ip and any(
         sighting["source"] != "proxmox" and sighting.get("ip") == proxmox_host_ip for sighting in device["sightings"])), None)
-    atlas_host = next((device for device in candidates
+    lanxang_host = next((device for device in candidates
                        if has(device, "lan", lambda sighting: (sighting.get("detail") or {}).get("self"))), None)
 
     def gateway_sighting(device):
@@ -76,8 +76,8 @@ def build_graph(devices, topology, include_ignored=False, include_wireless=False
 
     has_children = set(parents.values())
 
-    if atlas_host and networks:
-        has_children.add(f"d{atlas_host['id']}")
+    if lanxang_host and networks:
+        has_children.add(f"d{lanxang_host['id']}")
 
     def is_wireless(device):
         return device["connection"] == "wireless"
@@ -143,13 +143,13 @@ def build_graph(devices, topology, include_ignored=False, include_wireless=False
             "conn-unknown" if device["connection"] == "unknown" else "",
             "conn-wireless" if device["connection"] == "wireless" else "")})
 
-    if atlas_host:
+    if lanxang_host:
 
         for name, members in networks.items():
 
             healthy = all(member["status"] == "running" and member.get("health") != "unhealthy" for member in members)
             nodes.append({"data": {"id": f"net:{name}", "label": f"{name} ({len(members)})",
-                                   "parent": f"d{atlas_host['id']}"},
+                                   "parent": f"d{lanxang_host['id']}"},
                           "classes": _classes("network", "status-seen" if healthy else "status-quiet")})
 
     return {"nodes": nodes, "edges": edges, "hidden_wireless": hidden_wireless}

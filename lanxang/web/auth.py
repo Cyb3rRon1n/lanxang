@@ -20,9 +20,9 @@ import time
 from pathlib import Path
 
 
-AUTH_FILE = Path("inventory/auth.json")    # next to atlas.db, in the data volume
+AUTH_FILE = Path("inventory/auth.json")    # next to lanxang.db, in the data volume
 
-COOKIE = "atlas_session"
+COOKIE = "lanxang_session"
 
 SESSION_SECONDS = 30 * 24 * 3600
 

@@ -78,14 +78,14 @@ def test_times_read_as_ago_with_exact_time_on_hover():
     assert _when(None) == "-" and _when("garbage") == "garbage"
 
 
-def test_atlas_downloads_are_marked_known_for_the_host(temp_db):
+def test_lanxang_downloads_are_marked_known_for_the_host(temp_db):
     from lanxang.posture.collectors.asn import AsnTable, remember_download
     from lanxang.posture.store import PostureStore
 
     store = PostureStore(temp_db)
     table = AsnTable([(3221225984, 3221226239, 64500, "US", "EXAMPLE-NET")])          # 192.0.2.0/24
     resolve = lambda host, port, *a: [(2, 1, 6, "", ("192.0.2.7", port)), (2, 1, 6, "", ("198.51.100.9", port))]
-    keys = remember_download("https://downloads.example.org/list.csv", "atlas: test", table, store, resolve)
+    keys = remember_download("https://downloads.example.org/list.csv", "lanxang: test", table, store, resolve)
     assert keys == ["AS64500", "ip:198.51.100.9"]
     from sqlalchemy import select
     from sqlalchemy.orm import Session

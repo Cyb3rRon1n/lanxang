@@ -425,7 +425,7 @@ def discover():
 
     runtime.events.publish(
         LanxangEvent(
-            event_type="atlas.discovery.completed",
+            event_type="lanxang.discovery.completed",
             source="DiscoveryEngine",
             payload=data
         )
@@ -433,7 +433,7 @@ def discover():
 
     runtime.events.publish(
         LanxangEvent(
-            event_type="atlas.plugins.discovery.completed",
+            event_type="lanxang.plugins.discovery.completed",
             source="PluginManager",
             payload=plugin_data
         )

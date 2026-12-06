@@ -55,17 +55,17 @@ def test_connect_prefers_token_auth_when_configured():
 
         client = connect(
             "proxmox.local",
-            "atlas@pve",
+            "lanxang@pve",
             password="unused",
-            token_name="atlas-token",
+            token_name="lanxang-token",
             token_value="secret-value"
         )
 
     assert client is fake_client
     mock_api.assert_called_once_with(
         "proxmox.local",
-        user="atlas@pve",
-        token_name="atlas-token",
+        user="lanxang@pve",
+        token_name="lanxang-token",
         token_value="secret-value",
         verify_ssl=False
     )

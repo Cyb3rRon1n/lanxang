@@ -513,7 +513,7 @@ def env(isolated_cwd, monkeypatch):
 
     from lanxang.config import local
 
-    environ = {k: v for k, v in os.environ.items() if not k.startswith(("ATLAS_", "LANXANG_", "ANTHROPIC_"))}
+    environ = {k: v for k, v in os.environ.items() if not k.startswith(("LANXANG_", "ANTHROPIC_"))}
     monkeypatch.setattr(os, "environ", environ)
     monkeypatch.setattr(local, "_APPLIED", set())
     return environ

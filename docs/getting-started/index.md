@@ -64,20 +64,6 @@ lanxang analyze    # sends the latest snapshot to an AI provider for a summary +
 
 `lanxang analyze` needs an AI provider configured — see [Configuration](../configuration.md#intelligence). By default it expects an `ANTHROPIC_API_KEY` environment variable; if you'd rather run fully local, point it at [Ollama](../configuration.md#intelligence) instead.
 
-## Upgrading from atlas
-
-Lanxang was called Atlas before 1.0. Since 1.3 only the new names are read. The easiest way to move over is to
-run the installer again: it renames `atlas.yaml` to `lanxang.yaml` and the `ATLAS_*` entries in `.env` to
-`LANXANG_*` (keeping the old file as `.env.before-1.3`), then pulls and restarts.
-
-By hand: rename `atlas.yaml` to `lanxang.yaml`; rename every `ATLAS_*` entry in `.env` to `LANXANG_*`; use
-`lanxang` instead of `atlas` in scripts; pull `ghcr.io/cyb3rron1n/lanxang` (the old image name is no longer
-published); then `docker compose pull && docker compose up -d`. Until you do, Lanxang logs a warning naming
-what it no longer reads.
-
-Unchanged: the compose services keep the names `atlas` and `atlas-scan`, and your data, sign-in and history carry
-over as they are.
-
 ## Next steps
 
 - Run `lanxang doctor` to sanity-check your environment (Python, memory, storage, Docker, inventory presence, other virtualization/orchestration backends detected on the host) and live-check whatever optional integrations `lanxang.yaml` has configured (Proxmox, `ANTHROPIC_API_KEY`/Ollama, Prometheus) — each reachability check is bounded by a short timeout, so it can't hang

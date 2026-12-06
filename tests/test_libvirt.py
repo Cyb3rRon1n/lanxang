@@ -7,7 +7,7 @@ from lanxang.libvirt import collect_guests, get_guest_info, resize_guest, restar
 
 def _node(**overrides):
 
-    defaults = {"name": "node1", "host": "10.0.0.5", "user": "atlas", "port": 22, "identity_file": ""}
+    defaults = {"name": "node1", "host": "10.0.0.5", "user": "lanxang", "port": 22, "identity_file": ""}
 
     return FleetNode(**{**defaults, **overrides})
 
@@ -278,7 +278,7 @@ def test_restart_guest_with_node_uses_connect_uri():
         restart_guest("vm1", node=_node())
 
     assert mock_run.call_args.args[0] == [
-        "/usr/bin/virsh", "-c", "qemu+ssh://atlas@10.0.0.5/system", "reboot", "vm1"
+        "/usr/bin/virsh", "-c", "qemu+ssh://lanxang@10.0.0.5/system", "reboot", "vm1"
     ]
 
 
@@ -295,7 +295,7 @@ def test_get_guest_info_with_node_uses_connect_uri():
         get_guest_info("vm1", node=_node())
 
     assert mock_run.call_args.args[0] == [
-        "/usr/bin/virsh", "-c", "qemu+ssh://atlas@10.0.0.5/system", "domstate", "vm1"
+        "/usr/bin/virsh", "-c", "qemu+ssh://lanxang@10.0.0.5/system", "domstate", "vm1"
     ]
 
 
@@ -309,10 +309,10 @@ def test_resize_guest_with_node_uses_connect_uri_on_both_calls():
         resize_guest("vm1", vcpus=2, memory="512MiB", node=_node())
 
     assert mock_run.call_args_list[0].args[0] == [
-        "/usr/bin/virsh", "-c", "qemu+ssh://atlas@10.0.0.5/system",
+        "/usr/bin/virsh", "-c", "qemu+ssh://lanxang@10.0.0.5/system",
         "setvcpus", "vm1", "2", "--config"
     ]
     assert mock_run.call_args_list[1].args[0] == [
-        "/usr/bin/virsh", "-c", "qemu+ssh://atlas@10.0.0.5/system",
+        "/usr/bin/virsh", "-c", "qemu+ssh://lanxang@10.0.0.5/system",
         "setmem", "vm1", "512MiB", "--config"
     ]

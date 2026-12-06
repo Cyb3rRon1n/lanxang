@@ -39,7 +39,7 @@ def test_render_overview_page_shows_system_and_hardware():
 
 def test_render_overview_page_renders_real_storage_shape():
 
-    # collect_storage() (atlas/discovery/storage.py) always returns a list
+    # collect_storage() (lanxang/discovery/storage.py) always returns a list
     # of per-mount dicts, never a dict - every other test in this file seeds
     # "storage": {}, which masked a real crash (_kv_table called .items() on
     # this list) that only surfaced running `lanxang discover` for real.
@@ -186,10 +186,10 @@ def test_render_history_page_no_events_shows_hint():
 def test_render_history_page_shows_events():
 
     from datetime import date
-    events = [FakeEvent("2026-01-02 09:30:00", "atlas.proxmox.changes_detected", "ProxmoxScan", '{"x": "<b>"}'),
-              FakeEvent("2026-01-02 09:15:00", "atlas.proxmox.changes_detected", "ProxmoxScan", "{}"),
-              FakeEvent("2026-01-01 08:00:00", "atlas.discovery.completed", "Discovery", "{}"),
-              FakeEvent("2026-01-01 07:00:00", "atlas.action.container_restarted", "PlanStep", "{}")]
+    events = [FakeEvent("2026-01-02 09:30:00", "lanxang.proxmox.changes_detected", "ProxmoxScan", '{"x": "<b>"}'),
+              FakeEvent("2026-01-02 09:15:00", "lanxang.proxmox.changes_detected", "ProxmoxScan", "{}"),
+              FakeEvent("2026-01-01 08:00:00", "lanxang.discovery.completed", "Discovery", "{}"),
+              FakeEvent("2026-01-01 07:00:00", "lanxang.action.container_restarted", "PlanStep", "{}")]
 
     html = render_history_page(events, today=date(2026, 1, 2))
 
@@ -265,7 +265,7 @@ def test_pages_carry_the_lanxang_brand():
     assert "Lanxang" in html and "ລ້ານຊ້າງ" in html
     assert "#5ec2a4" in html and "#1e7f66" in html        # jade, both themes
     assert "/static/fonts/Lexend.woff2" in html
-    assert "Atlas" not in html
+    assert "Atlas" not in html and "atlas" not in html.replace("lanxang", "")
 
 
 def test_dark_primary_buttons_use_dark_text_on_jade():

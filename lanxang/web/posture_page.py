@@ -102,7 +102,7 @@ const msg = document.getElementById("posture-msg");
 const reviewList = document.getElementById("review");
 const off = document.getElementById("posture-off");
 const DEFAULT_MSG = msg.textContent;
-const OFF_TEXT = "Posture collection is off — set posture.enabled: true in __CONFIG__ and run `lanxang posture watch` (atlas-scan does this).";
+const OFF_TEXT = "Posture collection is off — set posture.enabled: true in __CONFIG__ and run `lanxang posture watch` (lanxang-scan does this).";
 off.textContent = OFF_TEXT;
 let windowName = "24h", timer = null;
 

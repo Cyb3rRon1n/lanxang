@@ -1,5 +1,5 @@
 """
-One collection pass (lanxang access collect, run by atlas-scan every 15 min):
+One collection pass (lanxang access collect, run by lanxang-scan every 15 min):
 new Traefik access-log lines -> hourly hits + geolocated IPs; new Jellyfin
 sign-ins / failed attempts from its activity log; monthly geo DB refresh.
 """

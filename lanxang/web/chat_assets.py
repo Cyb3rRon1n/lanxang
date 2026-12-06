@@ -51,7 +51,7 @@ CHAT_STYLE = """
 
 DRAWER_HTML = (
     # Closed until someone opens it (then remembered), applied before first paint so the page never jumps.
-    '<script>try { if (localStorage.getItem("atlasChatCollapsed") !== "0") document.body.classList.add("chat-collapsed"); }'
+    '<script>try { if (localStorage.getItem("lanxangChatCollapsed") !== "0") document.body.classList.add("chat-collapsed"); }'
     ' catch (error) { document.body.classList.add("chat-collapsed"); }</script>'
     '<aside id="chat-drawer" aria-label="Chat with Lanxang">'
     '<div class="drawer-head"><h2>Chat with Lanxang</h2>'
@@ -105,7 +105,7 @@ const sendButton = document.getElementById("send");
 const newChat = document.getElementById("new-chat");
 const status = document.getElementById("chat-status");
 const drawer = document.getElementById("chat-drawer");
-const LOG_KEY = "atlasChatLog";
+const LOG_KEY = "lanxangChatLog";
 
 function syncCollapseButton(open) {
   const close = document.getElementById("chat-close");
@@ -117,7 +117,7 @@ function setDrawerOpen(open) {
   if (!drawer) return;
   document.body.classList.toggle("chat-collapsed", !open);
   syncCollapseButton(open);
-  try { localStorage.setItem("atlasChatCollapsed", open ? "0" : "1"); } catch (error) {}
+  try { localStorage.setItem("lanxangChatCollapsed", open ? "0" : "1"); } catch (error) {}
   window.dispatchEvent(new Event("resize"));   // Cytoscape maps refit to the new width
   if (open) ask.focus();
 }
@@ -170,15 +170,15 @@ let memorySession = null;
 
 function getSession() {
   // Private-browsing/quota-denied sessionStorage must not crash the page - fall back to a plain variable.
-  try { return sessionStorage.getItem("atlasChat"); } catch (error) { return memorySession; }
+  try { return sessionStorage.getItem("lanxangChat"); } catch (error) { return memorySession; }
 }
 
 function setSession(value) {
-  try { sessionStorage.setItem("atlasChat", value); } catch (error) { memorySession = value; }
+  try { sessionStorage.setItem("lanxangChat", value); } catch (error) { memorySession = value; }
 }
 
 function clearSession() {
-  try { sessionStorage.removeItem("atlasChat"); } catch (error) { memorySession = null; }
+  try { sessionStorage.removeItem("lanxangChat"); } catch (error) { memorySession = null; }
 }
 
 // Which model answers, from data attributes the server puts on #log (never from the model's own text).

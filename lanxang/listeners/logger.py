@@ -9,7 +9,7 @@ class EventLogger:
     def register(self, bus: EventBus):
 
         bus.subscribe(
-            "atlas.plugin.loaded",
+            "lanxang.plugin.loaded",
             self.plugin_loaded
         )
 

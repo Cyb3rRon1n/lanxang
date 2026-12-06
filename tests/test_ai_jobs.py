@@ -133,7 +133,7 @@ def test_pull_job_done_reports_progress():
     state = job.state()
     assert (state["kind"], state["model"], state["running"], state["percent"], state["error"]) == ("pull", "m:1", False, 100, None)
     assert state["detail"] == "success" and state["finished_at"]
-    assert [(k, p["result"]) for k, p in events] == [("atlas.ai.model_pull", "started"), ("atlas.ai.model_pull", "done")]
+    assert [(k, p["result"]) for k, p in events] == [("lanxang.ai.model_pull", "started"), ("lanxang.ai.model_pull", "done")]
 
 
 def test_pull_job_failed_keeps_reason_and_allows_retry():
@@ -182,7 +182,7 @@ def test_test_job_saves_only_when_reached(temp_db):
     assert state["error"] is None and state["percent"] == 100 and state["detail"] == "35/35 cases"
     assert {"analyst_test:m:1", "chat_test:m:1"} <= PostureStore().statuses().keys()
     assert seen == ["m:1"] and config.intelligence.model != "m:1"
-    assert events[-1] == ("atlas.ai.model_test", {"model": "m:1", "result": "done", "overall": 80, "label": "good",
+    assert events[-1] == ("lanxang.ai.model_test", {"model": "m:1", "result": "done", "overall": 80, "label": "good",
                                                   "chat_overall": 70, "chat_label": "Usable"})
 
     bad = jobs(run=lambda settings, provider, pause, progress: _result("error: refused"), provider=object())

@@ -1,5 +1,5 @@
 """
-Uptime checks (lanxang uptime check, once a minute in atlas-scan -> web Servers > Uptime): is each service you
+Uptime checks (lanxang uptime check, once a minute in lanxang-scan -> web Servers > Uptime): is each service you
 list answering? A web address counts as up when it answers at all below HTTP 500 - a login redirect or a 401
 still means the service is running; certificate trouble is the certificate watch's job, so it isn't verified
 here. host:port is a plain TCP connect. A check is down after uptime.fail_after failures in a row: one alert

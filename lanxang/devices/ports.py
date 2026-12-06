@@ -1,5 +1,5 @@
 """
-Open-port watch (lanxang ports check, every atlas-scan pass). Three read-only views:
+Open-port watch (lanxang ports check, every lanxang-scan pass). Three read-only views:
 
   internet  port forwards and UPnP on the router: the UniFi console when it is
             set up, and the standard UPnP IGD port-mapping list that most home

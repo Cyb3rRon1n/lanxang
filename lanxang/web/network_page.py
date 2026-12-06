@@ -194,7 +194,7 @@ def render_network_page(topology, routes, graph, evidence=None, auth_name="authe
     """auth_name: posture.auth_middleware, the middleware that counts as a login in front."""
 
     if not topology:
-        body = '<p class="muted">No network snapshot yet — atlas-scan refreshes it every 15 minutes (<code>lanxang map</code>).</p>'
+        body = '<p class="muted">No network snapshot yet — lanxang-scan refreshes it every 15 minutes (<code>lanxang map</code>).</p>'
         return render_page("Services", body, active="lan")
 
     evidence = evidence or no_evidence({})

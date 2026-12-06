@@ -80,11 +80,11 @@ def test_compose_has_host_network_scanner():
     from pathlib import Path
 
     compose = yaml.safe_load(Path(__file__).resolve().parents[1].joinpath("docker-compose.yml").read_text())
-    scanner = compose["services"]["atlas-scan"]
+    scanner = compose["services"]["lanxang-scan"]
 
     assert scanner["network_mode"] == "host"
     assert "lanxang scan" in " ".join(scanner["command"])
-    assert "atlas-refresh" not in compose["services"]
+    assert "lanxang-refresh" not in compose["services"]
 
 
 def test_api_summary_route_serves_json(monkeypatch):

@@ -185,7 +185,7 @@ class Jobs:
     def _pull(self, settings, model):
 
         host = settings.intelligence.ollama_host.rstrip("/")
-        self.publish("atlas.ai.model_pull", {"model": model, "host": host, "result": "started"})
+        self.publish("lanxang.ai.model_pull", {"model": model, "host": host, "result": "started"})
 
         try:
             success = False
@@ -205,12 +205,12 @@ class Jobs:
         except Exception as error:
             reason = str(error) if isinstance(error, JobError) else f"unexpected error: {error}"
             self._finish(reason)
-            self.publish("atlas.ai.model_pull", {"model": model, "host": host, "result": "failed", "error": reason})
+            self.publish("lanxang.ai.model_pull", {"model": model, "host": host, "result": "failed", "error": reason})
             return
 
         self._update(percent=100)
         self._finish()
-        self.publish("atlas.ai.model_pull", {"model": model, "host": host, "result": "done"})
+        self.publish("lanxang.ai.model_pull", {"model": model, "host": host, "result": "done"})
 
     def _test(self, settings, model):
         """Both suites, analyst then chat, as one job: one progress bar over every case, each result saved."""
@@ -221,7 +221,7 @@ class Jobs:
         from lanxang.posture.store import PostureStore
 
         settings.intelligence.model = model
-        self.publish("atlas.ai.model_test", {"model": model, "result": "started"})
+        self.publish("lanxang.ai.model_test", {"model": model, "result": "started"})
         suites = [("analyst_test", self.run or evals.run, len(evals.load_cases())),
                   (chat.STATUS, self.chat_run or chat.run, len(chat.load()["cases"]))]
         total = sum(size for *_, size in suites)
@@ -252,12 +252,12 @@ class Jobs:
         except Exception as error:
             reason = str(error) if isinstance(error, (JobError, AIProviderError)) else f"unexpected error: {error}"
             self._finish(reason)
-            self.publish("atlas.ai.model_test", {"model": model, "result": "failed", "error": reason})
+            self.publish("lanxang.ai.model_test", {"model": model, "result": "failed", "error": reason})
             return
 
         self._finish()
         analyst, chatted = results["analyst_test"], results[chat.STATUS]
-        self.publish("atlas.ai.model_test", {"model": model, "result": "done",
+        self.publish("lanxang.ai.model_test", {"model": model, "result": "done",
                                              "overall": analyst["overall"], "label": analyst["label"],
                                              "chat_overall": chatted["overall"], "chat_label": chatted["label"]})
 

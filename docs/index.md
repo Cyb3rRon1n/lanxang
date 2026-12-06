@@ -4,7 +4,7 @@
 
 **Know every device on your home network, what changed, and what needs you — without sending anything to the cloud.**
 
-Lanxang (formerly Atlas) is a self-hosted watchdog for homelabs. It finds every machine on your LAN without installing anything on
+Lanxang is a self-hosted watchdog for homelabs. It finds every machine on your LAN without installing anything on
 them, maps how they are cabled together down to the switch port, watches your Docker containers and Proxmox
 guests, checks your network's security, and alerts you when something new shows up or something important goes
 quiet. An AI model is optional: run one locally with Ollama to ask questions in plain language and to get each

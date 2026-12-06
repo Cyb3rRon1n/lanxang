@@ -355,7 +355,7 @@
     "get_recent_events": {
       "events": [
         {
-          "event_type": "atlas.devices.new",
+          "event_type": "lanxang.devices.new",
           "source": "scan",
           "created_at": "2026-11-29T08:51:00"
         }

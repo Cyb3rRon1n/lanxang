@@ -1,7 +1,7 @@
 """
 /trends (Hosts > Trends): line charts over 24h / 7d / 30d from Lanxang's own
-history - atlas.host.sample events (this host, every scan) and
-atlas.proxmox.scan.completed events (the Proxmox node, its ZFS pools and
+history - lanxang.host.sample events (this host, every scan) and
+lanxang.proxmox.scan.completed events (the Proxmox node, its ZFS pools and
 guests). Plain inline SVG, no dependencies. Pure renderer.
 """
 
@@ -125,7 +125,7 @@ def _storage_series(samples, scans, node_names):
 
 def render_trends_page(samples, scans, window, now, host_name="this host", node_names=None, longer=None, history=None):
     """
-    samples: [(time, atlas.host.sample payload)]; scans: [(time, atlas.proxmox.scan.completed payload)],
+    samples: [(time, lanxang.host.sample payload)]; scans: [(time, lanxang.proxmox.scan.completed payload)],
     both oldest first and already limited to the window. longer: a longer window key that has enough
     history, suggested when this one doesn't. history: (samples, scans) over the longest window, for the storage
     "full in" estimate, so a 24 h view still forecasts from weeks of data; None: the window's own.

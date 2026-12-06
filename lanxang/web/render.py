@@ -279,7 +279,7 @@ PAGE_STYLE += SHELL_STYLE
 # directly goes to the chosen page; the Home link (/?home) and reloads or back/forward stay on Home.
 THEME_SCRIPT = """<script>(function(){var d=document.documentElement;
 function g(k){try{return localStorage.getItem(k);}catch(e){return null;}}
-var t=g("atlas-theme");if(t==="light"||t==="dark"||t==="system")d.dataset.theme=t;
+var t=g("lanxang-theme");if(t==="light"||t==="dark"||t==="system")d.dataset.theme=t;
 try{document.cookie="lanxang-tz="+encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)+";path=/;max-age=31536000;samesite=lax";}catch(e){}
 var V={motion:["on","off"],contrast:["on"],text:["s","l"],density:["compact"],sidebar:["on"]};
 for(var k in V){var v=g("lanxang-pref-"+k);if(V[k].indexOf(v)>=0)d.setAttribute("data-"+k,v);}
@@ -297,7 +297,7 @@ var d=document.documentElement,panel=document.getElementById("prefs"),back=docum
 var DEF={theme:"light",motion:"system",contrast:"off",text:"m",density:"comfortable",start:"home",sidebar:"off"};
 var START=["home","devices","alerts","map","servers","security"];
 var NEXT={light:"dark",dark:"system",system:"light"},NAME={light:"Light",dark:"Dark",system:"System"};
-function key(k){return k==="theme"?"atlas-theme":"lanxang-pref-"+k;}
+function key(k){return k==="theme"?"lanxang-theme":"lanxang-pref-"+k;}
 function get(k){if(k==="theme")return NAME[d.dataset.theme]?d.dataset.theme:"light";
   if(k==="start"){var v=null;try{v=localStorage.getItem(key(k));}catch(e){}return START.indexOf(v)>=0?v:"home";}
   return d.getAttribute("data-"+k)||DEF[k];}
@@ -841,9 +841,9 @@ def render_overview_page(environment, analysis, summary=""):
 
 
 def event_label(event_type):
-    """'atlas.proxmox.changes_detected' -> 'proxmox changes detected'. Event types stay atlas.* (stored data)."""
+    """'lanxang.proxmox.changes_detected' -> 'proxmox changes detected'. Event types are stored as lanxang.*."""
 
-    return event_type.removeprefix("atlas.").replace(".", " ").replace("_", " ")
+    return event_type.removeprefix("lanxang.").replace(".", " ").replace("_", " ")
 
 
 HISTORY_CHIPS = ("Summarize what happened in the last 24 hours.", "Anything unusual in recent events?",
@@ -851,7 +851,7 @@ HISTORY_CHIPS = ("Summarize what happened in the last 24 hours.", "Anything unus
 
 # (category, icon, matcher) - first match wins; filter buttons use the category
 EVENT_CATEGORIES = (("alert", icon("alert"), ("threshold", "alert", "down", "failed", "error", "warn")),
-                    ("action", icon("tool"), ("atlas.action.", "restart", "stopped", "resized", "plan")),
+                    ("action", icon("tool"), ("lanxang.action.", "restart", "stopped", "resized", "plan")),
                     ("change", icon("refresh"), ("changes_detected", "device.", ".new", "changed")),
                     ("chat", icon("chat"), ("chat",)),
                     ("scan", icon("search"), (".completed", ".loaded", "scan", "discover", "host.sample")))

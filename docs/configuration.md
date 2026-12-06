@@ -1,6 +1,6 @@
 # Configuration
 
-Settings live in `lanxang.yaml` next to `docker-compose.yml`, and secrets in `.env`. Environment variables use the `LANXANG_` prefix. Coming from Atlas, see [Upgrading from atlas](getting-started/index.md#upgrading-from-atlas).
+Settings live in `lanxang.yaml` next to `docker-compose.yml`, and secrets in `.env`. Environment variables use the `LANXANG_` prefix.
 
 Lanxang uses YAML configuration, loaded from `lanxang.yaml` in the current working directory. If the file doesn't exist, Lanxang runs on defaults (safe — no Proxmox connection is attempted, discovery is fully enabled, no AI model is used until you choose one).
 
@@ -104,7 +104,7 @@ Under each chat reply, **How I got this** (collapsed) lists the lookups the mode
 
 ### Security analyst
 
-With `analyst: true`, the scan loop (`atlas-scan`, which runs with `LANXANG_NOTIFY_BATCH=1`) queues its alerts and
+With `analyst: true`, the scan loop (`lanxang-scan`, which runs with `LANXANG_NOTIFY_BATCH=1`) queues its alerts and
 `lanxang notify flush` sends them at the end of each pass: one alert as it is, two or more as one brief (more than
 30 at once go out as they are). The brief is written by your model from the alerts and the devices they name (plus
 counts of who reached your public services, when `access` is on), and every raw alert *title* is listed under it
@@ -170,7 +170,7 @@ Controls `lanxang monitor`.
 
 The default metric queries assume [`node_exporter`](https://github.com/prometheus/node_exporter) is running on the monitored host and being scraped by Prometheus — install and configure it there for `lanxang monitor` to return real CPU/memory/disk figures. If Prometheus is reachable but `node_exporter` isn't set up yet, `lanxang monitor` still runs; each affected metric just reports as unavailable rather than failing the whole command.
 
-A metric at or above its threshold prints with a yellow `!` instead of a green `✓` (e.g. `! cpu_percent: 92.1% (threshold: 90.0%)`), and if anything crossed its threshold, `lanxang monitor` publishes `atlas.monitoring.threshold_exceeded` (visible via `lanxang history`) alongside the `atlas.monitoring.scan.completed` event every scan already publishes — so a no-op scan doesn't add event-log noise, only an actual threshold crossing does. A metric with no data (`node_exporter` not scraped, etc.) is never flagged either way — "unavailable" isn't "under the limit."
+A metric at or above its threshold prints with a yellow `!` instead of a green `✓` (e.g. `! cpu_percent: 92.1% (threshold: 90.0%)`), and if anything crossed its threshold, `lanxang monitor` publishes `lanxang.monitoring.threshold_exceeded` (visible via `lanxang history`) alongside the `lanxang.monitoring.scan.completed` event every scan already publishes — so a no-op scan doesn't add event-log noise, only an actual threshold crossing does. A metric with no data (`node_exporter` not scraped, etc.) is never flagged either way — "unavailable" isn't "under the limit."
 
 ## `fleet`
 
@@ -224,31 +224,31 @@ Markdown is searched section by section; scripts whole (they document themselves
 
 ### Host health alerts
 
-Every atlas-scan pass (`lanxang sample`) checks the machine lanxang runs on and sends one alert when a problem starts and another when it clears:
+Every lanxang-scan pass (`lanxang sample`) checks the machine lanxang runs on and sends one alert when a problem starts and another when it clears:
 
 - a temperature sensor within `temp_margin_c` of the limit the chip itself reports (CPUs and NVMe drives report one; sensors without a limit are skipped);
 - memory, the root disk or a `storage_paths` disk above its limit;
 - a container that crashed (stopped with an error code), keeps restarting, or fails its health check;
 - a `status_urls` feed whose `state` is anything but `ok` (for example a RAID-card watchdog saying `warn`).
 
-**Containers that sleep on purpose are not problems.** One that stopped cleanly (exit code 0), such as a game room an idle timer shuts down, shows as *Asleep* on the home page and never alerts. For an app that sleeps but exits with an error code, add the label `lanxang.on-demand=true` (the older `atlas.on-demand=true` still works). The `/api/summary` tile data counts them as `containers_asleep`.
+**Containers that sleep on purpose are not problems.** One that stopped cleanly (exit code 0), such as a game room an idle timer shuts down, shows as *Asleep* on the home page and never alerts. For an app that sleeps but exits with an error code, add the label `lanxang.on-demand=true`. The `/api/summary` tile data counts them as `containers_asleep`.
 
 ### Disk health (Proxmox)
 
-With Proxmox set up, every `lanxang proxmox scan` (every 15 minutes in atlas-scan) also reads each node's disks: the SMART result, how much life an SSD has left, its temperature and its bad-sector count (reallocated, pending and uncorrectable sectors; media errors on NVMe). Home's Storage & RAID card gets one line per node (*13 disks · all healthy · warmest 48°C · lowest life left 92%*) and a line for each disk with a problem. One alert when a disk fails its SMART check, runs hot, or is nearly worn out, and one when that clears. Bad sectors alert each time the count goes **up**; a disk that has carried a few for years without change is fine. Needs nothing beyond the PVEAuditor token.
+With Proxmox set up, every `lanxang proxmox scan` (every 15 minutes in lanxang-scan) also reads each node's disks: the SMART result, how much life an SSD has left, its temperature and its bad-sector count (reallocated, pending and uncorrectable sectors; media errors on NVMe). Home's Storage & RAID card gets one line per node (*13 disks · all healthy · warmest 48°C · lowest life left 92%*) and a line for each disk with a problem. One alert when a disk fails its SMART check, runs hot, or is nearly worn out, and one when that clears. Bad sectors alert each time the count goes **up**; a disk that has carried a few for years without change is fine. Needs nothing beyond the PVEAuditor token.
 
 A status feed only reachable from Docker's network can be read as a file instead: mount its directory read-only and use a `file://` URL (`raid card: file:///run/raid-watchdog/status.json`).
 
 ## `access`
 
-Who reaches the public services and from where (web `/access`). `lanxang access collect` (run by atlas-scan each cycle) reads new
+Who reaches the public services and from where (web `/access`). `lanxang access collect` (run by lanxang-scan each cycle) reads new
 Traefik access-log lines and app sign-ins, and geolocates IPs locally with DB-IP's free City Lite database (CC BY 4.0,
 downloaded monthly) plus the posture ASN table - no visitor IP leaves the host.
 
 | Field | Default | Description |
 |---|---|---|
 | `enabled` | `false` | Turn collection on |
-| `traefik_log` | `/traefik-logs/access.log` | Traefik access log (mount it read-only into atlas-scan) |
+| `traefik_log` | `/traefik-logs/access.log` | Traefik access log (mount it read-only into lanxang-scan) |
 | `geo_path` | `inventory/dbip-city-lite.mmdb` | Where the monthly geo database is kept |
 | `jellyfin_url` / `jellyfin_api_key` | `""` | Read sign-ins and failed attempts from Jellyfin's activity log |
 | `home_ips` | `[]` | Your WAN IPs - shown as "home", not drawn on the map |
@@ -279,7 +279,7 @@ Controls `lanxang scan`, whole-LAN device discovery. Sightings link into the dev
 | `timeout` | `0.5` | Per-address TCP connect timeout, in seconds |
 | `discover` | `true` | Ask devices their own name and model over mDNS/Bonjour and SSDP/UPnP (a few seconds per scan); shown as clues for new devices |
 
-How often the `atlas-scan` container loops `lanxang scan; lanxang discover; lanxang proxmox scan; lanxang map` is controlled by the `LANXANG_SCAN_MINUTES` environment variable (`docker-compose.yml`), default `15` - not a `lanxang.yaml` field, since it's a property of the compose service's loop, not of scanning itself.
+How often the `lanxang-scan` container loops `lanxang scan; lanxang discover; lanxang proxmox scan; lanxang map` is controlled by the `LANXANG_SCAN_MINUTES` environment variable (`docker-compose.yml`), default `15` - not a `lanxang.yaml` field, since it's a property of the compose service's loop, not of scanning itself.
 
 `lanxang scan` never pings and never opens a raw socket: it TCP-connects to port 9 on every address in scope, which makes the kernel ARP-resolve each live host, then reads `/proc/net/arp` for the resulting IP-to-MAC table (only complete entries count — an address nobody answered for isn't in it) and does a best-effort reverse DNS lookup for a hostname. This needs host networking (`network_mode: host`) but no extra capabilities. With `discover` on it also sends one mDNS question and one SSDP search to the LAN and reads each answering UPnP device's own description - read-only, and nothing leaves the network. The maker of each MAC address comes from the IEEE's public list (`inventory/oui.csv`, downloaded monthly; without internet it is skipped). A scan refuses to run over more than 1024 addresses at once — narrow `subnets` if your LAN is bigger than that.
 
@@ -341,7 +341,7 @@ current visit's window starts and when you last loaded Home), nothing else. Lanx
 (HttpOnly, SameSite=Lax, kept a year); it is read only by your own Lanxang server and never sent anywhere else. A
 visit ends after 30 minutes away; without the cookie Home shows the last 24 hours, and never more than 7 days.
 Home reads **No recent scan** when the newest scan is older than three scan intervals (`LANXANG_SCAN_MINUTES`,
-see [`scan`](#scan)); set it in `.env` so the web container sees the same value as `atlas-scan`.
+see [`scan`](#scan)); set it in `.env` so the web container sees the same value as `lanxang-scan`.
 
 ## Prometheus metrics
 
@@ -372,7 +372,7 @@ The web page's **Alerts** tab lists everything the checks below find: *Needs act
 
 ## `wiring`
 
-The cabling map (web `/cabling`): every switch port, what's plugged into it, patch panels, and cable health. Read-only: lanxang reads your switches over SNMPv3 and, optionally, a UniFi console, and never changes their settings. The atlas-scan container refreshes it every cycle; the page's **Refresh map** button does it on demand.
+The cabling map (web `/cabling`): every switch port, what's plugged into it, patch panels, and cable health. Read-only: lanxang reads your switches over SNMPv3 and, optionally, a UniFi console, and never changes their settings. The lanxang-scan container refreshes it every cycle; the page's **Refresh map** button does it on demand.
 
 The page's **Map** view opens fitted to the screen (the whole map visible). The buttons on the map zoom in and out, **Fit** shows it whole again, **100%** shows it at full size and **Full screen** fills the screen with it (where the browser allows). Drag to move a zoomed map; Ctrl+wheel or a pinch zooms where you point; with the map focused, `+`, `-` and `0` zoom in, out and fit. A plain click on a box still opens its panel. **Export SVG** always saves the whole map at full size.
 
@@ -438,7 +438,7 @@ Problems turn the port red on the faceplate, appear in **Cable health** and send
 
 ## `uptime`
 
-Is each service you care about answering? Add checks on the web page (**Servers → Uptime**: name, address, *Add*; your public hostnames are offered as one-click suggestions) or here. The atlas-scan container tries every check once a minute.
+Is each service you care about answering? Add checks on the web page (**Servers → Uptime**: name, address, *Add*; your public hostnames are offered as one-click suggestions) or here. The lanxang-scan container tries every check once a minute.
 
 ```yaml
 uptime:
@@ -474,7 +474,7 @@ A heartbeat that hasn't pinged within `every_minutes` + `grace_minutes` is **lat
 
 ## `internet`
 
-Internet health, checked with the uptime checks once a minute (`lanxang uptime check`, run by atlas-scan). Lanxang
+Internet health, checked with the uptime checks once a minute (`lanxang uptime check`, run by lanxang-scan). Lanxang
 opens a TCP connection to each target and to your default gateway (the router); no ping, so no extra
 privileges. Results show on Servers → Uptime and as a tile on Home.
 
@@ -487,7 +487,7 @@ privileges. Results show on Servers → Uptime and as a tile on Home.
 | `dns_servers` | `[]` | Ask these directly (your router, Pi-hole...), one row each; empty = this machine's own resolver |
 | `speed_test` | `false` | A daily speed test after 04:00 (`notify.timezone`), shown on Home; see below |
 
-**Speed test:** with `speed_test: true`, `lanxang internet speed` (run by atlas-scan every pass) measures download,
+**Speed test:** with `speed_test: true`, `lanxang internet speed` (run by lanxang-scan every pass) measures download,
 upload and ping once a day, on the first pass after 04:00 local time so it doesn't slow anyone's evening. It uses
 Cloudflare's public speed test (`speed.cloudflare.com`), four streams at once, about 260 MB per run; nothing about you
 is sent. Home shows the last result and the slowest download of the past 30 days. There is no alert: one slow
@@ -565,7 +565,7 @@ Home's Storage & RAID card shows each pool or volume (health, how full) and the 
 
 ## `ups`
 
-Alerts on a power cut, a low battery, and when power is back, read from a NUT server (Network UPS Tools, TCP 3493). The computer the UPS's USB cable goes into usually runs one: `nut-server` on Linux, or the *network UPS server* option on Synology, QNAP, Unraid and TrueNAS (add lanxang's address to its allowed list). Set it up on **Setup → UPS** or here. atlas-scan reads it once a minute; only `LIST` commands are sent, so no login is needed.
+Alerts on a power cut, a low battery, and when power is back, read from a NUT server (Network UPS Tools, TCP 3493). The computer the UPS's USB cable goes into usually runs one: `nut-server` on Linux, or the *network UPS server* option on Synology, QNAP, Unraid and TrueNAS (add lanxang's address to its allowed list). Set it up on **Setup → UPS** or here. lanxang-scan reads it once a minute; only `LIST` commands are sent, so no login is needed.
 
 ```yaml
 ups:
@@ -651,7 +651,7 @@ adds one line, like "Updates: 2 machines waiting (1 with security fixes), 1 need
 
 ## `security`
 
-LAN watch: `lanxang lan check` looks for a second DHCP server and for something impersonating your router. atlas-scan runs it after every device scan, and the result shows as the **LAN** tile on the Security tab (Exposure).
+LAN watch: `lanxang lan check` looks for a second DHCP server and for something impersonating your router. lanxang-scan runs it after every device scan, and the result shows as the **LAN** tile on the Security tab (Exposure).
 
 ```yaml
 security:
@@ -682,7 +682,7 @@ Problems send one alert to every `notify:` channel and another when they clear. 
 
 ### Open-port watch
 
-`lanxang ports check` (run by atlas-scan after every device scan) looks at three things, all read-only:
+`lanxang ports check` (run by lanxang-scan after every device scan) looks at three things, all read-only:
 
 - **LAN devices:** a plain TCP connect to about 25 common service ports (SSH, telnet, web, file sharing, remote desktop, VNC, databases, camera streams, MQTT, printers) on every device that is online, within your scan subnets. It never sends data or logs in.
 - **This host:** sockets listening for other machines (loopback-only ones are left out).
@@ -692,7 +692,7 @@ The first run learns what is normal and sends nothing. After that every newly op
 
 ### Certificate watch
 
-`lanxang certs check` (run by atlas-scan, but only once a day) opens a TLS connection to every hostname in your Traefik routes, plus any you list, the same way a browser would, and reads each certificate's expiry date. Nothing is changed and no login is needed. Behind Cloudflare (or any proxy) that is the certificate visitors actually get.
+`lanxang certs check` (run by lanxang-scan, but only once a day) opens a TLS connection to every hostname in your Traefik routes, plus any you list, the same way a browser would, and reads each certificate's expiry date. Nothing is changed and no login is needed. Behind Cloudflare (or any proxy) that is the certificate visitors actually get.
 
 ```yaml
 security:
@@ -707,7 +707,7 @@ One alert per hostname each time things get worse (14 days left, then 3 days or 
 
 ### Internet view
 
-`lanxang internet check` (run by atlas-scan, but only once a day, or sooner when your public IP changes) asks
+`lanxang internet check` (run by lanxang-scan, but only once a day, or sooner when your public IP changes) asks
 Shodan's free [InternetDB](https://internetdb.shodan.io) what it last saw on your home's public IP: open ports and
 any CVEs it reports for that IP. The IP is the one posture collection already reads, so `posture.enabled` must be on.
 No account or key is needed.

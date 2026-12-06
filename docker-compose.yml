@@ -1,15 +1,13 @@
-# Project, service and container names stay `atlas` / `atlas-scan` so existing installs, their volumes and
-# their docker-compose.override.yml keep working after the rename to Lanxang.
-name: atlas
+name: lanxang
 
 # Easiest: the installer writes this folder for you (see README):
 #   curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/main/install.sh | bash
 # By hand:
 #   cp lanxang.yaml.example lanxang.yaml   # edit: Proxmox/Prometheus/AI config
 #   docker compose up -d               # pulls ghcr.io/cyb3rron1n/lanxang (or builds it)
-#   docker compose logs atlas          # first run: the setup code for the admin password
+#   docker compose logs lanxang          # first run: the setup code for the admin password
 #
-# atlas-scan (below) keeps the device inventory and network map fresh - the
+# lanxang-scan (below) keeps the device inventory and network map fresh - the
 # explicit, visible equivalent of a host cron line, for stacks without one.
 
 x-lanxang: &lanxang
@@ -47,10 +45,10 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     ports:
-      # loopback only, for atlas-scan (host networking can't use the service name)
+      # loopback only, for lanxang-scan (host networking can't use the service name)
       - "127.0.0.1:${LANXANG_DOCKER_PROXY_PORT:-23750}:2375"
 
-  atlas:
+  lanxang:
     <<: *lanxang
     depends_on: [docker-proxy]
     environment:
@@ -67,7 +65,7 @@ services:
   # LAN's MAC addresses (it reads the host's ARP table); it needs NET_ADMIN
   # only for the posture collector's read-only conntrack listing. Writes the
   # same database the Lanxang web container reads.
-  atlas-scan:
+  lanxang-scan:
     <<: *lanxang
     network_mode: host
     cap_add:

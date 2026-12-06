@@ -53,7 +53,7 @@ def test_ntfy_gets_title_markdown_and_token_from_env(receiver, monkeypatch):
 def test_webhook_shapes():
     assert notify.webhook_payload("https://discord.com/api/webhooks/1/x", TEXT) == {"content": TEXT}
     assert notify.webhook_payload("https://hooks.slack.com/services/x", TEXT)["text"].startswith("*🆕 New device")
-    plain = notify.webhook_payload("http://ha.local/api/webhook/atlas", TEXT)
+    plain = notify.webhook_payload("http://ha.local/api/webhook/lanxang", TEXT)
     assert plain["title"] == "🆕 New device on the network" and "**" not in plain["text"]
 
 
@@ -105,7 +105,7 @@ def test_email_over_a_real_smtp_conversation(monkeypatch):
     threading.Thread(target=smtp, daemon=True).start()
     monkeypatch.setenv("LANXANG_SMTP_PASSWORD", "pw")
     config = NotifyConfig(email=EmailNotifyConfig(host="127.0.0.1", port=server.getsockname()[1], starttls=False,
-                                                  user="atlas@example.com", to=["me@example.com"]))
+                                                  user="lanxang@example.com", to=["me@example.com"]))
 
     assert notify.send(config, TEXT) == (True, "")
     assert received["auth"].startswith("AUTH PLAIN")

@@ -535,14 +535,14 @@ def test_get_client_local_uses_from_env():
 
 def test_get_client_with_node_connects_over_ssh():
 
-    node = FleetNode(name="node1", host="10.0.0.5", user="atlas", port=22)
+    node = FleetNode(name="node1", host="10.0.0.5", user="lanxang", port=22)
 
     with patch("lanxang.docker.manager.docker.DockerClient") as mock_docker_client:
 
         get_client(node)
 
     mock_docker_client.assert_called_once_with(
-        base_url="ssh://atlas@10.0.0.5:22",
+        base_url="ssh://lanxang@10.0.0.5:22",
         use_ssh_client=True
     )
 
@@ -552,7 +552,7 @@ def test_restart_container_passes_node_to_get_client():
     fake_container = MagicMock()
     fake_container.status = "exited"
 
-    node = FleetNode(name="node1", host="10.0.0.5", user="atlas", port=22)
+    node = FleetNode(name="node1", host="10.0.0.5", user="lanxang", port=22)
 
     with patch("lanxang.docker.manager.get_client") as mock_get_client:
 

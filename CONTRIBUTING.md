@@ -169,7 +169,7 @@ area you are changing before you change it.
 
 | Path | What lives there |
 |---|---|
-| `lanxang/cli/` | The CLI (Typer + Rich): `app.py` the shared app, `main.py` setup/status/web commands, `watch.py` what atlas-scan runs, `virt.py` Proxmox/libvirt/fleet, `containers.py` Docker, `ai.py` the AI model |
+| `lanxang/cli/` | The CLI (Typer + Rich): `app.py` the shared app, `main.py` setup/status/web commands, `watch.py` what lanxang-scan runs, `virt.py` Proxmox/libvirt/fleet, `containers.py` Docker, `ai.py` the AI model |
 | `lanxang/web/` | `lanxang web`: stdlib `http.server`, one `*_page.py` per page, `api.py` for the write routes |
 | `lanxang/devices/` | Device inventory: LAN scan, sightings merged into devices, open-port watch, LAN (DHCP/ARP) watch |
 | `lanxang/wiring/` | Cabling map: SNMP + UniFi collectors, `build.py` turns them into nodes and links, cable health |

@@ -82,7 +82,7 @@ def test_analyzer_keeps_action_when_target_is_a_known_container():
 def test_analyzer_drops_action_when_target_is_not_a_known_container():
     """
     Guards against surfacing a hallucinated container name as if it
-    were grounded in what Atlas actually observed.
+    were grounded in what Lanxang actually observed.
     """
 
     result = AnalysisResult(

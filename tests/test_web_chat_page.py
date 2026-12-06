@@ -75,7 +75,7 @@ def test_chat_page_structure_and_prefill_escaping():
     assert "&lt;b&gt;&quot;tv&quot;&lt;/b&gt;" in page and "<b>" not in page.split("<h1>")[1].split("<script>")[0]
     assert "/api/chat" in page and "/api/actions/execute" in page
     assert "innerHTML" not in CHAT_SCRIPT
-    assert "<code>lanxang chat</code>" in page and "<code>atlas-chat</code>" not in page
+    assert "<code>lanxang chat</code>" in page and "<code>lanxang-chat</code>" not in page
     assert "whatever integrations are configured, plus your notes" in page
     assert "Local models can take up to a minute" in CHAT_SCRIPT
     assert "10-30 seconds" not in CHAT_SCRIPT
@@ -177,7 +177,7 @@ function check(condition, message) {
   await send();
 
   const log = elements["log"];
-  check(log.children.length === 2, "expected a you-bubble and an atlas-bubble, got " + log.children.length);
+  check(log.children.length === 2, "expected a you-bubble and a lanxang-bubble, got " + log.children.length);
   const reply = log.children[1];
   const rows = reply.children.filter((child) => child.className === "step");
   check(rows.length === 3, "expected 3 step rows, got " + rows.length);
@@ -266,7 +266,7 @@ const texts = (el) => el.children.map((kid) => kid.className + "=" + kid.textCon
   check(reply.children[1].textContent === "hi <b>there</b>", "reply text kept verbatim as text");
   check(reply.children[2].className === "via" && reply.children[2].textContent === "via qwen3:8b \\u00b7 on your network",
     "via line, got " + reply.children[2].textContent);
-  const saved = JSON.parse(sessionStorage.getItem("atlasChatLog"));
+  const saved = JSON.parse(sessionStorage.getItem("lanxangChatLog"));
   check(saved.length === 2 && saved[1].via === "via qwen3:8b \\u00b7 on your network", "via saved for restore");
   check(!JSON.stringify(saved).includes("thinking"), "thinking bubble never saved");
 

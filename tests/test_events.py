@@ -7,12 +7,12 @@ def test_subscriber_receives_matching_event():
     received = []
 
     bus.subscribe(
-        "atlas.discovery.completed",
+        "lanxang.discovery.completed",
         received.append
     )
 
     event = LanxangEvent(
-        event_type="atlas.discovery.completed",
+        event_type="lanxang.discovery.completed",
         source="test",
         payload={"ok": True}
     )
@@ -28,13 +28,13 @@ def test_subscriber_does_not_receive_other_event_types():
     received = []
 
     bus.subscribe(
-        "atlas.discovery.completed",
+        "lanxang.discovery.completed",
         received.append
     )
 
     bus.publish(
         LanxangEvent(
-            event_type="atlas.plugin.loaded",
+            event_type="lanxang.plugin.loaded",
             source="test",
             payload={}
         )
@@ -62,7 +62,7 @@ def test_wildcard_subscriber_receives_every_event():
 def test_event_gets_default_timestamp():
 
     event = LanxangEvent(
-        event_type="atlas.plugin.loaded",
+        event_type="lanxang.plugin.loaded",
         source="test",
         payload={}
     )

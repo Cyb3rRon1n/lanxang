@@ -77,7 +77,7 @@ function doneInPlace(row, button) {
     more.querySelector("summary").textContent = left ? "Show " + left + " more" : "All handled";
   }
 }
-const PLACE = "atlas-devices-place";
+const PLACE = "lanxang-devices-place";
 function keepPlace() {
   try { sessionStorage.setItem(PLACE, JSON.stringify({path: location.pathname, y: scrollY,
           open: [...document.querySelectorAll("details")].map((d) => d.open)})); } catch (error) {}

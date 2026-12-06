@@ -15,11 +15,10 @@ from pathlib import Path
 
 import yaml
 
-from lanxang.config.env import old_variables
 
 SETTINGS_FILE = Path("inventory/settings.yaml")
 SECRETS_FILE = Path("inventory/secrets.json")
-NEW_CONFIG, OLD_CONFIG = Path("lanxang.yaml"), Path("atlas.yaml")
+NEW_CONFIG = Path("lanxang.yaml")
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 _APPLIED = set()     # environment keys this process set from secrets.json (so a later change can replace them)
@@ -36,29 +35,17 @@ def config_name():
     return NEW_CONFIG.name
 
 
-def old_names(environ=None):
-    """What an install from before 1.3 still has that is no longer read: atlas.yaml, ATLAS_* variables and
-    ${ATLAS_*} references in the config file."""
+def config_problem():
+    """Why the config file can't be read, or "": docker makes an empty folder when a mounted file is missing."""
 
-    found = old_variables(environ)
-    if NEW_CONFIG.exists() and not NEW_CONFIG.is_file():
-        found.insert(0, "lanxang.yaml is a folder, not your config file")
-    elif OLD_CONFIG.is_file() and not NEW_CONFIG.exists():
-        found.insert(0, OLD_CONFIG.name)
-    try:
-        if NEW_CONFIG.is_file() and "${ATLAS_" in NEW_CONFIG.read_text():
-            found.append("${ATLAS_...} in lanxang.yaml")
-    except OSError:
-        pass
-    return found
+    return "lanxang.yaml is a folder, not your config file" if NEW_CONFIG.exists() and not NEW_CONFIG.is_file() else ""
 
 
-def _read_yaml(path, old_refs=False):
+def _read_yaml(path):
 
     try:
         text = path.read_text() if path.exists() else ""
-        # settings saved before 1.0 reference their secrets as ${ATLAS_*}; those secrets now load as LANXANG_*
-        data = yaml.safe_load(text.replace("${ATLAS_", "${LANXANG_") if old_refs else text) or {}
+        data = yaml.safe_load(text) or {}
     except (OSError, yaml.YAMLError):
         return {}
 
@@ -104,7 +91,7 @@ def layered(user, web):
 
 def read_settings():
 
-    return _read_yaml(SETTINGS_FILE, old_refs=True)
+    return _read_yaml(SETTINGS_FILE)
 
 
 def save_settings(patch):
@@ -139,9 +126,7 @@ def _read_secrets():
 
     if not isinstance(data, dict):
         return {}
-    # secrets saved before 1.0 are keyed ATLAS_*: they read as LANXANG_* (and are written that way on the next save)
-    old = {"LANXANG_" + k[6:]: v for k, v in data.items() if isinstance(v, str) and k.startswith("ATLAS_")}
-    return {**old, **{k: v for k, v in data.items() if isinstance(v, str) and not k.startswith("ATLAS_")}}
+    return {k: v for k, v in data.items() if isinstance(v, str)}
 
 
 def secret_names():
