@@ -292,3 +292,25 @@ def test_boxes_carry_a_colour_group():
     assert groups["gateway"] == groups["core-switch"] == groups["ap-express"] == "network"
     assert groups["desk-pc"] == "computer"
     assert {n["group"] for n in snap["nodes"]} <= {"network", "server", "computer", "media", "home", "other"}
+
+
+def test_behind_details_carry_each_devices_type_and_inventory_link():
+    eero = "02:00:00:00:00:40"
+    phones = [f"00:00:5e:00:53:{0x60 + i:02x}" for i in range(5)]
+    switch = {**SWITCH,
+              "ports": {**SWITCH["ports"], "gi7": {"index": 55, "up": True, "speed": 1000, "alias": ""}},
+              "neighbors": SWITCH["neighbors"] + [
+                  {"port": "gi7", "chassis_mac": eero, "chassis": "", "remote_port": "eth0", "remote_port_mac": "",
+                   "remote_port_desc": "", "sys_name": "eero", "caps": ["access point"]}],
+              "fdb": SWITCH["fdb"] + [{"port": "gi7", "mac": mac, "vlan": 1} for mac in [eero, *phones]]}
+    inventory = INVENTORY + [{"id": 10, "name": "iPhone", "kind": "phone", "sightings": [{"mac": phones[0]}]},
+                             {"id": 11, "name": "iPhone", "kind": "phone", "sightings": [{"mac": phones[1]}]},
+                             {"id": 12, "name": "desk", "kind": "workstation", "sightings": [{"mac": phones[2]}]}]
+
+    snap = build_wiring([switch], parse_unifi(DEVICES, CLIENTS), inventory, CABLING)
+    box = next(n for n in snap["nodes"] if n["name"] == "eero")
+    detail = {(d["name"], d["device_id"]): (d["type"], d["group"]) for d in box["behind_detail"]}
+
+    assert detail[("iPhone", 10)] == detail[("iPhone", 11)] == ("Phone or tablet", "media")   # same name, two devices
+    assert detail[("desk", 12)] == ("Computer", "computer")
+    assert len(box["behind_detail"]) == 5 and "behind_macs" not in box
