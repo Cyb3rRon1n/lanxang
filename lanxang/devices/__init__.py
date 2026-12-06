@@ -21,3 +21,8 @@ class Sighting:
 KIND_NAMES = {"server": "Server", "vm": "Virtual machine", "lxc": "Container (LXC)", "container-host": "Container host",
               "workstation": "Computer", "phone": "Phone or tablet", "tv": "TV or streamer", "iot": "Smart home",
               "network": "Network gear", "other": "Other"}
+
+# The colour group each kind is drawn in (cabling map, Network page): a handful a reader can tell apart.
+KIND_GROUPS = {"server": "server", "container-host": "server", "vm": "server", "lxc": "server",
+               "workstation": "computer", "phone": "media", "tv": "media", "iot": "home", "network": "network",
+               "other": "other"}

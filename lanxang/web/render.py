@@ -26,12 +26,14 @@ LIGHT = """--bg:#f7fbf9; --surface:#ffffff; --surface2:#eef5f2; --deep:#e6efeb; 
   --green:#15803d; --orange:#b45309; --red:#c42b2b; --purple:#7c3aed; --teal:#0f766e; --yellow:#a16207;
   --ok-text:#166534; --ok-line:#86d6a4; --warn-text:#92400e; --warn-line:#f2c97a; --warn-bg:#fff7eb;
   --bad-text:#991b1b; --bad-line:#f3a8a8; --bad-bg:#fef2f2; --lane:#a9d6c7;
+  --t-net:#1e7f66; --t-server:#a21caf; --t-pc:#2563eb; --t-media:#c2410c; --t-home:#a16207; --t-other:#64748b;
   --nav-bg:#0e1a19; --nav-text:#cfe3dc; --nav-muted:#8fb0a6; --nav-on:#16302c; color-scheme:light;"""
 DARK = """--bg:#0e1a19; --surface:#13231f; --surface2:#182c27; --deep:#0b1513; --line:#1f3631; --line2:#2a4740;
   --text:#e6f0ec; --muted:#9fb8af; --blue:#5ec2a4; --accent:#5ec2a4; --gold:#e9b44c; --gold-text:#e9b44c; --on-accent:#0e1a19;
   --green:#43c08f; --orange:#f0a23a; --red:#f47a5c; --purple:#b48cf2; --teal:#3ccfb4; --yellow:#d9b44a;
   --ok-text:#7fdcb5; --ok-line:#2f6b55; --warn-text:#ffd08a; --warn-line:#6b5530; --warn-bg:#1d1810;
   --bad-text:#ffb4a2; --bad-line:#6b3030; --bad-bg:#2a1d1a; --lane:#2a5248;
+  --t-net:#5ec2a4; --t-server:#e879f9; --t-pc:#60a5fa; --t-media:#fb923c; --t-home:#facc15; --t-other:#94a3b8;
   --nav-bg:#08110f; --nav-text:#cfe3dc; --nav-muted:#8fb0a6; --nav-on:#16302c; color-scheme:dark;"""
 
 # High contrast (Preferences): stronger text and borders, every text colour at least 7:1 on its background.
@@ -39,12 +41,14 @@ LIGHT_HC = """--bg:#ffffff; --surface:#ffffff; --surface2:#eef2f1; --deep:#eef2f
   --text:#000000; --muted:#26332f; --blue:#0b5a46; --accent:#0b5a46; --on-accent:#ffffff; --gold:#8a6a0c; --gold-text:#5e4700;
   --green:#0b5e2a; --orange:#7a3600; --red:#9e1c1c; --purple:#5b21b6; --teal:#0b5a52; --yellow:#6b5200;
   --ok-text:#0f4a26; --ok-line:#0b5e2a; --warn-text:#6b2e05; --warn-line:#7a3600; --bad-text:#7a1212; --bad-line:#9e1c1c;
-  --warn-bg:#fff1dc; --bad-bg:#fde8e8; --nav-text:#ffffff; --nav-muted:#d6e6e0;"""
+  --warn-bg:#fff1dc; --bad-bg:#fde8e8; --nav-text:#ffffff; --nav-muted:#d6e6e0;
+  --t-net:#0b5a46; --t-server:#7e1d8f; --t-pc:#1d4ed8; --t-media:#9a3412; --t-home:#6b5200; --t-other:#26332f;"""
 DARK_HC = """--bg:#000000; --surface:#0a1210; --surface2:#11201c; --deep:#000000; --line:#5f8579; --line2:#9dbfb4;
   --text:#ffffff; --muted:#dbe8e3; --blue:#8fe6cb; --accent:#8fe6cb; --gold:#f5cc70; --gold-text:#f5cc70; --on-accent:#000000;
   --green:#7fe0b0; --orange:#ffc078; --red:#ff9e8a; --purple:#d2b8ff; --teal:#7ff0dc; --yellow:#f2d27a;
   --ok-text:#a8f0d0; --ok-line:#7fe0b0; --warn-text:#ffe0b0; --warn-line:#ffc078; --bad-text:#ffd0c4; --bad-line:#ff9e8a;
-  --nav-bg:#000000; --nav-text:#ffffff; --nav-muted:#dbe8e3;"""
+  --nav-bg:#000000; --nav-text:#ffffff; --nav-muted:#dbe8e3;
+  --t-net:#8fe6cb; --t-server:#f5b8ff; --t-pc:#a5c8ff; --t-media:#ffc078; --t-home:#f5cc70; --t-other:#dbe8e3;"""
 
 # Later rules win at equal specificity: system-dark overrides light high contrast, then [data-contrast] on top.
 PAGE_STYLE = f"""
@@ -124,6 +128,10 @@ PAGE_STYLE = f"""
   :is(.card, .hcard) .empty { border:0; padding:4px 0 0; margin:0; background:none; }   /* already inside a box */
   label { display:block; margin:0.5rem 0 0.2rem; color:var(--muted); font-size:0.85rem; }
   .ic { width:1.1em; height:1.1em; vertical-align:-0.2em; margin-right:.4em; flex:none; }
+  /* device-type chip (map legend, Network page): colour from --c, text stays in the text colour */
+  .tchip { display:inline-flex; align-items:center; gap:.3em; padding:1px 8px 1px 6px; border-radius:999px; font-size:.75rem;
+    line-height:1.5; color:var(--text); border:1px solid var(--c); background:color-mix(in srgb, var(--c) 14%, transparent); }
+  .tchip .ic { color:var(--c); margin:0; width:1em; height:1em; }
   :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   /* Status is never colour alone: every status dot also carries a glyph (ok ✓, warning !, down ×, unknown –). */
   :root :is(.dot, .ddot) { width:14px; height:14px; border-radius:50%; display:inline-flex; align-items:center;

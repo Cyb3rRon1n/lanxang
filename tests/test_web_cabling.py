@@ -35,6 +35,16 @@ def test_page_with_snapshot():
     assert "nas moved" in page and "chip stale" in page and "weak privacy (DES)" in page
 
 
+def test_map_legend_counts_each_type_group_and_boxes_carry_their_style():
+    page = render_cabling_page(_latest(), [], True, now=datetime(2026, 1, 1, 12, 30))
+    legend = page.split('class="type-legend"', 1)[1].split("</div>", 1)[0]
+    assert 'data-group="network"' in legend and "Network gear" in legend and 'aria-pressed="false"' in legend
+    assert "var(--t-net)" in legend
+    data = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])
+    gateway = next(n for n in data["nodes"] if n["name"] == "gateway")
+    assert gateway["color"] == "var(--t-net)" and "<" in gateway["icon"]     # icon = SVG path markup for the box
+
+
 def test_script_breakout_is_escaped():
     page = render_cabling_page(_latest("</script><b>x"), [], True, now=datetime(2026, 1, 1, 13))
     data = page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0]

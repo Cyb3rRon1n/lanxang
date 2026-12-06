@@ -14,6 +14,7 @@ import io
 import json
 
 from lanxang.config.local import config_name
+from lanxang.web.device_types import box_style, legend
 from lanxang.web.icons import icon
 from lanxang.web.render import _esc, plural, render_page
 from lanxang.wiring import traffic
@@ -36,6 +37,10 @@ CABLING_STYLE = """
 .chip.error { color:var(--bad-text); border-color:var(--bad-line); }
 #wiring-refresh:disabled { cursor:wait; }
 .warn { margin:6px 0 12px; padding:8px 12px 8px 28px; border:1px solid var(--warn-line); border-radius:8px; color:var(--warn-text); font-size:.875rem; }
+.type-legend { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px; }
+.type-legend .tchip { cursor:pointer; font:inherit; font-size:.8125rem; min-height:0; }
+.type-legend .tchip[aria-pressed="true"] { background:color-mix(in srgb, var(--c) 32%, transparent); box-shadow:0 0 0 1px var(--c); }
+.type-legend .tchip b { font-weight:600; color:var(--muted); }
 #diagram .frame { overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--deep); }
 #diagram .frame:fullscreen { border:0; border-radius:0; }
 #wiring-svg { display:block; touch-action:pan-y; user-select:none; -webkit-user-select:none; cursor:grab; }
@@ -117,7 +122,8 @@ DIAGRAM_SCRIPT = r"""
   var NS = "http://www.w3.org/2000/svg";
   var SVG_CSS = ".node{fill:var(--surface);stroke:var(--line2);stroke-width:1.5}.k-gateway{stroke:var(--orange)}.k-switch{stroke:var(--blue)}"
     + ".k-ap{stroke:var(--teal)}.k-bridge{stroke:var(--yellow)}.k-wan{stroke:var(--muted);stroke-dasharray:4 3}.k-unknown{stroke-dasharray:3 3}"
-    + ".nm{fill:var(--text);font:600 13px system-ui,sans-serif}.sub{fill:var(--muted);font:11px system-ui,sans-serif}"
+    + ".nm{fill:var(--text);font:600 13px system-ui,sans-serif}.tc{fill:var(--text);font:600 10.5px system-ui,sans-serif}"
+    + ".dim{opacity:.18}.sub{fill:var(--muted);font:11px system-ui,sans-serif}"
     + ".pt{fill:var(--line2)}.pl{fill:var(--text);font:10px ui-monospace,monospace}"
     + ".edge{fill:none;stroke-width:2.5}.s100{stroke:var(--muted)}.s1g{stroke:var(--blue)}.s25{stroke:var(--teal)}.s10g{stroke:var(--purple)}"
     + ".busy{stroke:var(--orange);stroke-width:4}.hot{stroke:var(--red);stroke-width:5}.down{stroke-dasharray:6 4;opacity:.6}.standby{stroke:var(--muted);stroke-dasharray:2 4;opacity:.7}.bundle{stroke-width:4.5}.el{fill:var(--text);font:11px ui-monospace,monospace;paint-order:stroke;"
@@ -345,12 +351,25 @@ DIAGRAM_SCRIPT = r"""
         var tip = [n.name, n.type || n.kind, n.model, n.ip, n.mac].filter(Boolean).join(" · ");
         if (n.behind.length) { tip += "\nbehind: " + n.behind.join(", "); }
         el("title", {}, g, tip);
+        g.setAttribute("data-group", n.group || "other");
         el("rect", {width: c.width, height: c.height, rx: 8, "class": "node k-" + n.kind}, g);
-        el("text", {x: 10, y: 19, "class": "nm"}, g, short(n.name, Math.floor(c.width / 8)));
+        // its type at a glance: a bar in the group's colour down the left edge, the type's icon, a chip with the type
+        var h = c.height;
+        el("path", {d: "M8,0 A8,8 0 0 0 0,8 V" + (h - 8) + " A8,8 0 0 0 8," + h + " Z", fill: n.color || "var(--t-other)"}, g);
+        var glyph = el("g", {transform: "translate(15,6) scale(0.6)", fill: "none", stroke: n.color || "var(--t-other)",
+                             "stroke-width": 2.4, "stroke-linecap": "round", "stroke-linejoin": "round"}, g);
+        glyph.innerHTML = n.icon || "";
+        el("text", {x: 34, y: 19, "class": "nm"}, g, short(n.name, Math.floor((c.width - 34) / 8)));
+        var type = n.type || n.kind;
+        var chip = el("rect", {x: 14, y: 25, height: 15, rx: 7.5, fill: n.color || "var(--t-other)", "fill-opacity": 0.16,
+                               stroke: n.color || "var(--t-other)", "stroke-opacity": 0.7}, g);
+        var label = el("text", {x: 21, y: 36, "class": "tc"}, g, type);
+        var chipW = Math.ceil((label.getComputedTextLength ? label.getComputedTextLength() : 0) || type.length * 6.2) + 14;
+        chip.setAttribute("width", chipW);
         var more = n.behind.length ? "  +" + n.behind.length + " behind" : "";
-        var sub = short([n.type || n.kind, n.model ? n.model.split(" ")[0] : "", n.ip].filter(Boolean).join(" · "),
-                        Math.floor(c.width / 6.2) - more.length) + more;
-        el("text", {x: 10, y: 34, "class": "sub"}, g, sub);
+        var sub = short([n.model ? n.model.split(" ")[0] : "", n.ip].filter(Boolean).join(" · "),
+                        Math.floor((c.width - 20 - chipW) / 6.2) - more.length) + more;
+        el("text", {x: 20 + chipW, y: 36, "class": "sub"}, g, sub);
         if (box.face) {
           var used = {};
           ends[c.id].forEach(function (p) { if (p.cell) { used[p.port] = true; } });
@@ -383,6 +402,17 @@ DIAGRAM_SCRIPT = r"""
       });
     }).catch(function (error) { say("Diagram layout failed: " + error); });
   }
+
+  // Legend: pick one device type out on the map (the rest fade); the same chip again shows everything.
+  document.querySelectorAll(".type-legend button[data-group]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var on = button.getAttribute("aria-pressed") !== "true";
+      document.querySelectorAll(".type-legend button[data-group]").forEach(function (b) {
+        b.setAttribute("aria-pressed", String(on && b === button)); });
+      svg.querySelectorAll("g[data-group]").forEach(function (g) {
+        g.classList.toggle("dim", on && g.getAttribute("data-group") !== button.dataset.group); });
+    });
+  });
 
   var exportBtn = document.getElementById("wiring-export");
   if (exportBtn) {
@@ -1084,7 +1114,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
 
     warnings = "".join(f"<li>{_esc(warning)}</li>" for warning in snapshot["warnings"])
     notes = "".join(f"<li>{_esc(note)}</li>" for note in snapshot.get("notes") or [])
-    data = json.dumps({"nodes": snapshot["nodes"], "links": snapshot["links"],
+    data = json.dumps({"nodes": [{**node, **box_style(node)} for node in snapshot["nodes"]], "links": snapshot["links"],
                        "faces": faces(snapshot, latest.get("raw") or {}, faceplates, layouts),
                        **_editor_data(snapshot, latest.get("raw") or {}, faceplates, layouts, devices)}).replace("<", "\\u003c")
 
@@ -1131,6 +1161,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         '<span><i style="background:var(--purple)"></i>10G</span><span>thick orange = over half full, red = over 80%</span><span>dashed = down</span><span>dotted grey = standby</span>'
         '<span>click a box for its ports</span>'
         '<button id="wiring-export" type="button">Export SVG</button></div>'
+        + legend(snapshot["nodes"]) +
         '<div class="frame" tabindex="0" role="region" aria-label="Cabling map: drag to move it, Ctrl+wheel or + and - to zoom, 0 to fit">'
         '<div class="map-tools" role="group" aria-label="Map zoom">'
         '<button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>'
