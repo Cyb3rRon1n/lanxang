@@ -15,3 +15,9 @@ class Sighting:
     mac: str | None = None
     hostname: str | None = None
     detail: dict = field(default_factory=dict)
+
+
+# What each inventory kind is called on the pages (Devices, Network, the cabling map).
+KIND_NAMES = {"server": "Server", "vm": "Virtual machine", "lxc": "Container (LXC)", "container-host": "Container host",
+              "workstation": "Computer", "phone": "Phone or tablet", "tv": "TV or streamer", "iot": "Smart home",
+              "network": "Network gear", "other": "Other"}

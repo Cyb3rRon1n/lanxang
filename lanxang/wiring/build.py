@@ -24,6 +24,7 @@ Heuristics, each with a known ceiling:
 import re
 from collections import deque
 
+from lanxang.devices import KIND_NAMES
 from lanxang.wiring import is_virtual_mac, normalize_mac
 
 
@@ -31,6 +32,9 @@ INFRA = ("wan", "gateway", "switch", "ap")
 
 MANY = 3
 
+# The plain type each box shows; a host's comes from its inventory kind instead.
+TYPES = {"wan": "Internet", "gateway": "Router", "switch": "Switch", "ap": "Wi-Fi access point",
+         "bridge": "Unmanaged switch", "server": "Server", "host": "Device", "unknown": "Unknown device"}
 UNNAMED = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")   # inventory names an unnamed device by its IP
 
 
@@ -449,6 +453,10 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
                 nodes[side]["ports"][port] = port_info.get((side, port), {"up": link["up"], "speed": link["speed"]})
 
     used = {link["a"] for link in links} | {link["b"] for link in links} | ({gateway} if gateway else set())
+    kinds = {device["id"]: device.get("kind") for device in devices}
+    for node in nodes.values():
+        kind = kinds.get(node["device_id"]) if node["kind"] == "host" else None
+        node["type"] = KIND_NAMES[kind] if kind in KIND_NAMES and kind != "other" else TYPES.get(node["kind"], "Device")
 
     return {"nodes": [node for node_id, node in nodes.items() if node_id in used], "links": links,
             "panels": panels, "warnings": warnings, "notes": notes, "loops": loops, "unread": unread}

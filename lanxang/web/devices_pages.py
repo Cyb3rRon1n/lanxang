@@ -8,7 +8,7 @@ data into innerHTML.
 import json
 from urllib.parse import quote, urlencode
 
-from lanxang.devices.store import CONNECTIONS, KINDS, STATES
+from lanxang.devices.store import CONNECTIONS, KIND_NAMES, KINDS, STATES
 from lanxang.web.icons import icon
 from lanxang.wiring import wiring_node
 from lanxang.web.render import section_tabs, ask_chips, ask_item, _esc, empty_state, plural, render_page, when
@@ -187,9 +187,6 @@ KIND_LABELS = {"server": ("server", "Servers"), "container-host": ("server", "Se
                "tv": ("tv", "TVs & streaming"), "iot": ("bulb", "Smart home"), "network": ("antenna", "Network gear"),
                "other": ("help", "Other")}
 
-KIND_NAMES = {"server": "Server", "vm": "Virtual machine", "lxc": "Container (LXC)", "container-host": "Container host",
-              "workstation": "Computer", "phone": "Phone or tablet", "tv": "TV or streamer", "iot": "Smart home",
-              "network": "Network gear", "other": "Other"}
 
 DEVICES_STYLE = """
 <style>

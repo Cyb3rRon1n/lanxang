@@ -342,12 +342,14 @@ DIAGRAM_SCRIPT = r"""
       (res.children || []).forEach(function (c) {
         var n = nodes[c.id], box = geometry[c.id];
         var g = el("g", {transform: "translate(" + c.x + "," + c.y + ")", style: "cursor:pointer"}, nodeLayer);
-        var tip = [n.name, n.kind, n.ip, n.mac].filter(Boolean).join(" · ");
+        var tip = [n.name, n.type || n.kind, n.model, n.ip, n.mac].filter(Boolean).join(" · ");
         if (n.behind.length) { tip += "\nbehind: " + n.behind.join(", "); }
         el("title", {}, g, tip);
         el("rect", {width: c.width, height: c.height, rx: 8, "class": "node k-" + n.kind}, g);
         el("text", {x: 10, y: 19, "class": "nm"}, g, short(n.name, Math.floor(c.width / 8)));
-        var sub = [n.model ? short(n.model.split(" ")[0], 18) : n.kind, n.ip].filter(Boolean).join(" · ") + (n.behind.length ? "  +" + n.behind.length + " behind" : "");
+        var more = n.behind.length ? "  +" + n.behind.length + " behind" : "";
+        var sub = short([n.type || n.kind, n.model ? n.model.split(" ")[0] : "", n.ip].filter(Boolean).join(" · "),
+                        Math.floor(c.width / 6.2) - more.length) + more;
         el("text", {x: 10, y: 34, "class": "sub"}, g, sub);
         if (box.face) {
           var used = {};

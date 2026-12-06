@@ -258,3 +258,16 @@ def test_a_device_named_only_by_its_ip_takes_unifis_hostname():
     [link] = _link(snap, "core-switch", "gi5")
     node = next(n for n in snap["nodes"] if n["id"] == link["b"])
     assert (node["name"], node["device_id"]) == ("nas", 7)             # still the same inventory device
+
+
+def test_every_box_has_a_plain_type():
+    inventory = INVENTORY + [{"id": 11, "name": "desk-pc", "kind": "workstation",
+                              "sightings": [{"mac": "00:00:5e:00:53:01"}]}]
+    inventory = [d for d in inventory if d["id"] != 7]                  # the nas MAC is now a desktop
+
+    snap = build_wiring([SWITCH], parse_unifi(DEVICES, CLIENTS), inventory, CABLING)
+    types = {n["name"]: n["type"] for n in snap["nodes"]}
+
+    assert types["gateway"] == "Router" and types["core-switch"] == "Switch" and types["ap-express"] == "Wi-Fi access point"
+    assert types["desk-pc"] == "Computer"                              # from the inventory's kind
+    assert all(n["type"] for n in snap["nodes"])
