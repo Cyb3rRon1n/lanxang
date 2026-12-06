@@ -5,6 +5,20 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Added
+- Setup has a Signal card: on/off and how many recipients at a glance, Send test, and Save / Turn off like the other
+  alert channels. Before, Signal set in lanxang.yaml didn't show on Setup, so alerts looked switched off.
+
+### Changed
+- Tailscale's router port mappings (UDP to port 41641, or named by Tailscale) alert once per device as "Tailscale
+  opened a port to the internet", instead of a new alert on every reconnect.
+
+### Fixed
+- "This is expected" and Mute on a "New port opened to the internet" alert now work: each device and inside port a
+  forward reaches is its own alert with its own key, so the rule covers that one when it opens again. Before, the
+  rule matched no message, and later openings to the same device still alerted. Several new forwards in one check
+  are now one alert per device and port.
+
 ## 1.8.0 - 2026-12-06
 
 ### Added

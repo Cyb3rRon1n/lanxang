@@ -147,3 +147,34 @@ def test_run_end_to_end_and_pages(temp_db):
 def test_port_watch_can_be_turned_off_via_config():
     assert LanxangConfig(security={"port_watch": False}).security.port_watch is False
     assert ports_module.RECENT_MAX >= 8
+
+
+def _fw(external, client, port, description="", protocol="UDP"):
+    return {"protocol": protocol, "external": external, "client": client, "port": port, "description": description}
+
+
+def test_tailscale_opening_alerts_once_per_device_not_on_every_reconnect():
+    _, state = assess({}, current([], forwards=[]))
+    texts, state = assess(state, current([], forwards=[_fw(41643, "192.0.2.53", 41641, "UPnP: NAT-PMP 41643 udp")]))
+    assert len(texts) == 1 and "Tailscale" in texts[0] and texts[0].key == "ports:forward:192.0.2.53:41641"
+    texts, state = assess(state, current([], forwards=[_fw(41644, "192.0.2.53", 41641, "UPnP: NAT-PMP 41644 udp")]))
+    assert texts == []                                                   # same device, new outside port: quiet
+    texts, state = assess(state, current([], forwards=[_fw(37953, "192.0.2.55", 52850, "UPnP: tailscale-portmap")]))
+    assert len(texts) == 1 and "Tailscale" in texts[0]                   # named by Tailscale, any inside port
+    texts, _ = assess(state, current([], forwards=[_fw(41641, "192.0.2.60", 41641, "tailscale", protocol="TCP")]))
+    assert len(texts) == 1 and "Tailscale" not in texts[0].split("\n")[0]  # Tailscale only uses UDP
+
+
+def test_tailscale_mappings_learned_before_the_upgrade_stay_quiet():
+    state = {"learned": True, "devices": {}, "forwards": {"open": [], "known": ["UDP/41643->192.0.2.7:41641"]}}
+    texts, _ = assess(state, current([], forwards=[_fw(62334, "192.0.2.7", 41641, "UPnP: tailscale-portmap")]))
+    assert texts == []
+
+
+def test_each_new_destination_is_its_own_alert_with_a_stable_key():
+    _, state = assess({}, current([], forwards=[]))
+    texts, _ = assess(state, current([], forwards=[_fw(3074, "192.0.2.40", 3074, "game", "tcp"),
+                                                   _fw(3074, "192.0.2.40", 3074, "game", "udp"),
+                                                   _fw(55662, "192.0.2.45", 55662, "UPnP: NAT-PMP 55662 udp")]))
+    assert [t.key for t in texts] == ["ports:forward:192.0.2.40:3074", "ports:forward:192.0.2.45:55662"]
+    assert "TCP 3074" in texts[0] and "UDP 3074" in texts[0] and "192.0.2.45" not in texts[0]
