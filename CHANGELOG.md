@@ -3,6 +3,14 @@
 All notable changes to Lanxang. Versions follow [semantic versioning](https://semver.org); the
 Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every release.
 
+## Unreleased
+
+### Fixed
+- The cabling map shows an access point or switch Lanxang can't read (a mesh Wi-Fi router in bridge mode, found by
+  LLDP) on its switch port, with the devices on that port listed behind it. Before, a port with more than three
+  devices was taken for a link to another switch and drawn empty. Its ports stay unread, so Setup still offers it.
+- A device the inventory names only by its IP takes its UniFi hostname on the cabling map.
+
 ## 1.7.0 - 2026-12-02
 
 ### Changed
