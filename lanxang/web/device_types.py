@@ -55,3 +55,12 @@ def legend(nodes):
         for key, (name, _, glyph) in GROUPS.items() if counts.get(key))
     return (f'<div class="type-legend" role="group" aria-label="Device types: click one to pick it out on the map">'
             f'{buttons}</div>' if buttons else "")
+
+
+def type_icon(node):
+    """A small icon in the box's group colour, for a device name in a table; screen readers hear its type."""
+
+    group, kind = node.get("group") or "other", node.get("type") or "Device"
+    name = TYPE_ICONS.get(kind, GROUPS.get(group, GROUPS["other"])[2])
+    return (f'<span class="tico" style="--c:{colour(group)}" role="img" aria-label="{_esc(kind)}" title="{_esc(kind)}">'
+            f'{icon(name)}</span>')

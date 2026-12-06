@@ -14,7 +14,7 @@ import io
 import json
 
 from lanxang.config.local import config_name
-from lanxang.web.device_types import box_style, legend
+from lanxang.web.device_types import box_style, legend, type_icon
 from lanxang.web.icons import icon
 from lanxang.web.render import _esc, plural, render_page
 from lanxang.wiring import traffic
@@ -748,9 +748,10 @@ def port_rows(snapshot):
     """One row per cable, upstream side first - shared by the table and the CSV."""
 
     names = {node["id"]: node["name"] for node in snapshot["nodes"]}
+    by_id = {node["id"]: node for node in snapshot["nodes"]}
 
     return [{"switch": names.get(link["a"], link["a"]), "port": link["a_port"], "bps": link.get("bps"),
-             "device": names.get(link["b"], link["b"]), "device_port": link["b_port"],
+             "device": names.get(link["b"], link["b"]), "device_port": link["b_port"], "node": by_id.get(link["b"], {}),
              "speed": link["speed"], "up": link["up"], "via": link["via"],
              "patch": link["patch"] or "", "label": link["label"]}
             for link in snapshot["links"]]
@@ -1119,7 +1120,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
                        **_editor_data(snapshot, latest.get("raw") or {}, faceplates, layouts, devices)}).replace("<", "\\u003c")
 
     rows = "".join(
-        f'<tr><td data-label="Switch">{_esc(row["switch"])}</td><td data-label="Port">{_esc(row["port"])}</td><td data-label="Device">{_esc(row["device"])}</td>'
+        f'<tr><td data-label="Switch">{_esc(row["switch"])}</td><td data-label="Port">{_esc(row["port"])}</td><td data-label="Device">{type_icon(row["node"]) if row["node"] else ""}{_esc(row["device"])}</td>'
         f'<td data-label="Device port">{_esc(row["device_port"])}</td><td class="{"" if row["up"] else "down"}" data-label="Link">'
         f'{_esc(_speed_text(row["speed"]) if row["up"] else "down")}</td><td data-label="Patch">{_esc(row["patch"])}</td>'
         f'<td class="rate" data-label="Traffic (24 h)">{_spark((history or {}).get((row["switch"], row["port"]), []), row["speed"])}'
@@ -1127,9 +1128,10 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         f'<td data-label="Label">{_esc(row["label"])}</td><td data-label="Source">{_esc(row["via"])}</td></tr>'
         for row in port_rows(snapshot))
 
+    by_name = {node["name"]: node for node in snapshot["nodes"]}
     panels = "".join(
         f'<tr><td data-label="Panel port">{_esc(panel["panel"])}-{panel["port"]:02d}</td><td data-label="Label">{_esc(panel["label"])}</td>'
-        f'<td data-label="Switch port">{_esc(panel["switch"])} {_esc(panel["switch_port"])}</td><td data-label="Device">{_esc(panel["device"])}</td>'
+        f'<td data-label="Switch port">{_esc(panel["switch"])} {_esc(panel["switch_port"])}</td><td data-label="Device">{type_icon(by_name[panel["device"]]) if panel["device"] in by_name else ""}{_esc(panel["device"])}</td>'
         f'<td data-label="Link">{_esc(_speed_text(panel["speed"]) if panel["up"] else "down")}</td></tr>'
         for panel in snapshot["panels"])
     panel_html = (f'<div class="table-wrap"><table class="portmap stack"><thead><tr><th>Panel port</th><th>Label</th><th>Switch port</th>'
