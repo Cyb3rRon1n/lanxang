@@ -10,6 +10,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   other devices the kind set on the Devices page (Computer, Phone or tablet, TV or streamer, Smart home...). The
   tooltip adds the model. A machine drawn as a server because it reports its ports (Updates) also uses its Devices
   kind, so a laptop says Computer.
+- Device types in colour: each cabling map box has a bar down its left edge, an icon and a type chip in its group's
+  colour (Network gear, Server, Computer, Phone & TV, Smart home, Other), and a legend above the map counts each
+  group; click one to pick those boxes out (the rest fade). The Network page's device tree uses the same chips. Every
+  colour has light, dark and high-contrast values, and the type is always in words too. Export SVG keeps the colours.
 
 ### Fixed
 - The cabling map shows an access point or switch Lanxang can't read (a mesh Wi-Fi router in bridge mode, found by

@@ -24,7 +24,7 @@ Heuristics, each with a known ceiling:
 import re
 from collections import deque
 
-from lanxang.devices import KIND_NAMES
+from lanxang.devices import KIND_GROUPS, KIND_NAMES
 from lanxang.wiring import is_virtual_mac, normalize_mac
 
 
@@ -35,6 +35,8 @@ MANY = 3
 # The plain type each box shows; a host or reporting machine with an inventory kind shows that instead.
 TYPES = {"wan": "Internet", "gateway": "Router", "switch": "Switch", "ap": "Wi-Fi access point",
          "bridge": "Unmanaged switch", "server": "Server", "host": "Device", "unknown": "Unknown device"}
+GROUPS = {"wan": "network", "gateway": "network", "switch": "network", "ap": "network", "bridge": "network",
+          "server": "server", "host": "other", "unknown": "other"}
 UNNAMED = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")   # inventory names an unnamed device by its IP
 
 
@@ -456,7 +458,9 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
     kinds = {device["id"]: device.get("kind") for device in devices}
     for node in nodes.values():
         kind = kinds.get(node["device_id"]) if node["kind"] in ("host", "server") else None
-        node["type"] = KIND_NAMES[kind] if kind in KIND_NAMES and kind != "other" else TYPES.get(node["kind"], "Device")
+        known = kind in KIND_NAMES and kind != "other"
+        node["type"] = KIND_NAMES[kind] if known else TYPES.get(node["kind"], "Device")
+        node["group"] = KIND_GROUPS[kind] if known else GROUPS.get(node["kind"], "other")
 
     return {"nodes": [node for node_id, node in nodes.items() if node_id in used], "links": links,
             "panels": panels, "warnings": warnings, "notes": notes, "loops": loops, "unread": unread}

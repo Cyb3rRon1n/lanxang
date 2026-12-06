@@ -281,3 +281,14 @@ def test_a_reporting_machine_takes_its_inventory_type():
     snap = build_wiring([switch], None, inventory, NO_CABLING, servers=PVE1)
     box = next(n for n in snap["nodes"] if n["id"] == "srv:upd:pve1")
     assert (box["kind"], box["type"]) == ("server", "Computer")
+
+
+def test_boxes_carry_a_colour_group():
+    inventory = [d for d in INVENTORY if d["id"] != 7] + [
+        {"id": 11, "name": "desk-pc", "kind": "workstation", "sightings": [{"mac": "00:00:5e:00:53:01"}]}]
+    snap = build_wiring([SWITCH], parse_unifi(DEVICES, CLIENTS), inventory, CABLING)
+    groups = {n["name"]: n["group"] for n in snap["nodes"]}
+
+    assert groups["gateway"] == groups["core-switch"] == groups["ap-express"] == "network"
+    assert groups["desk-pc"] == "computer"
+    assert {n["group"] for n in snap["nodes"]} <= {"network", "server", "computer", "media", "home", "other"}

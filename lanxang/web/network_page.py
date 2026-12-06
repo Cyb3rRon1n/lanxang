@@ -9,6 +9,7 @@ the device graph and the exposure evidence (lanxang.posture.exposure.evidence).
 import re
 
 from lanxang.posture.exposure import count, evidence as no_evidence, most_exposed, ports_exposure, route_exposure
+from lanxang.web.device_types import kind_chip
 from lanxang.web.devices_pages import KIND_NAMES
 from lanxang.web.icons import icon
 from lanxang.web.render import _esc, ask_chips, plural, render_page, when
@@ -50,7 +51,7 @@ NETWORK_STYLE = """
 .tree ul ul { margin-left:18px; padding-left:10px; border-left:1px solid var(--line); }
 .tree li { padding:3px 0; }
 .tree .row { display:inline-flex; gap:8px; align-items:center; font-size:.875rem; }
-.tree .kind { font-size:.75rem; color:var(--muted); }
+.tree .kind { font-size:.75rem; color:var(--muted); } .tree .row .tchip { margin-left:.5em; }
 </style>
 """
 
@@ -145,8 +146,7 @@ def _tree(graph):
         label = _esc(d.get("label") or node_id)
         if d.get("device_id") is not None:
             label = f'<a href="/devices/{int(d["device_id"])}">{label}</a>'
-        kind = (f'<span class="kind">{_esc(KIND_NAMES.get(d["kind"], d["kind"]))}</span>'
-                if d.get("kind") and d["kind"] != "other" else "")
+        kind = kind_chip(d["kind"]) if d.get("kind") and d["kind"] != "other" else ""
         order = sorted(kids.get(node_id, []), key=lambda k: str(nodes.get(k, {}).get("label")))
         # devices nobody named yet (label is still a bare IP) fold into one line so the tree stays short
         unnamed = [k for k in order if UNNAMED.match(str(nodes.get(k, {}).get("label", ""))) and not kids.get(k)]
