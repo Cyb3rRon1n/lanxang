@@ -223,3 +223,38 @@ def test_a_listed_vm_never_takes_its_hosts_unifi_cable():
     pve = dict(vm1, **{"upd:pve": {"name": "pve", "host": "192.0.2.30", "ports": [_port("eno1", "00:00:5e:00:53:20")]}})
     snap = build_wiring([SWITCH], parse_unifi(DEVICES, clients), INVENTORY, CABLING, servers=pve)
     assert [(l["a_port"], l["b"], l["b_port"]) for l in _link(snap, "gateway", "Port 6")] == [("Port 6", "srv:upd:pve", "eno1")]
+
+
+def test_busy_port_with_an_unreadable_ap_shows_the_ap_and_who_is_behind_it():
+    # An eero in bridge mode: LLDP names it, Lanxang can't read its ports, its Wi-Fi devices sit on one switch port.
+    eero, eero_ip_mac = "02:00:00:00:00:40", "02:00:00:00:00:41"
+    phones = [f"00:00:5e:00:53:{0x60 + i:02x}" for i in range(5)]
+    switch = {**SWITCH,
+              "ports": {**SWITCH["ports"], "gi7": {"index": 55, "up": True, "speed": 1000, "alias": ""}},
+              "neighbors": SWITCH["neighbors"] + [
+                  {"port": "gi7", "chassis_mac": eero, "chassis": "", "remote_port": "eth0",
+                   "remote_port_mac": "", "remote_port_desc": "", "sys_name": "eero",
+                   "caps": ["access point", "bridge", "router"]}],
+              "fdb": SWITCH["fdb"] + [{"port": "gi7", "mac": mac, "vlan": 1} for mac in [eero, eero_ip_mac, *phones]]}
+    inventory = INVENTORY + [{"id": 9, "name": "eero", "kind": "other", "sightings": [{"mac": eero_ip_mac}]},
+                             {"id": 10, "name": "desktop-2", "kind": "other", "sightings": [{"mac": phones[0]}]}]
+
+    snap = build_wiring([switch], parse_unifi(DEVICES, CLIENTS), inventory, CABLING)
+
+    [link] = _link(snap, "core-switch", "gi7")
+    ap = next(n for n in snap["nodes"] if n["id"] == link["b"])
+    assert (ap["name"], ap["kind"], link["b_port"]) == ("eero", "ap", "eth0")
+    assert "desktop-2" in ap["behind"] and len(ap["behind"]) == 5      # the eero's own MACs are not "behind" it
+    assert any(u["port"] == "gi7" for u in snap["unread"])               # still offered in Setup: its ports stay unread
+
+
+def test_a_device_named_only_by_its_ip_takes_unifis_hostname():
+    clients = CLIENTS + [{"mac": "00:00:5e:00:53:01", "is_wired": True, "hostname": "nas", "ip": "192.0.2.10",
+                          "sw_mac": "02:00:00:00:00:01", "sw_port": 1}]
+    inventory = [{"id": 7, "name": "192.0.2.10", "kind": "other", "sightings": [{"mac": "00:00:5e:00:53:01"}]}]
+
+    snap = build_wiring([SWITCH], parse_unifi(DEVICES, clients), inventory, CABLING)
+
+    [link] = _link(snap, "core-switch", "gi5")
+    node = next(n for n in snap["nodes"] if n["id"] == link["b"])
+    assert (node["name"], node["device_id"]) == ("nas", 7)             # still the same inventory device

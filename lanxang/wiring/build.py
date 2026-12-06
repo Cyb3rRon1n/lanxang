@@ -134,9 +134,12 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
 
     def name_for(mac):
         device = inventory.get(mac)
-        if device and device.get("name"):
-            return device["name"], device["id"], device.get("ip") or ""
         client = clients.get(mac)
+        if device and device.get("name"):
+            name = device["name"]
+            if UNNAMED.match(name) and client and client["name"]:   # an IP placeholder: UniFi knows its hostname
+                name = client["name"]
+            return name, device["id"], device.get("ip") or ""
         if client and client["name"]:
             return client["name"], None, client["ip"]
         return mac, None, (client or {}).get("ip", "")
@@ -312,6 +315,19 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
     # --- hosts behind SNMP access ports ---
     placed = set()
     known_infra = switch_macs | set(by_mac) | set(port_macs)
+    unread_at = {(entry["switch"], entry["port"]): entry for entry in unread}
+
+    def unreadable_box(node_id, port, neighbor, macs):
+        """The box LLDP names on a busy port, with the devices on that port listed behind it; its ports stay unread."""
+        name = neighbor["sys_name"] or neighbor["mac"]
+        if neighbor["device_id"]:
+            name = name_for(neighbor["mac"])[0]
+        box = add_node(f"n:{neighbor['mac']}", name, "ap" if "access point" in neighbor["caps"] else "switch",
+                       neighbor["ip"], neighbor["mac"], neighbor["device_id"])
+        box["behind"] = [label for label in (name_for(mac)[0] for mac in macs
+                                             if mac != neighbor["mac"] and mac not in known_infra) if label != name]
+        add_link(node_id, port, box["id"], lldp_host[(node_id, port)][2][0] or "", "lldp")
+        placed.update(macs)
 
     for node_id, switch in snmp.items():
         per_port = {}
@@ -321,8 +337,13 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
                 per_port[entry["port"]].append(entry["mac"])
 
         for port, macs in per_port.items():
-            if (node_id, port) in uplink_ports or sum(not is_virtual_mac(m) for m in macs) > MANY:
+            if (node_id, port) in uplink_ports:
+                continue
+            if sum(not is_virtual_mac(m) for m in macs) > MANY:
                 uplink_ports.add((node_id, port))
+                neighbor = unread_at.get((node_id, port))
+                if neighbor:                       # an AP/switch Lanxang can't read (an eero in bridge mode)
+                    unreadable_box(node_id, port, neighbor, macs)
                 continue
             macs = [mac for mac in macs if mac not in known_infra]
             if not macs:
