@@ -58,9 +58,10 @@ def expected_day(moment, tz):
 
 
 def _alert_key(key, alert_id, event):
-    """Which alert an expected rule labels: the problem's key, or for a one-off finding (whose keys repeat) the row."""
+    """Which alert an expected rule labels: the problem's key, or for a one-off finding with the shared source:event
+    key the row (a finding with its own key, like a port opening to one device, is labelled by that key)."""
 
-    return f"event:{alert_id}" if event else key
+    return f"event:{alert_id}" if event and key.endswith(":event") else key
 
 
 def _covers(rule, key, device_id):
@@ -104,11 +105,12 @@ class AlertStore:
                 row.href, row.device_id, row.seen_at = found.get("href", ""), found.get("device_id"), now
             session.commit()
 
-    def event(self, source, title, detail="", href="", device_id=None, now=None, level="problem"):
-        """A one-off finding (a new open port): shows as open for EVENT_DAYS, then resolves by itself."""
+    def event(self, source, title, detail="", href="", device_id=None, now=None, level="problem", key=""):
+        """A one-off finding (a new open port): shows as open for EVENT_DAYS, then resolves by itself. key (the
+        message's Text key) lets Mute and "expected" cover just this finding when it comes back."""
 
         with Session(self.engine) as session:
-            session.add(AlertRecord(key=f"{source}:event", source=source, level=level, title=title, detail=detail,
+            session.add(AlertRecord(key=key or f"{source}:event", source=source, level=level, title=title, detail=detail,
                                     href=href, device_id=device_id, event=True, opened_at=now, seen_at=now))
             session.commit()
 
@@ -136,7 +138,9 @@ class AlertStore:
             if row.device_id is not None:
                 rule = AlertQuietRecord(device_id=row.device_id, label=f"device: {row.title}")
             else:
-                rule = AlertQuietRecord(key=row.key, label=row.title)
+                first = (row.detail or "").split("\n", 1)[0].lstrip("• ").strip()
+                label = f"{row.title} ({first})" if row.event and first and not row.key.endswith(":event") else row.title
+                rule = AlertQuietRecord(key=row.key, label=label)
             rule.until, rule.created_at = (now + timedelta(days=days)) if days else None, now
             rule.reason = reason
             rule.alert_key = _alert_key(row.key, row.id, row.event) if reason else ""
@@ -264,11 +268,11 @@ def report(source, issues, now, owner):
         pass
 
 
-def report_event(source, title, now, owner, detail="", href="", device_id=None):
+def report_event(source, title, now, owner, detail="", href="", device_id=None, key=""):
 
     try:
         store = _store(owner)
         if store:
-            store.event(source, title, detail, href, device_id, now)
+            store.event(source, title, detail, href, device_id, now, key=key)
     except Exception:
         pass

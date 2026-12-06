@@ -169,6 +169,30 @@ def _forward_key(forward):
     return f"{forward.get('protocol', '')}/{forward.get('external')}->{forward.get('client', '')}:{forward.get('port')}"
 
 
+TAILSCALE_PORT = 41641
+
+
+def _tailscale(forward):
+    """Tailscale asks the router (UPnP/NAT-PMP) for a UDP port on each reconnect, a new outside port each time:
+    UDP to its default 41641 inside, or any UDP mapping it named itself (phones use other ports)."""
+
+    return (str(forward.get("protocol", "")).upper() == "UDP"
+            and (forward.get("port") == TAILSCALE_PORT or "tailscale" in str(forward.get("description", "")).lower()))
+
+
+def _destination(key):
+    """A forward key without its outside port: "UDP/41643->192.0.2.7:41641" -> "UDP->192.0.2.7:41641"."""
+
+    protocol, _, rest = key.partition("/")
+    return f"{protocol.upper()}->{rest.partition('->')[2]}"
+
+
+def _forward_line(forward):
+
+    return (f"• {forward.get('protocol', '').upper()} {forward.get('external')} → {forward.get('client')}:"
+            f"{forward.get('port')}{' (' + forward['description'] + ')' if forward.get('description') else ''}")
+
+
 def assess(previous, current):
     """
     previous: last run's state ({} on the first run). current: {"devices": {id: {name, ip, open}},
@@ -212,12 +236,23 @@ def assess(previous, current):
     known = set((previous.get("forwards") or {}).get("known") or [])
     if forwards is not None:
         keys = [_forward_key(f) for f in forwards]
-        new = [f for f, key in zip(forwards, keys) if key not in known]
+        seen = {_destination(key) for key in known}     # Tailscale: a new outside port to a known inside one is old news
+        new = [f for f, key in zip(forwards, keys)
+               if key not in known and not (_tailscale(f) and _destination(key) in seen)]
         if new and previous.get("forwards") is not None and not learning:
-            texts.append("**🌐 New port opened to the internet**\n" + "\n".join(
-                f"• {f.get('protocol', '').upper()} {f.get('external')} → {f.get('client')}:{f.get('port')}"
-                f"{' (' + f['description'] + ')' if f.get('description') else ''}" for f in new)
-                + "\n\nAnything on the internet can now reach that device. Not yours? Remove it on the router.")
+            from lanxang.alerts import Text
+            groups = {}                                  # one alert per inside device and port: its key is stable
+            for f in new:
+                groups.setdefault(f"ports:forward:{f.get('client', '')}:{f.get('port')}", []).append(f)
+            for key, group in groups.items():
+                lines = "\n".join(_forward_line(f) for f in group)
+                if all(_tailscale(f) for f in group):
+                    texts.append(Text(f"**🌐 Tailscale opened a port to the internet**\n{lines}\n\nTailscale does "
+                                      "this to connect devices directly; only your tailnet can use it. You hear about "
+                                      "it once per device, not on every reconnect.", key))
+                else:
+                    texts.append(Text(f"**🌐 New port opened to the internet**\n{lines}\n\nAnything on the "
+                                      "internet can now reach that device. Not yours? Remove it on the router.", key))
         state["forwards"] = {"open": forwards, "known": sorted(known | set(keys))}
     else:
         state["forwards"] = previous.get("forwards")
@@ -299,7 +334,8 @@ def run(settings, store, devices, now, *, read=None, check=_open, listeners=host
         title, _, rest = text.partition("\n")
         device_id = getattr(text, "device_id", None)
         report_event("ports", title.strip("*").split(" ", 1)[1], now, store, detail=rest.strip(),
-                     href=f"/devices/{device_id}" if device_id else "/devices", device_id=device_id)
+                     href=f"/devices/{device_id}" if device_id else "/devices", device_id=device_id,
+                     key=getattr(text, "key", ""))
     texts = [text for text in texts if allowed(store, text, now)]
     for entry in state["recent"][:len(texts)]:
         entry["at"] = now.isoformat(timespec="minutes")

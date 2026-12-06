@@ -226,3 +226,30 @@ def test_page_dates_follow_the_alerts_time_zone_and_always_rules_render():
     page = render_alerts_page(listing, late, NotifyConfig(timezone="America/New_York"))
     assert "(per you on 2026-11-15)" in page and "expected: lab box" in page
     assert "(per you on 2026-11-16)" in render_alerts_page(listing, late)
+
+
+def test_expected_on_a_port_opening_covers_that_destination_only(temp_db):
+    store = AlertStore(temp_db)
+    store.event("ports", "Tailscale opened a port to the internet", "• UDP 41643 → 192.0.2.7:41641", "/devices",
+                None, NOW, key="ports:forward:192.0.2.7:41641")
+    first = store.listing(NOW)["open"][0]
+    assert first["key"] == "ports:forward:192.0.2.7:41641"
+    assert store.expect(first["id"], "my phone's Tailscale", 30, NOW)
+
+    assert not store.allowed("ports:forward:192.0.2.7:41641", None, NOW)       # the same opening again: no message
+    assert store.allowed("ports:forward:192.0.2.9:3389", None, NOW)            # anything else still alerts
+    assert store.allowed("", None, NOW)
+    store.event("ports", "Tailscale opened a port to the internet", "• UDP 41700 → 192.0.2.7:41641", "/devices",
+                None, NOW + timedelta(hours=1), key="ports:forward:192.0.2.7:41641")
+    later = store.listing(NOW + timedelta(hours=1))["open"]
+    assert all(row["expected"] for row in later)                               # the repeat is labelled too
+    assert "192.0.2.7:41641" in store.listing(NOW)["muted"][0]["label"]
+
+
+def test_an_unkeyed_event_keeps_its_old_per_row_label(temp_db):
+    store = AlertStore(temp_db)
+    store.event("ports", "New open port on nas", "• 3389", "/devices", None, NOW)
+    store.event("ports", "New open port on tv", "• 23", "/devices", None, NOW)
+    rows = store.listing(NOW)["open"]
+    store.expect(rows[0]["id"], "fine", 30, NOW)
+    assert sum(bool(r["expected"]) for r in store.listing(NOW)["open"]) == 1

@@ -499,3 +499,26 @@ def test_cards_fold_to_one_line_in_groups(env, isolated_cwd):
     handle_post("/api/settings/summary/save", {"daily_summary": "08:00"})
     page = render_settings_page()
     assert 'class="line muted">1 switch</span>' in page and 'class="line muted">daily at 08:00</span>' in page
+
+
+def test_signal_card_sends_a_test_saves_and_shows_on(env, receiver):
+    url, got = receiver
+    body = {"url": url, "number": "+15550100", "recipients": "+15550101, +15550102"}
+
+    status, data = handle_post("/api/settings/signal/test", body)
+    assert status == 200 and "2 recipients" in data["message"]
+    assert got[0]["path"] == "/v2/send" and got[0]["body"]["recipients"] == ["+15550101", "+15550102"]
+    assert local.read_settings() == {}                                            # a test saves nothing
+
+    assert handle_post("/api/settings/signal/save", body)[0] == 200
+    assert load_config().notify.signal.number == "+15550100"
+    page = render_settings_page()
+    alerts = page.split("Your network gear")[0]
+    assert 'id="signal"' in alerts and "2 recipients" in alerts and "+15550101" not in alerts.split('id="signal"')[0]
+
+
+def test_signal_set_in_the_config_file_shows_on_and_read_only(env, isolated_cwd):
+    (isolated_cwd / "lanxang.yaml").write_text("notify:\n  signal:\n    url: http://signal-cli:8080\n"
+                                               "    number: '+15550100'\n    recipients: ['+15550100']\n")
+    card = render_settings_page().split('id="signal"')[1].split("</section>")[0]
+    assert "set in lanxang.yaml" in card and "1 recipient" in render_settings_page()

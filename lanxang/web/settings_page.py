@@ -25,6 +25,14 @@ from lanxang.web.render import _esc, plural, render_page
 Field = namedtuple("Field", "key label kind path secret hint options", defaults=(None, None, "", ()))
 
 CARDS = {
+    "signal": ("Signal", "Alerts as Signal messages, sent through a signal-cli-rest-api container linked to a phone "
+               "number you own.", [
+                   Field("url", "signal-cli-rest-api address", "text", ("notify", "signal", "url"),
+                         hint="http://signal-cli:8080"),
+                   Field("number", "Send from (the linked number)", "text", ("notify", "signal", "number"),
+                         hint="+15550100"),
+                   Field("recipients", "Send to (numbers or group ids, comma separated)", "list",
+                         ("notify", "signal", "recipients"))]),
     "ntfy": ("ntfy — phone push", "The quickest way to get alerts on your phone: install the ntfy app, pick a "
              "hard-to-guess topic name and subscribe to it.", [
                  Field("url", "Server", "text", ("notify", "ntfy", "url"), hint="https://ntfy.sh, or your own"),
@@ -609,6 +617,13 @@ def _test(card, body):
             return False, "Enter a time like 08:00."
         return True, (f"Looks right: sent daily from {alerts.daily_summary} {alerts.timezone or 'UTC'}, when something "
                       "changed.")
+    if card == "signal":
+        if not (alerts.signal.url and alerts.signal.number and alerts.signal.recipients):
+            return False, "Enter the address, the number it sends from and at least one recipient."
+        ok, error = notify.send_signal(alerts.signal, notify.test_text(config.display))
+        if not ok:
+            return False, f"Couldn't send: {error}"
+        return True, f"Sent to {plural(len(alerts.signal.recipients), 'recipient')} — check Signal."
     if card == "ntfy":
         if not (alerts.ntfy.url and alerts.ntfy.topic):
             return False, "Enter the server and topic."
@@ -780,7 +795,7 @@ def _field_html(card, field, config):
 def _on(card, config):
 
     alerts = config.notify
-    return {"ntfy": bool(alerts.ntfy.url and alerts.ntfy.topic), "webhooks": bool(alerts.webhooks),
+    return {"signal": bool(alerts.signal.url), "ntfy": bool(alerts.ntfy.url and alerts.ntfy.topic), "webhooks": bool(alerts.webhooks),
             "email": bool(alerts.email.host and alerts.email.to),
             "summary": bool(alerts.daily_summary),
             "ai": config.intelligence.provider != "none", "switches": bool(config.wiring.switches),
@@ -802,7 +817,7 @@ def _status(card, config):
     if not _on(card, config):
         return ""
     alerts = config.notify
-    return {"ntfy": f"topic {alerts.ntfy.topic}", "webhooks": plural(len(alerts.webhooks), "webhook"),
+    return {"signal": plural(len(alerts.signal.recipients), "recipient"), "ntfy": f"topic {alerts.ntfy.topic}", "webhooks": plural(len(alerts.webhooks), "webhook"),
             "email": alerts.email.host, "summary": f"daily at {alerts.daily_summary}",
             "ai": f"{config.intelligence.provider} {config.intelligence.model}".strip(),
             "switches": plural(len(config.wiring.switches), "switch", "switches"),
@@ -813,7 +828,7 @@ def _status(card, config):
             "updates": plural(len(config.updates.hosts), "machine")}[card]
 
 
-GROUPS = (("Alerts", ("ntfy", "webhooks", "email", "summary")), ("Your network gear", HARDWARE_CARDS),
+GROUPS = (("Alerts", ("signal", "ntfy", "webhooks", "email", "summary")), ("Your network gear", HARDWARE_CARDS),
           ("Extras", ("ai", "speedtest", "updates", "internet")))
 
 
@@ -1032,7 +1047,7 @@ def render_settings_page():
             '<p class="status muted" role="status"></p><div class="buttons">'
             + (f'<button class="danger off" data-act="off">{OFF_LABELS.get(card, "Turn off")}</button>'
                if on else "")
-            + f'<button data-act="test">{"Send test" if card in ("ntfy", "webhooks", "email") else "Test"}</button>'
+            + f'<button data-act="test">{"Send test" if card in ("signal", "ntfy", "webhooks", "email") else "Test"}</button>'
             '<button class="primary" data-act="save">Save</button></div></form>'
             + (advisor_page.panel_html(config) + _ai_told_html(config) if card == "ai" else "") + '</div></details></section>')
     groups = "".join(f'<h2 class="group">{_esc(name)}</h2><div class="setup">' + "".join(cards[c] for c in members) + "</div>"
