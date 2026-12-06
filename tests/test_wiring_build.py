@@ -271,3 +271,13 @@ def test_every_box_has_a_plain_type():
     assert types["gateway"] == "Router" and types["core-switch"] == "Switch" and types["ap-express"] == "Wi-Fi access point"
     assert types["desk-pc"] == "Computer"                              # from the inventory's kind
     assert all(n["type"] for n in snap["nodes"])
+
+
+def test_a_reporting_machine_takes_its_inventory_type():
+    # A laptop that reports its ports (Updates) is drawn like a server, but says what the inventory says it is.
+    switch = _server_switch([("14", "aa:bb:cc:00:00:01")])
+    inventory = [{"id": 12, "name": "laptop", "kind": "workstation", "ip": "192.0.2.11",
+                  "sightings": [{"mac": "aa:bb:cc:00:00:01"}]}]
+    snap = build_wiring([switch], None, inventory, NO_CABLING, servers=PVE1)
+    box = next(n for n in snap["nodes"] if n["id"] == "srv:upd:pve1")
+    assert (box["kind"], box["type"]) == ("server", "Computer")
