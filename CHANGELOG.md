@@ -5,6 +5,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 1.8.1 - 2026-12-06
+
 ### Added
 - Setup has a Signal card: on/off and how many recipients at a glance, Send test, and Save / Turn off like the other
   alert channels. Before, Signal set in lanxang.yaml didn't show on Setup, so alerts looked switched off.
