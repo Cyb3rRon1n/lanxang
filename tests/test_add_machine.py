@@ -201,6 +201,10 @@ def test_picker_lists_known_machines_and_network_finds():
     assert [(m["name"], m["role"]) for m in found] == [("app-vm", "server"), ("builder", "server"),
                                                        ("desk", "workstation")]
 
+    settings.homeassistant.url = "http://homeassistant.lan"            # reached by name, not address
+    devices[8]["ip"] = "192.0.2.61"
+    assert "homeassistant" not in [m["name"] for m in _known_machines(settings, devices, ports)[1]]
+
 
 def test_picker_on_the_page(isolated_cwd, temp_db, monkeypatch):
 
