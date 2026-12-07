@@ -403,7 +403,7 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
     for (upstream, port), members in groups.items():
         if (upstream, port) in leads_to_infra:
             continue
-        if len(members) > MANY:
+        if sum(not is_virtual_mac(client["mac"]) for client in members) > MANY:   # VM guests ride their host's cable
             bridge = add_node(f"b:{upstream}:{port}", f"{len(members)} devices (unmanaged)", "bridge")
             set_behind(bridge, [client["mac"] for client in members])
             add_link(upstream, port, bridge["id"], "", "unifi")

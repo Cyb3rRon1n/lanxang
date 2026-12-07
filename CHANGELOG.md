@@ -5,6 +5,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Fixed
+- Wired map: a Proxmox (or other VM) host on a UniFi switch port with three or more guests showed as an
+  unmanaged switch. Guest MACs no longer count toward that, as on SNMP ports, so the host and its guests show as one box.
+
 ## 2.0.0 - 2026-12-06
 
 ### Changed (breaking)

@@ -197,6 +197,18 @@ def test_server_on_a_unifi_port_and_an_snmp_port_is_one_box():
     assert next(n for n in snap["nodes"] if n["id"] == "srv:upd:pve1")["behind"] == []
 
 
+def test_server_with_guests_on_a_unifi_port_is_not_an_unmanaged_switch():
+    # A Proxmox host's guests (virtual MACs) share its cable: they sit behind the server, not a dumb switch.
+    clients = CLIENTS + [{"mac": "aa:bb:cc:00:00:01", "is_wired": True, "hostname": "pve1", "ip": "192.0.2.11",
+                          "sw_mac": "02:00:00:00:00:01", "sw_port": 6}] \
+        + [{"mac": f"bc:24:11:00:01:0{i}", "is_wired": True, "hostname": f"guest-{i}", "ip": f"192.0.2.3{i}",
+            "sw_mac": "02:00:00:00:00:01", "sw_port": 6} for i in range(1, 5)]
+    snap = build_wiring([SWITCH], parse_unifi(DEVICES, clients), INVENTORY, CABLING, servers=PVE1)
+    assert not any(n["kind"] == "bridge" and n["id"].endswith(":Port 6") for n in snap["nodes"])
+    server = next(n for n in snap["nodes"] if n["id"] == "srv:upd:pve1")
+    assert server["behind"] == [f"guest-{i}" for i in range(1, 5)]
+
+
 def test_lldp_chassis_of_another_nic_does_not_rename_the_cable():
     lldp = {"port": "15", "chassis_mac": "aa:bb:cc:00:00:01", "chassis": "", "remote_port": "",
             "remote_port_mac": "aa:bb:cc:00:00:02", "remote_port_desc": "uplink to core", "sys_name": "pve1"}
