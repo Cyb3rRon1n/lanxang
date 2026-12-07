@@ -10,7 +10,7 @@
 #   job-status <job-id>  {"state": running|done|failed|lost|unknown, "exit": n, "log": "last 200 lines"}
 #   busy                 {"busy": [reasons not to restart right now]} - empty when idle
 #   restart              restart in one minute
-#   revoke               remove this script, its sudo rule and its user (the read-only side stays)
+#   revoke               remove this script, its sudo rule, its user and its job logs (the read-only side stays)
 # Prints one JSON object. Exit 0 = done, 2 = refused, 3 = this machine's package manager isn't supported.
 # Job ids: a-z, 0-9 and "-", at most 40 characters. Set up with tools/lanxang-updates-setup.sh.
 
@@ -113,9 +113,11 @@ do_status() {
 do_busy() {
     reasons=
     add() { reasons="$reasons${reasons:+, }\"$1\""; }
-    for name in apt apt-get dpkg unattended-upgr dnf rpm; do
+    for name in apt apt-get dpkg dnf rpm; do
         pgrep -x "$name" >/dev/null 2>&1 && add "installing ($name)"
     done
+    # a real unattended-upgrades run, not its always-running unattended-upgrade-shutdown helper (same 15-char name)
+    pgrep -f '^[^ ]*python3 /usr/bin/unattended-upgrade( |$)' >/dev/null 2>&1 && add "installing (unattended-upgrades)"
     set +f
     for log in "$JOBS"/*.log; do
         [ -e "$log" ] || continue
@@ -149,8 +151,13 @@ do_restart() {
 
 do_revoke() {
     # a few seconds later, so this answer still gets back over the connection the user being removed holds
+    # the user's last session can take a moment to end after the answer went out: retry userdel for up to 10 s
     if ! systemd-run --quiet --collect --unit lanxang-apply-revoke --on-active=5 /bin/sh -c \
-            "rm -f '$R/etc/sudoers.d/lanxang-apply' '$SELF'; pkill -u lanxang-apply; userdel -r lanxang-apply" \
+            "rm -f '$R/etc/sudoers.d/lanxang-apply' '$SELF'; rm -rf '$JOBS'
+             for try in 1 2 3 4 5 6 7 8 9 10; do
+                 pkill -u lanxang-apply; userdel -r lanxang-apply 2>/dev/null && exit 0; sleep 1
+             done
+             pkill -KILL -u lanxang-apply; userdel -r -f lanxang-apply" \
             >/dev/null 2>&1; then
         printf '{"error": "systemd-run failed"}\n'
         exit 1

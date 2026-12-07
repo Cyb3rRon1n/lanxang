@@ -67,10 +67,15 @@ user_with_key() {                        # user_with_key <user> <forced command>
 
 if [ -n "$remove" ]; then
     rm -f /etc/sudoers.d/lanxang-apply /usr/local/sbin/lanxang-apply
-    if id lanxang-apply >/dev/null 2>&1; then
+    rm -rf /var/lib/lanxang-apply
+    tries=0
+    while id lanxang-apply >/dev/null 2>&1; do         # a session that is still ending keeps the user busy a moment
         pkill -u lanxang-apply 2>/dev/null || true
-        userdel -r lanxang-apply 2>/dev/null || userdel lanxang-apply
-    fi
+        userdel -r lanxang-apply 2>/dev/null && break
+        tries=$((tries + 1))
+        [ "$tries" -lt 10 ] || { pkill -KILL -u lanxang-apply 2>/dev/null || true; userdel -r -f lanxang-apply; break; }
+        sleep 1
+    done
     echo "lanxang setup: install rights removed on $(uname -n)"
 fi
 

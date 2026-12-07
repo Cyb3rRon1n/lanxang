@@ -9,7 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tools" / "lanxang-apply"
-TOOLS = ("cat", "tr", "sed", "awk", "tail", "mkdir", "chmod", "rm", "basename", "sort", "id", "printf", "head")
+TOOLS = ("cat", "tr", "sed", "awk", "tail", "mkdir", "chmod", "rm", "basename", "wc", "sort", "id", "printf", "head")
 
 pytestmark = pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
 
@@ -156,6 +156,17 @@ def test_busy_idle_and_each_reason(tmp_path):
                              "someone is signed in at the desktop"]}
 
 
+def test_busy_ignores_the_unattended_upgrades_shutdown_helper(tmp_path):
+
+    helper = "/usr/bin/python3 /usr/share/unattended-upgrades/unattended-upgrade-shutdown --wait-for-signal"
+    run = "/usr/bin/python3 /usr/bin/unattended-upgrade"
+    pgrep = 'if [ "$1" = -f ]; then printf "%s\\n" "$PROCS" | grep -Eq -- "$2"; exit $?; fi; exit 1'
+
+    for procs, expected in ((helper, []), (f"{helper}\n{run}", ["installing (unattended-upgrades)"])):
+        _, busy, _, _ = _apply(tmp_path, "busy", {"pgrep": f"PROCS='{procs}'\n{pgrep}", "grep": f'exec {shutil.which("grep")} "$@"'})
+        assert busy == {"busy": expected}
+
+
 def test_busy_counts_a_running_lanxang_install(tmp_path):
 
     _, _, root, _ = _apply(tmp_path, "busy")
@@ -168,6 +179,17 @@ def test_busy_counts_a_running_lanxang_install(tmp_path):
     _, busy, _, _ = _apply(tmp_path, "busy", {"systemctl": "exit 0"})
 
     assert busy == {"busy": ["Lanxang install now"]}
+
+
+def test_revoke_retries_while_the_user_is_still_in_use(tmp_path):
+
+    stubs = {"pkill": "exit 0", "sleep": "exit 0",
+             "userdel": 'echo x >> "$CALLS/tries"; [ "$(wc -l < "$CALLS/tries")" -ge 3 ]'}
+    _apply(tmp_path, "busy")
+
+    _, answer, _, calls = _apply(tmp_path, "revoke", stubs)
+
+    assert answer == {"state": "revoked"} and (calls / "tries").read_text().count("x") == 3
 
 
 def test_restart_in_one_minute(tmp_path):
@@ -185,8 +207,10 @@ def test_revoke_removes_rule_user_and_itself(tmp_path):
     (root / "etc/sudoers.d").mkdir(parents=True)
     (root / "etc/sudoers.d/lanxang-apply").write_text("rule\n")
 
+    (root / "var/lib/lanxang-apply").mkdir(parents=True)
+    (root / "var/lib/lanxang-apply/j.log").write_text("")
     _, answer, _, calls = _apply(tmp_path, "revoke", stubs)
 
-    assert answer == {"state": "revoked"}
+    assert answer == {"state": "revoked"} and not (root / "var/lib/lanxang-apply").exists()
     assert not (root / "etc/sudoers.d/lanxang-apply").exists() and not (tmp_path / "lanxang-apply").exists()
     assert (calls / "removed").read_text().split("\n")[:2] == ["pkill -u lanxang-apply", "userdel -r lanxang-apply"]

@@ -700,7 +700,7 @@ updates:
   a command line, in a file, a log or a message.
 
 Then **Save** and **Test**: Test reads the status and checks that the apply key answers and refuses anything that
-isn't one of its requests. **Revoke install rights** removes the second user, its key, the script and the sudo
+isn't one of its requests. **Revoke install rights** removes the second user, its key, the script, its job logs and the sudo
 rule (the read-only part stays); when the machine can't be reached, the card shows the command to run there
 instead (`... | sudo sh -s -- --remove-apply`).
 
