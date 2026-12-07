@@ -6,6 +6,7 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- Servers → Updates → Add a machine: **Which machine?** fills in the name, address, port and role from a machine already on the page or one found on your network (SSH open, or a known server, VM or container), so only the admin user and password are left to type.
 - Servers → Updates: **What's waiting** shows each update's installed and new version, what it is, whether it's a
   security fix (with the advisory and severity on Fedora/RHEL) and whether it brings a restart - security fixes
   first, the most severe on top. The install plan names the critical and important ones. `lanxang-update-status`
