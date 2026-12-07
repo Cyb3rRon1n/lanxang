@@ -401,6 +401,28 @@ class UpdateStatusRecord(Base):
     reboot_since: Mapped[datetime | None] = mapped_column(default=None)     # first seen needing a restart
 
 
+class UpdateJobRecord(Base):
+    """One approved install of a machine's updates (lanxang.updates.jobs): the plan, who approved it, the log and
+    how it ended. Also the audit trail - rows are never deleted."""
+
+    __tablename__ = "update_jobs"
+
+    id: Mapped[str] = mapped_column(primary_key=True)       # j-<yyyymmddhhmm>-<hex>, also the job id on the machine
+    host: Mapped[str] = mapped_column(index=True)
+    kind: Mapped[str] = mapped_column(default="install")
+    state: Mapped[str]                                      # approved | installing | done | failed | cancelled
+    approved_by: Mapped[str] = mapped_column(default="")
+    approved_at: Mapped[datetime]
+    started_at: Mapped[datetime | None] = mapped_column(default=None)
+    finished_at: Mapped[datetime | None] = mapped_column(default=None)
+    packages: Mapped[str] = mapped_column(default="[]")    # JSON: what was waiting when it was approved
+    restart_expected: Mapped[bool] = mapped_column(default=False)
+    restart_needed: Mapped[bool | None] = mapped_column(default=None)   # after the install, from a fresh status
+    message: Mapped[str] = mapped_column(default="")
+    log: Mapped[str] = mapped_column(default="")            # the machine's last 200 lines
+    updated_at: Mapped[datetime]
+
+
 class NotifyOutboxRecord(Base):
     """A message the scan loop queued for `lanxang notify flush` (LANXANG_NOTIFY_BATCH=1 with the analyst on)."""
 

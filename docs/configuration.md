@@ -582,8 +582,8 @@ The UPS status (charge, time left on battery, load) is shown at the top of **Ser
 ## `updates`
 
 Update status, step 1 (see, don't push): which machines have updates and security fixes waiting, when each last
-installed anything, which need a restart and which don't update themselves. Shown as **Updates** on the Hosts page
-(`/overview`) and read by `lanxang updates check`, which `lanxang scan` runs at most every `interval_hours`; the
+installed anything, which need a restart and which don't update themselves. Shown on **Servers → Updates**
+(`/updates`, with a one-line summary on Servers → Overview) and read by `lanxang updates check`, which `lanxang scan` runs at most every `interval_hours`; the
 section's **Refresh** checks every machine now. Set it up on **Setup → Updates (Linux machines)** or here. Off by
 default. Reading never changes a machine; installing is a separate, opt-in part (below).
 
@@ -654,8 +654,21 @@ adds one line, like "Updates: 2 machines waiting (1 with security fixes), 1 need
 ### Installing updates (setup)
 
 Lanxang can also **install** a machine's updates - only ever after you approve it, and only on machines you set up
-for it. This release adds the setup: the install button, restart windows and the check after a restart come next.
-Off until a machine has a role.
+for it. Off until a machine has a role. Restart windows and the check after a restart come next; until then Lanxang
+never restarts a machine.
+
+**Installing** (Servers → Updates). Each machine is a card: up to date, updates waiting (and how many are security
+fixes), restart needed, or couldn't check. A machine set up for installs with updates waiting shows **Install
+updates**, which opens the plan: how many updates, whether a restart will be needed afterwards (a new kernel, a core
+system library, the GPU driver, or one already waiting) and what runs. **Approve and install** starts it at once;
+**Recent installs** below follows it with the machine's live log, and records who approved it (the auth proxy's
+`Remote-User`, or `admin` with the built-in sign-in). An install that hasn't started yet can be cancelled; a running
+one is never stopped half-way. When it ends, Lanxang reads the machine's status again and sends one message: done,
+done but a restart is needed, or failed with the last lines of the log. lanxang-scan follows jobs once a minute
+(`lanxang updates jobs`), so a job carries on when nobody has the page open; one still running after
+`install_timeout_minutes` is marked failed (it keeps going on the machine). A GPU driver update (NVIDIA) is not
+offered on servers yet: it has to be installed right before a restart, or the GPU stops taking new work - that comes
+with restart windows. On a `workstation` it installs, with a note to restart soon.
 
 Per machine, the setup adds a second user, `lanxang-apply`, whose only key (Lanxang's
 `inventory/updates_apply_ed25519`) is pinned to one root-owned script, `tools/lanxang-apply`, with one sudo rule for

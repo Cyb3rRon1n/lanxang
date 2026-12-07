@@ -217,7 +217,7 @@ def alert(settings, store, now, send=None):
             if not state[kind]:
                 continue
             detail = _detail(kind, row, config, now)
-            found.append(issue(kind, name, title.format(name=name), detail, level, "/overview#updates"))
+            found.append(issue(kind, name, title.format(name=name), detail, level, "/updates"))
             if f"{SOURCE}:{kind}:{name}" not in was_open:
                 texts.append(Text(start.format(name=name, detail=detail, days=_days(kind, row, config, now)),
                                   f"{SOURCE}:{kind}:{name}"))

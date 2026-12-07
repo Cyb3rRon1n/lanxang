@@ -6,15 +6,12 @@ Proxmox guests. Pure renderer over data server.py already gathers for Home
 """
 
 from lanxang.web.blocks import sparkline
-from lanxang.clock import utcnow
-from lanxang.web.render import _esc, ask_chips, ask_item, plural, when
+from lanxang.web.render import _esc, ask_chips, ask_item, plural
 
 
 HOSTS_CHIPS = ("What is using the most CPU and memory right now?", "Is any disk or pool getting full?",
                "Which containers restarted or are unhealthy?", "How is my Proxmox host doing?")
 
-UPDATES_CHIPS = ("Which machines need updates?", "Does anything need a restart?")
-AUTO_WORDS = {"full": "on", "security": "security only", "off": "off"}
 
 HOSTS_STYLE = """
 <style>
@@ -138,84 +135,24 @@ def _container_chips(topology):
     return out
 
 
-UPDATES_SCRIPT = """<script>(function(){var b=document.getElementById("updates-refresh");if(!b)return;
-b.addEventListener("click",function(){var m=document.getElementById("updates-msg");b.disabled=true;b.textContent="Checking…";
-fetch("/api/updates/refresh",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"})
-.then(function(r){return r.json().catch(function(){return {};}).then(function(d){if(r.ok){location.reload();return;}
-m.textContent=d.error||("Refresh failed: "+r.status);b.disabled=false;b.textContent="Refresh";});})
-.catch(function(e){m.textContent="Refresh failed: "+e;b.disabled=false;b.textContent="Refresh";});});})();</script>"""
-
-
-def _days_ago(value, now):
-
-    from datetime import datetime
-
-    try:
-        moment = datetime.fromisoformat(str(value)) if value else None
-    except ValueError:
-        moment = None
-    if moment is None:
-        return "-"
-    days = (now - moment).days
-
-    return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
-
-
-def _waiting(payload):
-
-    if payload.get("package_manager") == "homeassistant":
-        updates = payload.get("updates") or []
-        return "<br>".join(f'{_esc(u["title"])} {_esc(u.get("installed") or "?")} → {_esc(u.get("latest") or "?")}'
-                           for u in updates) or "up to date"
-    if payload.get("package_manager") == "unsupported":
-        return '<span class="muted">not supported</span>'
-    pending = payload.get("pending")
-
-    return "?" if pending is None else str(pending)
-
-
-def _update_row(row, now):
-
-    payload, state = row["payload"], row["state"]
-    ha = payload.get("package_manager") == "homeassistant"
-    level = "bad" if state["security"] else "warn" if state["stale"] else ""
-    name = _esc(row["host"])
-    if row["error"]:
-        name += (' <span class="ubadge err">couldn\'t check</span>'
-                 f'<br><span class="muted">{_esc(row["error"])}</span>')
-    if not payload:                                   # never answered: only the reason
-        return (f'<tr class="bad"><td data-label="Machine">{name}</td><td colspan="6" class="muted" data-label="Status">no answer yet</td>'
-                f'<td data-label="Checked">{when(row["checked_at"], now)}</td></tr>')
-    restart = "-"
-    if payload.get("reboot_required"):
-        why = ", ".join(payload.get("reboot_packages") or [])
-        restart = '<span class="ubadge restart">restart</span>' + (f" ({_esc(why)})" if why else "")
-    security = payload.get("security")
-
-    return (f'<tr class="{level}"><td data-label="Machine">{name}</td><td data-label="OS">{_esc(payload.get("os") or "-")}</td>'
-            f'<td data-label="Waiting">{_waiting(payload)}</td>'
-            f'<td class="sec" data-label="Security">{"-" if ha or security is None else security}</td>'
-            f'<td class="last" data-label="Last updated">{"-" if ha else _days_ago(payload.get("last_upgrade"), now)}</td>'
-            f'<td data-label="Restart needed">{restart}</td><td data-label="Auto-updates">{AUTO_WORDS.get(payload.get("auto_updates"), "-")}</td>'
-            f'<td data-label="Checked">{when(row["checked_at"], now)}</td></tr>')
-
-
 def render_updates(rows, now=None):
-    """The Updates section: one row per machine (lanxang.updates.overview()); None = update status is off."""
+    """Overview's Updates box: one line on how the machines are doing, and the way to Servers > Updates (where the
+    cards, the Install buttons and the installs are). None = update status is off."""
 
     if rows is None:
         return ""
-    now = now or utcnow()
-    body = "".join(_update_row(row, now) for row in rows)
-    table = ('<div class="table-wrap"><table class="stack"><thead><tr><th>Machine</th><th>OS</th><th>Waiting</th><th>Security</th>'
-             '<th>Last updated</th><th>Restart needed</th><th>Auto-updates</th><th>Checked</th></tr></thead>'
-             f'<tbody>{body}</tbody></table></div>') if body else (
-        '<p class="muted">No machines checked yet — add them on the <a href="/settings#updates">Setup page</a>, '
-        'then press Refresh.</p>')
+    from lanxang.updates import summary_line
 
-    return ('<section class="hbox" id="updates"><h2>Updates <button class="sm" id="updates-refresh" type="button">'
-            'Refresh</button></h2><p id="updates-msg" class="bad" role="status"></p>' + ask_chips(UPDATES_CHIPS)
-            + table + "</section>" + UPDATES_SCRIPT)
+    if not rows:
+        line = "No machines checked yet."
+    else:
+        failing = sum(bool(r["error"]) for r in rows)
+        line = (summary_line(rows) or f"All {len(rows)} machines up to date.").removeprefix("Updates: ")
+        if failing:
+            line += f" {failing} couldn't be checked."
+        line = line[:1].upper() + line[1:]
+    return ('<section class="hbox" id="updates"><h2>Updates</h2>'
+            f'<p>{_esc(line)} <a href="/updates">Open Updates →</a></p></section>')
 
 
 def render_hosts_summary(hosts, storage, topology, history=None, updates=None):

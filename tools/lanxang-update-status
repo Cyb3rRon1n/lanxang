@@ -1,7 +1,7 @@
 #!/bin/sh
 # lanxang-update-status - what Lanxang's Updates section reads from a Linux machine over SSH.
 #
-# Prints one JSON object: os, package_manager (apt | dnf | unsupported), pending, security, last_upgrade,
+# Prints one JSON object: os, package_manager (apt | dnf | unsupported), pending, packages (their names), security, last_upgrade,
 # reboot_required, reboot_packages, auto_updates (full | security | off), cache_age_hours, running_kernel,
 # newest_kernel, hardware (gpus, ram_mb, arch - what a model advisor needs), ports (the wired network ports: name,
 # mac, perm_mac, speed, up, bus, master, master_mac - what the cabling map labels the server end of a cable with).
@@ -160,6 +160,7 @@ if [ -r $R/etc/os-release ]; then
 fi
 manager=unsupported
 pending=
+packages=
 security=
 last=
 reboot=false
@@ -171,6 +172,7 @@ if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
     manager=apt
     upgradable=$(run apt list --upgradable 2>/dev/null | grep '/')
     pending=$(printf '%s\n' "$upgradable" | grep -c '/')
+    packages=$(printf '%s\n' "$upgradable" | grep '/' | cut -d/ -f1 | sort -u | head -n 300)
     security=$(printf '%s\n' "$upgradable" | cut -d' ' -f1 | grep -c -e '-security')
 
     # Newest "Start-Date" of a run that upgraded or installed something (rotated logs too).
@@ -215,6 +217,8 @@ elif command -v dnf >/dev/null 2>&1 && command -v rpm >/dev/null 2>&1; then
     updates=$(run dnf -C -q check-update 2>/dev/null)
     pending=$(printf '%s\n' "$updates" | awk 'NF == 3 && $1 ~ /\./ && $2 ~ /[0-9]/ { n[$1] = 1 }
                                              /^Obsoleting/ { exit } END { print length(n) }')
+    packages=$(printf '%s\n' "$updates" | awk 'NF == 3 && $1 ~ /\./ && $2 ~ /[0-9]/ { sub(/\.[^.]*$/, "", $1); print $1 }
+                                              /^Obsoleting/ { exit }' | sort -u | head -n 300)
     security=$(run dnf -C -q updateinfo list --security --updates 2>/dev/null \
                | awk 'tolower($0) ~ /sec/ { for (i = 2; i <= NF; i++)
                                                 if ($i ~ /-[^-]+-[^-]+\.[A-Za-z0-9_]+$/) n[$i] = 1 }
@@ -260,6 +264,7 @@ fi
 if [ "$manager" != unsupported ] && [ -z "$cache" ]; then
     pending=                            # no package lists cached yet: the counts would be guesses
     security=
+    packages=
 fi
 
 running=$(uname -r 2>/dev/null)
@@ -275,6 +280,7 @@ printf '{"os": %s, "package_manager": %s, "pending": %s, "security": %s, "last_u
     "$(json_str "$(utc_iso "$last")")"
 printf '"reboot_required": %s, "reboot_packages": %s, "auto_updates": %s, "cache_age_hours": %s, ' \
     "$reboot" "$(printf '%s\n' "$reboot_packages" | json_list)" "$(json_str "$auto")" "$(json_num "$cache")"
+printf '"packages": %s, ' "$(printf '%s\n' "$packages" | json_list)"
 printf '"running_kernel": %s, "newest_kernel": %s, ' "$(json_str "$running")" "$(json_str "$newest")"
 
 ram=$(awk '/^MemTotal:/ { print int($2 / 1024) }' $R/proc/meminfo 2>/dev/null)

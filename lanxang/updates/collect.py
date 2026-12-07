@@ -169,12 +169,14 @@ def parse(text):
         raise UpdateError("the answer isn't lanxang-update-status output")
     manager = data.get("package_manager")
     packages = data.get("reboot_packages")
+    names = data.get("packages")            # what is waiting, by name (scripts before 2.1 don't send it)
     reboot = data.get("reboot_required")
 
     return {
         "os": _text(data.get("os")),
         "package_manager": manager if manager in MANAGERS else "unsupported",
         "pending": _int(data.get("pending")),
+        "packages": [p for p in (_text(p, 80) for p in names[:300]) if p] if isinstance(names, list) else [],
         "security": _int(data.get("security")),
         "last_upgrade": _time(data.get("last_upgrade")) if data.get("last_upgrade") else None,
         "reboot_required": reboot if isinstance(reboot, bool) else None,

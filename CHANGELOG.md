@@ -6,6 +6,12 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- Servers → Updates, a page of its own: one card per machine (up to date, updates waiting, security fixes, restart
+  needed, couldn't check), what's waiting by name, **Check now**, and - on machines set up for it - **Install
+  updates** with a plain-language plan and **Approve and install**. Recent installs show the live log, who approved
+  each one and how it ended, with one message at the end. lanxang-scan follows installs every minute. No restarts
+  yet: an install that needs one ends "restart needed". Servers → Overview keeps a one-line Updates summary.
+- `lanxang-update-status` reports the waiting packages by name (`packages`); install the script again to see them.
 - Updates: the setup for installing updates from Lanxang (the install button, restart windows and checks after a
   restart follow). A machine gets a role on Setup → Updates and is set up once - with the command the card shows, or
   with an admin password used for that one connection. The setup adds a second key pinned to one root-owned script,
