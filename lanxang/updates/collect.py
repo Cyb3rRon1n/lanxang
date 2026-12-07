@@ -156,6 +156,26 @@ def parse_ports(value):
     return ports[:32]
 
 
+SEVERITIES = ("Critical", "Important", "Moderate", "Low")
+
+
+def parse_details(value):
+    """The script's per-package details, cleaned: name, from/to version, security, advisory, severity, summary."""
+
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value[:300]:
+        if not isinstance(item, dict) or not _text(item.get("name"), 80):
+            continue
+        out.append({"name": _text(item.get("name"), 80), "from": _text(item.get("from"), 80),
+                    "to": _text(item.get("to"), 80), "security": item.get("security") is True,
+                    "advisory": _text(item.get("advisory"), 60),
+                    "severity": item.get("severity") if item.get("severity") in SEVERITIES else None,
+                    "summary": _text(item.get("summary"), 200)})
+    return out
+
+
 def parse(text):
     """The script's JSON, checked field by field: anything missing or odd becomes None, never an exception later.
     Raises UpdateError when it isn't the script's JSON at all."""
@@ -177,6 +197,7 @@ def parse(text):
         "package_manager": manager if manager in MANAGERS else "unsupported",
         "pending": _int(data.get("pending")),
         "packages": [p for p in (_text(p, 80) for p in names[:300]) if p] if isinstance(names, list) else [],
+        "details": parse_details(data.get("details")),     # versions, security, what it is (scripts before 2.2: [])
         "security": _int(data.get("security")),
         "last_upgrade": _time(data.get("last_upgrade")) if data.get("last_upgrade") else None,
         "reboot_required": reboot if isinstance(reboot, bool) else None,

@@ -53,6 +53,13 @@ STYLE = """<style>
 #u-msg { color:var(--red); min-height:1.2em; margin:0; }
 .u-how { color:var(--muted); max-width:75ch; font-size:.875rem; margin-bottom:16px; } .u-how summary { cursor:pointer; }
 .uadd { border:1px solid var(--line); border-radius:10px; padding:16px 18px; background:var(--surface); margin:0 0 22px; max-width:900px; }
+.uwait { list-style:none; margin:6px 0 0; padding:0; max-height:260px; overflow:auto; font-size:.8125rem; }
+.uwait li { padding:4px 0; border-bottom:1px solid var(--line); } .uwait li:last-child { border-bottom:0; }
+.uwait .nm { font-weight:600; } .uwait .ver { color:var(--muted); font-variant-numeric:tabular-nums; }
+.uwait .pill { margin-left:4px; font-size:.6875rem; padding:1px 7px; } .uwait .sum { display:block; color:var(--muted); }
+.unote-text { margin:0; font-size:.8125rem; border-left:3px solid var(--gold); padding:2px 0 2px 8px; white-space:pre-wrap; }
+.unote textarea { width:100%; font-size:.8125rem; } .unote .u-actions { margin-top:6px; }
+button.link { background:none; border:0; color:var(--accent); padding:2px 4px; cursor:pointer; text-decoration:underline; }
 .uadd .why { font-size:.8125rem; color:var(--muted); margin:0; }
 .uadd h2 { margin:0 0 4px; font-size:1.1rem; } .uadd > p { margin:0 0 10px; color:var(--muted); font-size:.875rem; }
 .uadd .row { display:grid; grid-template-columns:2fr 2fr 1fr; gap:10px; }
@@ -112,6 +119,12 @@ function follow() {
   })).then(function (ended) { if (ended.some(Boolean)) location.reload(); else setTimeout(follow, 4000); });
 }
 setTimeout(follow, 2000);
+
+document.addEventListener("submit", function (event) {
+  var f = event.target.closest(".unote"); if (!f) return;
+  event.preventDefault();
+  post("/api/updates/note", {host: f.dataset.host, note: f.note.value}, f.querySelector("[type=submit]"), "Saving...");
+});
 
 var form = document.getElementById("u-add-form");
 if (form) {
@@ -201,8 +214,13 @@ def _plan_html(plan, payload, anchor):
 
     count = plan["pending"]
     items = []
+    if plan.get("note"):
+        items.append(f"Your note: {plan['note']}")
     if plan["security"]:
-        items.append(f"{plural(plan['security'], 'security fix', 'security fixes')} among them.")
+        worst = [d for d in payload.get("details") or [] if d["security"] and d["severity"] in ("Critical", "Important")]
+        items.append(f"{plural(plan['security'], 'security fix', 'security fixes')} among them"
+                     + (" - " + ", ".join(f"{d['name']} ({d['severity'].lower()})" for d in worst[:5]) if worst else "")
+                     + ".")
     if plan["restart"]:
         items.append("Needs a restart afterwards (" + ", ".join(plan["restart_why"]) + "). " + " ".join(plan["notes"]))
     manager = "proxmox" if plan["role"] == "proxmox" else payload.get("package_manager")
@@ -214,6 +232,62 @@ def _plan_html(plan, payload, anchor):
             f'<div class="u-actions"><button class="primary" type="button" data-approve="{_esc(plan["host"])}">'
             f'{"Approve - install in the window" if plan["in_window"] else "Approve and install"}</button><button class="secondary" type="button" data-hide="{anchor}">Not now</button>'
             "</div></div>")
+
+
+def _restart_tag(name):
+
+    from lanxang.updates.jobs import KERNEL, RESTART_TO_WORK, SYSTEM, _matches
+
+    return ("GPU driver - restart" if _matches(name, RESTART_TO_WORK)
+            else "needs a restart" if _matches(name, KERNEL) or _matches(name, SYSTEM) else "")
+
+
+def _waiting_html(payload, plan):
+    """What's waiting: with details (newer status scripts), one line per update - security fixes first - with its
+    versions, severity, advisory, whether it brings a restart, and what it is; otherwise the names."""
+
+    details = payload.get("details") or []
+    if not details:
+        names = plan["packages"]
+        if not names:
+            return ""
+        more = (plan["pending"] or len(names)) - len(names)
+        return (f"<details><summary>What's waiting ({len(names) + max(more, 0)})</summary><p class=\"pkgs\">"
+                + _esc(", ".join(names)) + (f" and {more} more" if more > 0 else "") + "</p></details>")
+    rank = {"Critical": 0, "Important": 1, "Moderate": 2, "Low": 3}
+    items = sorted(details, key=lambda d: (not d["security"], rank.get(d["severity"], 4), not _restart_tag(d["name"]),
+                                           d["name"]))
+    security = max(sum(d["security"] for d in details), plan["security"] or 0)
+    rows = []
+    for d in items:
+        tags = ""
+        if d["security"]:
+            tags += f'<span class="pill bad">security{" · " + _esc(d["severity"]) if d["severity"] else ""}</span>'
+        if _restart_tag(d["name"]):
+            tags += f'<span class="pill warn">{_restart_tag(d["name"])}</span>'
+        version = (f'{_esc(d["from"])} → {_esc(d["to"])}' if d["from"] and d["to"] else _esc(d["to"] or ""))
+        rows.append(f'<li><span class="nm">{_esc(d["name"])}</span> <span class="ver">{version}</span> {tags}'
+                    + (f'<span class="sum">{_esc(d["summary"])}'
+                       + (f' · {_esc(d["advisory"])}' if d["advisory"] else "") + "</span>"
+                       if d["summary"] or d["advisory"] else "") + "</li>")
+    more = (plan["pending"] or len(details)) - len(details)
+    head = f"What's waiting ({len(details) + max(more, 0)}{f' · {security} security' if security else ''})"
+    return (f'<details><summary>{head}</summary><ul class="uwait">{"".join(rows)}</ul>'
+            + (f'<p class="why">and {more} more</p>' if more > 0 else "") + "</details>")
+
+
+def _note_html(plan, number):
+    """Your own note on this machine, and a small form to write or change it."""
+
+    note, host = plan.get("note") or "", plan["host"]
+    form = (f'<form class="unote" id="note-{number}" data-host="{_esc(host)}" hidden><textarea name="note" maxlength="300" '
+            f'rows="2" aria-label="Note on {_esc(host)}" placeholder="e.g. game night Fridays - don\'t restart; '
+            f'check the pools afterwards">{_esc(note)}</textarea><div class="u-actions"><button class="primary sm" '
+            f'type="submit">Save note</button><button class="secondary sm" type="button" data-hide="note-{number}">'
+            "Cancel</button></div></form>")
+    return ((f'<p class="unote-text">{_esc(note)}</p>' if note else "") + form,
+            f'<button class="link sm" type="button" data-show="note-{number}">{"Edit note" if note else "Add a note"}'
+            "</button>")
 
 
 def _card(row, plan, job, now, number):
@@ -234,12 +308,14 @@ def _card(row, plan, job, now, number):
         extra += '<p class="why"><span class="pill warn">restart needed</span>' + (f" for {_esc(why)}" if why else "") + "</p>"
     if ha:
         names = [f'{u["title"]} {u.get("installed") or "?"} → {u.get("latest") or "?"}' for u in payload.get("updates") or []]
+        if names:
+            extra += (f"<details><summary>What's waiting ({len(names)})</summary><p class=\"pkgs\">"
+                      + _esc(", ".join(names)) + "</p></details>")
     else:
         names = plan["packages"]
-    if names:
-        more = (plan["pending"] or len(names)) - len(names)
-        extra += (f"<details><summary>What's waiting ({len(names) + max(more, 0)})</summary><p class=\"pkgs\">"
-                  + _esc(", ".join(names)) + (f" and {more} more" if more > 0 else "") + "</p></details>")
+        extra += _waiting_html(payload, plan)
+    note, note_button = _note_html(plan, number) if not ha else ("", "")
+    extra = note + extra
 
     anchor = f"plan-{number}"
     if job:
@@ -263,6 +339,7 @@ def _card(row, plan, job, now, number):
                    + (' <a class="btn sm" href="/settings#updates">Set up installs</a>' if setup else ""))
         plan_html = ""
 
+    actions += note_button
     return (f'<article class="ucard lvl-{level}"><header><h3>{_esc(row["host"])}</h3><span class="pill {level}">{_esc(pill)}</span></header>'
             f'<p class="facts">{" · ".join(facts)}</p>{extra}'
             + (f'<div class="u-actions">{actions}</div>' if actions else "") + plan_html + "</article>")
@@ -452,6 +529,27 @@ def get(path, query):
     return 404, {"error": "not found"}
 
 
+def save_note(name, note):
+    """Write (or clear) the owner's note on one machine, in the Setup-saved settings. None, or why it can't."""
+
+    from lanxang.config import local
+    from lanxang.config.local import config_name
+
+    if local.locked(("updates", "hosts")):
+        return f"Your machines are listed in {config_name()} - write the note there (note: under the machine)."
+    hosts = (local.read_settings().get("updates") or {}).get("hosts") or []
+    entry = next((h for h in hosts if isinstance(h, dict) and h.get("name") == name), None)
+    if entry is None:
+        return f"{name or '(blank)'} isn't on the list."
+    note = " ".join(note.split())[:300]                     # one line, as shown
+    if note:
+        entry["note"] = note
+    else:
+        entry.pop("note", None)
+    local.save_settings({"updates": {"hosts": hosts}})
+    return None
+
+
 def handle_post(path, body, user=""):
 
     from lanxang.updates import UpdateStore
@@ -462,6 +560,9 @@ def handle_post(path, body, user=""):
         from lanxang.web.add_machine import ADD
         ok, error = ADD.start(body)
         return (200, {"ok": True}) if ok else (400, {"error": error})
+    if path == "/api/updates/note":
+        error = save_note(str(body.get("host") or ""), str(body.get("note") or ""))
+        return (400, {"error": error}) if error else (200, {"ok": True})
     now, store = utcnow(), JobStore()
     if path in ("/api/updates/cancel", "/api/updates/resolve"):
         job_id = str(body.get("id") or "")

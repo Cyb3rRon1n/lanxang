@@ -20,7 +20,7 @@ from lanxang.updates.collect import UpdateError, authorized_keys_line, check_hom
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tools" / "lanxang-update-status"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "updates"
-TOOLS = ("cat", "cut", "grep", "sed", "awk", "sort", "date", "stat", "head", "tail", "tr", "gzip", "timeout")
+TOOLS = ("cat", "cut", "grep", "sed", "awk", "sort", "date", "stat", "head", "tail", "tr", "gzip", "timeout", "xargs")
 NOW = datetime(2026, 11, 20, 12, 0)
 
 pytestmark = pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
@@ -67,6 +67,8 @@ def _script(tmp_path, files=None, stubs=None):
 
 APT_STUBS = {
     "apt-get": "exit 0", "dpkg": "exit 0", "unattended-upgrade": "exit 0",
+    "dpkg-query": 'for p in "$@"; do case "$p" in -*) ;; bash) printf "S\\tbash\\t\\tGNU Bourne Again SHell\\n" ;; '
+                  'openssl) printf "S\\topenssl\\t\\tSecure Sockets Layer toolkit\\n" ;; esac; done',
     "apt": f"cat {FIXTURES / 'apt_upgradable.txt'}",
     "apt-config": 'if [ "$2" = APT::Periodic::Unattended-Upgrade ]; then head -n 1 "$CONFIG"; '
                   'else tail -n +2 "$CONFIG"; fi',
@@ -107,6 +109,10 @@ def test_script_apt_pending_security_history_and_reboot_files(tmp_path):
     assert out["cache_age_hours"] == 0
     assert out["running_kernel"] == "6.8.0-40-generic" and out["newest_kernel"] == "6.8.0-41-generic"
     assert out["boot_id"] == "5f1c2a9e-0d3b-4e6f-9a7c-1b2d3e4f5a6b"           # how Lanxang sees a restart happened
+    assert out["details"][0] == {"name": "bash", "from": "5.2.21-2ubuntu4", "to": "5.2.21-2ubuntu4.1", "security": False,
+                                 "advisory": None, "severity": None, "summary": "GNU Bourne Again SHell"}
+    assert [d["name"] for d in out["details"] if d["security"]] == ["libssl3t64", "openssl"]
+    assert out["details"][2]["summary"] == "Secure Sockets Layer toolkit" and out["details"][1]["summary"] is None
 
 
 def test_script_apt_full_auto_updates_and_no_cache(tmp_path):
@@ -129,9 +135,11 @@ def test_script_dnf(tmp_path):
     now = int(time.time())
     stubs = {
         "dnf": f'case "$*" in *check-update*) cat {FIXTURES / "dnf_check_update.txt"}; exit 100 ;; '
-               f'*updateinfo*--security*--updates*) cat {FIXTURES / "dnf_updateinfo.txt"} ;; esac',
+               f'*updateinfo*--updates*) cat {FIXTURES / "dnf_updateinfo.txt"} ;; esac',
         "rpm": f'case "$1" in -qa) printf "1700000000\\n1763380800\\n1600000000\\n" ;; '
-               f'-q) echo "kernel-core 1000"; echo "glibc {now - 10}"; echo "package systemd is not installed" ;; esac',
+               f'-q) case "$*" in *SUMMARY*) printf "S\\037pcre2\\03710.46-1.fc44\\037Perl-compatible regular '
+               f'expressions\\n" ;; *) echo "kernel-core 1000"; echo "glibc {now - 10}"; '
+               f'echo "package systemd is not installed" ;; esac ;; esac',
     }
     files = {
         "etc/os-release": 'PRETTY_NAME="Fedora Linux 44 (Workstation Edition)"\n',
@@ -147,6 +155,12 @@ def test_script_dnf(tmp_path):
     assert out["package_manager"] == "dnf" and out["os"].startswith("Fedora")
     assert out["pending"] == 5 and out["security"] == 3
     assert out["packages"] == ["dnf5", "dnf5-plugins", "pcre2", "pcre2-syntax", "tpm2-tss"]   # without the arch
+    pcre2 = next(d for d in out["details"] if d["name"] == "pcre2")
+    assert pcre2 == {"name": "pcre2", "from": "10.46-1.fc44", "to": "10.49-1.fc44", "security": True,
+                     "advisory": "FEDORA-2026-450395b11f", "severity": "Important",
+                     "summary": "Perl-compatible regular expressions"}
+    assert [d["name"] for d in out["details"] if d["security"]] == ["pcre2", "pcre2-syntax", "tpm2-tss"]
+    assert next(d for d in out["details"] if d["name"] == "dnf5")["advisory"] is None
     assert out["last_upgrade"] == datetime.fromtimestamp(1763380800, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert out["reboot_required"] is True and out["reboot_packages"] == ["glibc"]     # installed after boot
     assert out["auto_updates"] == "security"                               # the machine's own file wins

@@ -341,6 +341,8 @@ def _update_host_changes(body, off):
                  "port": int(port)}
         if role != READ_ONLY:                   # a window or idle rules set by hand stay
             entry["apply"] = {**(previous.get("apply") or {}), "role": role}
+        if previous.get("note"):                # written on Servers > Updates
+            entry["note"] = previous["note"]
         others.append(entry)
     settings = {"updates": {"hosts": others or None}}
     if not local.locked(("updates", "enabled")):
