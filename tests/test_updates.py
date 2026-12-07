@@ -98,6 +98,7 @@ def test_script_apt_pending_security_history_and_reboot_files(tmp_path):
 
     assert out["os"] == "Ubuntu 24.04.3 LTS" and out["package_manager"] == "apt"
     assert out["pending"] == 4 and out["security"] == 2                    # the -security pocket only
+    assert out["packages"] == ["bash", "libssl3t64", "openssl", "tzdata"]  # names, for the install plan
     assert out["last_upgrade"] == "2026-11-18T09:30:01Z"                   # newest install/upgrade, not the removal
     assert out["reboot_required"] is True
     assert out["reboot_packages"] == ["linux-image-6.8.0-41-generic", 'weird"name\\withstuff']   # escaped, deduplicated
@@ -117,6 +118,7 @@ def test_script_apt_full_auto_updates_and_no_cache(tmp_path):
 
     assert out["auto_updates"] == "full"
     assert out["pending"] is None and out["security"] is None and out["cache_age_hours"] is None   # no lists yet
+    assert out["packages"] == []
     assert out["reboot_required"] is True and out["reboot_packages"] == ["kernel"]   # a newer kernel than running
 
 
@@ -142,6 +144,7 @@ def test_script_dnf(tmp_path):
 
     assert out["package_manager"] == "dnf" and out["os"].startswith("Fedora")
     assert out["pending"] == 5 and out["security"] == 3
+    assert out["packages"] == ["dnf5", "dnf5-plugins", "pcre2", "pcre2-syntax", "tpm2-tss"]   # without the arch
     assert out["last_upgrade"] == datetime.fromtimestamp(1763380800, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert out["reboot_required"] is True and out["reboot_packages"] == ["glibc"]     # installed after boot
     assert out["auto_updates"] == "security"                               # the machine's own file wins
@@ -474,24 +477,36 @@ def _rows(now):
     ]
 
 
-def test_hosts_page_updates_section():
+def test_overview_updates_box_points_to_the_updates_page():
 
     from lanxang.web.hosts_page import render_hosts_summary, render_updates
 
     html = render_updates(_rows(NOW), NOW)
-
-    for column in ("Machine", "OS", "Waiting", "Security", "Last updated", "Restart needed", "Auto-updates", "Checked"):
-        assert f"<th>{column}</th>" in html
-    assert '<tr class="bad"><td data-label="Machine">media</td>' in html and "2 days ago" in html and "security only" in html
-    assert '<span class="ubadge restart">restart</span> (kernel)' in html
-    assert "Home Assistant Core 2026.11.3 → 2026.11.4" in html
-    assert "backup-&lt;box&gt;" in html and "couldn't check" in html and "Permission denied" in html
-    assert "/api/updates/refresh" in html and "Which machines need updates?" in html
+    assert "2 machines waiting (1 with security fixes), 1 needs a restart. 1 couldn&#x27;t be checked." in html
+    assert 'href="/updates"' in html
 
     hosts, storage = {"rows": []}, {"rows": []}
     assert 'id="updates"' not in render_hosts_summary(hosts, storage, None)                # off: no section
     assert 'id="updates"' in render_hosts_summary(hosts, storage, None, updates=[])
     assert "No machines checked yet" in render_updates([], NOW)
+
+
+def test_updates_page_cards(isolated_cwd, temp_db):
+
+    from lanxang.web.updates_page import render_updates_page
+
+    settings = _settings()
+    html = render_updates_page(settings, _rows(NOW), [], NOW)
+
+    assert "3 machines need attention" in html and "1 with security fixes" in html
+    assert html.index("backup-&lt;box&gt;") < html.index(">media<")                         # trouble first
+    assert "Couldn&#x27;t check" in html and "Permission denied" in html
+    assert "7 updates · 2 security" in html and "last installed 2 days ago" in html
+    assert "auto-updates: security fixes only" in html and "restart needed</span> for kernel" in html
+    assert "Home Assistant Core 2026.11.3 → 2026.11.4" in html
+    assert "Installing from here is off" in html and 'data-approve=' not in html             # no apply: no button
+    assert "/api/updates/refresh" in html and "Which machines need updates?" in html
+    assert 'href="/updates" aria-current="page"' in html                                   # Servers > Updates tab
 
 
 def test_refresh_route(isolated_cwd, temp_db, monkeypatch):

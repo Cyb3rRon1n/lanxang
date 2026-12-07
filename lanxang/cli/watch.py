@@ -1062,6 +1062,22 @@ app.add_typer(ha_app)
 updates_app = typer.Typer(name="updates", help="Update status: updates waiting, security fixes, restarts (Hosts page)")
 
 
+@updates_app.command("jobs")
+def updates_jobs():
+    """
+    Move approved update installs along (Servers > Updates): start them, follow them, record how they ended.
+    lanxang-scan runs this every minute; a no-op until a machine has an install job.
+    """
+
+    from lanxang.updates.jobs import tick
+
+    settings = load_config()
+    if not settings.updates.enabled:
+        return
+    for job in tick(settings, utcnow()):
+        console.print(f"{job['host']}: {job['state']} - {job['message']}")
+
+
 @updates_app.command("check")
 def updates_check(
     json_output: bool = typer.Option(False, "--json", help="Print the result as JSON"),

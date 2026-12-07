@@ -9,10 +9,9 @@ from lanxang.config.models import UptimeCheck
 from lanxang.web.access_page import render_access_page
 from lanxang.web.cabling_page import render_cabling_page
 from lanxang.web.devices_pages import render_device_page, render_triage_page
-from lanxang.web.hosts_page import render_updates
 from lanxang.web.render import PAGE_STYLE, render_overview_page
 from lanxang.web.uptime_page import render_uptime_page
-from tests.test_updates import NOW, _rows
+from tests.test_updates import NOW, _rows, _settings
 from tests.test_web_cabling import _latest
 from tests.test_web_devices_pages import device
 
@@ -76,8 +75,13 @@ def test_cabling_tables():
     assert stacked_tables(render_cabling_page(_latest(), [], True, now=datetime(2026, 1, 1, 13))) >= 1
 
 
-def test_hosts_updates_table():
-    assert stacked_tables(render_updates(_rows(NOW), NOW)) == 1          # includes the colspan "no answer yet" row
+
+
+def test_updates_installs_table(isolated_cwd, temp_db):
+    from lanxang.web.updates_page import render_updates_page
+    job = {"id": "j-1", "host": "media", "state": "done", "restart_needed": False, "packages": ["bash"], "log": "ok",
+           "message": "1 update installed.", "approved_by": "admin", "approved_at": NOW}
+    assert stacked_tables(render_updates_page(_settings(), _rows(NOW), [job], NOW)) == 1
 
 
 def test_access_tables():

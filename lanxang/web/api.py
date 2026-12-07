@@ -87,6 +87,10 @@ def _get(path, query=""):
         from lanxang.web.advisor_page import get
         return get(query)
 
+    if path in ("/api/updates/plan", "/api/updates/job"):
+        from lanxang.web.updates_page import get
+        return get(path, query)
+
     if path == "/api/posture":
         params = dict(part.partition("=")[::2] for part in query.split("&") if part)
         window = unquote(params.get("window", "24h"))
@@ -208,7 +212,7 @@ def _post(path, body):
     return _result(store.split(sighting_id), "lanxang.devices.split", {"sighting_id": sighting_id})
 
 
-def handle(method, path, body=None):
+def handle(method, path, body=None, user=""):
 
     path, _, query = path.partition("?")
 
@@ -220,6 +224,9 @@ def handle(method, path, body=None):
             return _wiring_refresh()
         if path == "/api/updates/refresh":
             return _updates_refresh()
+        if path in ("/api/updates/install", "/api/updates/cancel"):
+            from lanxang.web.updates_page import handle_post
+            return handle_post(path, body, user)
         if path.startswith("/api/uptime/"):
             from lanxang.web.uptime_page import handle_post
             return handle_post(path, body) or (404, {"error": "not found"})

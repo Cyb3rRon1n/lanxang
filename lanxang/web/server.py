@@ -501,6 +501,11 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             feed = changes_feed.collect(now, window, self._change_sources(query))
             body = render_history_page(events, changes=changes_feed.render(feed, now, window),
                                        viewer_zone=self._viewer_zone())
+        elif path == "/updates":
+            from lanxang.updates.jobs import JobStore
+            from lanxang.web.updates_page import render_updates_page
+            settings = load_config()
+            body = render_updates_page(settings, self._updates() or [], JobStore().recent(10))
         elif path == "/uptime":
             from lanxang.config import local
             from lanxang.monitoring.uptime import UptimeStore
@@ -738,7 +743,10 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            result = api.handle("POST", path, body)
+            # who did it, for the records that keep one (update installs): the auth proxy's user header, or the
+            # one built-in admin
+            user = (self.headers.get("Remote-User") or "").strip()[:80] or ("admin" if self.auth else "")
+            result = api.handle("POST", path, body, user=user)
         except Exception as error:
             self.log_error("unhandled error in POST %s: %r", path, error)
             self._send(500, "application/json", json.dumps({"error": "internal error"}))

@@ -81,7 +81,7 @@ services:
       - -c
       - |
         while :; do lanxang posture watch; sleep 30; done &
-        while :; do lanxang uptime check >/dev/null 2>&1; lanxang ups check >/dev/null 2>&1; sleep 60; done &   # no-ops until set up
+        while :; do lanxang uptime check >/dev/null 2>&1; lanxang ups check >/dev/null 2>&1; lanxang updates jobs; sleep 60; done &   # no-ops until set up
         export LANXANG_NOTIFY_BATCH=1   # from here on: alerts wait for notify flush (only while intelligence.analyst is on)
         while :; do
           lanxang scan
