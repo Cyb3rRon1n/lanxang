@@ -410,7 +410,7 @@ class UpdateJobRecord(Base):
     id: Mapped[str] = mapped_column(primary_key=True)       # j-<yyyymmddhhmm>-<hex>, also the job id on the machine
     host: Mapped[str] = mapped_column(index=True)
     kind: Mapped[str] = mapped_column(default="install")
-    state: Mapped[str]                                      # approved | installing | done | failed | cancelled
+    state: Mapped[str]      # approved | installing | waiting_window | restarting | done | needs_attention | failed | cancelled
     approved_by: Mapped[str] = mapped_column(default="")
     approved_at: Mapped[datetime]
     started_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -421,6 +421,14 @@ class UpdateJobRecord(Base):
     message: Mapped[str] = mapped_column(default="")
     log: Mapped[str] = mapped_column(default="")            # the machine's last 200 lines
     updated_at: Mapped[datetime]
+    # Restart windows (part 3): a GPU driver installs in the window (in_window), right before the restart.
+    in_window: Mapped[bool] = mapped_column(default=False)
+    window_start: Mapped[datetime | None] = mapped_column(default=None)  # the window it is waiting in now
+    missed_nights: Mapped[int] = mapped_column(default=0)
+    checked_at: Mapped[datetime | None] = mapped_column(default=None)    # last "is it idle?" check
+    waiting: Mapped[str] = mapped_column(default="")        # why it wasn't idle at that check
+    snapshot: Mapped[str] = mapped_column(default="{}")     # JSON: the machine just before the restart (boot_id)
+    restart_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class NotifyOutboxRecord(Base):

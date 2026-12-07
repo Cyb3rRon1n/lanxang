@@ -83,6 +83,7 @@ def _apt_files(dump=None):
         "var/run/reboot-required.pkgs": 'linux-image-6.8.0-41-generic\nweird"name\\with\tstuff\nlinux-image-6.8.0-41-generic\n',
         "var/lib/apt/lists/partial": None,
         "boot/vmlinuz-6.8.0-40-generic": "", "boot/vmlinuz-6.8.0-41-generic": "",
+        "proc/sys/kernel/random/boot_id": "5f1c2a9e-0d3b-4e6f-9a7c-1b2d3e4f5a6b\n",
         "config.txt": dump or (FIXTURES / "apt_config_dump.txt").read_text(),
     }
 
@@ -105,6 +106,7 @@ def test_script_apt_pending_security_history_and_reboot_files(tmp_path):
     assert out["auto_updates"] == "security"                               # no -updates origin allowed
     assert out["cache_age_hours"] == 0
     assert out["running_kernel"] == "6.8.0-40-generic" and out["newest_kernel"] == "6.8.0-41-generic"
+    assert out["boot_id"] == "5f1c2a9e-0d3b-4e6f-9a7c-1b2d3e4f5a6b"           # how Lanxang sees a restart happened
 
 
 def test_script_apt_full_auto_updates_and_no_cache(tmp_path):

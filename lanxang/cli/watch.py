@@ -1065,7 +1065,8 @@ updates_app = typer.Typer(name="updates", help="Update status: updates waiting, 
 @updates_app.command("jobs")
 def updates_jobs():
     """
-    Move approved update installs along (Servers > Updates): start them, follow them, record how they ended.
+    Move approved update installs along (Servers > Updates): start them, follow them, restart the machine in its
+    window when it is idle, check it came back, record how they ended.
     lanxang-scan runs this every minute; a no-op until a machine has an install job.
     """
 

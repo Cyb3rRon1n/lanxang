@@ -19,6 +19,15 @@ DEVICE_COLUMN_MIGRATIONS = {
 ALERT_COLUMN_MIGRATIONS = {
     "acked_at": "DATETIME",
 }
+UPDATE_JOB_COLUMN_MIGRATIONS = {
+    "in_window": "BOOLEAN NOT NULL DEFAULT 0",
+    "window_start": "DATETIME",
+    "missed_nights": "INTEGER NOT NULL DEFAULT 0",
+    "checked_at": "DATETIME",
+    "waiting": "VARCHAR NOT NULL DEFAULT ''",
+    "snapshot": "VARCHAR NOT NULL DEFAULT '{}'",
+    "restart_at": "DATETIME",
+}
 ALERT_QUIET_COLUMN_MIGRATIONS = {
     "reason": "VARCHAR NOT NULL DEFAULT ''",
     "alert_key": "VARCHAR NOT NULL DEFAULT ''",
@@ -122,6 +131,7 @@ def initialize_database(engine=None):
     _migrate_table(engine, "devices", DEVICE_COLUMN_MIGRATIONS)
     _migrate_table(engine, "alerts", ALERT_COLUMN_MIGRATIONS)
     _migrate_table(engine, "alert_quiet", ALERT_QUIET_COLUMN_MIGRATIONS)
+    _migrate_table(engine, "update_jobs", UPDATE_JOB_COLUMN_MIGRATIONS)
 
     # Indexes for tables that existed before them (create_all only indexes new tables): the newest event of a
     # type (Home, Overview) and the trimming of old rows would otherwise read the whole table.

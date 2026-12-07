@@ -654,8 +654,8 @@ adds one line, like "Updates: 2 machines waiting (1 with security fixes), 1 need
 ### Installing updates (setup)
 
 Lanxang can also **install** a machine's updates - only ever after you approve it, and only on machines you set up
-for it. Off until a machine has a role. Restart windows and the check after a restart come next; until then Lanxang
-never restarts a machine.
+for it. Off until a machine has a role. When updates need a restart, Lanxang restarts the machine in its restart
+window, only when it is idle, and checks that it came back.
 
 **Installing** (Servers → Updates). Each machine is a card: up to date, updates waiting (and how many are security
 fixes), restart needed, or couldn't check. A machine set up for installs with updates waiting shows **Install
@@ -666,9 +666,28 @@ system library, the GPU driver, or one already waiting) and what runs. **Approve
 one is never stopped half-way. When it ends, Lanxang reads the machine's status again and sends one message: done,
 done but a restart is needed, or failed with the last lines of the log. lanxang-scan follows jobs once a minute
 (`lanxang updates jobs`), so a job carries on when nobody has the page open; one still running after
-`install_timeout_minutes` is marked failed (it keeps going on the machine). A GPU driver update (NVIDIA) is not
-offered on servers yet: it has to be installed right before a restart, or the GPU stops taking new work - that comes
-with restart windows. On a `workstation` it installs, with a note to restart soon.
+`install_timeout_minutes` is marked failed (it keeps going on the machine).
+
+**Restarts.** When an install leaves a machine needing a restart (a new kernel, a core library, or one already
+waiting), the job waits for the machine's restart window (`apply.window`, or its own; times in `notify.timezone`).
+Inside the window Lanxang asks the machine every 5 minutes whether it is busy - an install or backup running, the GPU
+working, someone signed in at its screen - and checks the machine's own `idle` rules (`jellyfin_streams`: nobody is
+watching; `uptime_green`: the uptime checks pointing at this machine's address are up). When nothing holds it, it
+restarts it: one machine at a time, the `lanxang-host` machine last. Lanxang notes the machine's boot id first and
+counts the restart done when the machine answers with a new one; one message says so. If it hasn't answered after
+`come_back_minutes` (plus the one minute the restart waits), the job **needs attention**: Lanxang tells you and
+restarts no other machine until you press **Mark resolved** on it (installs that need no restart still run). A window
+that passes without a safe moment counts as missed; after `missed_nights_alert` of them, one message names what kept
+it busy, and it keeps waiting. **Cancel the restart** stops a waiting restart (the updates stay installed). A
+`workstation` is never restarted: its install ends "restart needed".
+
+A GPU driver update (NVIDIA) changes the driver's libraries while the old kernel module stays loaded, so nothing new
+starts on the GPU until a restart. On servers it therefore installs in the window too, once the machine is idle, and
+the restart follows straight away. On a `workstation` it installs at once, with a note to restart soon.
+
+Lanxang tells a restart happened by the machine's boot id, which `lanxang-update-status` reports since this version:
+a machine set up with an older script shows "run the setup command again" instead of Install when a restart would
+follow.
 
 Per machine, the setup adds a second user, `lanxang-apply`, whose only key (Lanxang's
 `inventory/updates_apply_ed25519`) is pinned to one root-owned script, `tools/lanxang-apply`, with one sudo rule for
@@ -699,7 +718,7 @@ updates:
 | `apply.install_timeout_minutes` | `60` | An install still running after this counts as failed |
 | `apply.come_back_minutes` | `15` | How long a restarted machine may take to answer again |
 | `apply.missed_nights_alert` | `3` | Tell you after this many windows passed without a safe moment to restart |
-| `hosts[].apply.role` | `server` | `server`: install, restart in the window. `proxmox`: same, and its start-at-boot guests must come back. `workstation`: install only, never restarted. `lanxang-host`: the machine Lanxang runs on, restarted last |
+| `hosts[].apply.role` | `server` | `server`: install, restart in the window. `proxmox`: the same (Proxmox VE's `full-upgrade`). `workstation`: install only, never restarted. `lanxang-host`: the machine Lanxang runs on, restarted last |
 | `hosts[].apply.window` | empty | This machine's own window |
 | `hosts[].apply.idle` | `[]` | Extra rules: `jellyfin_streams` (nobody watching), `uptime_green` (its uptime checks are up) |
 
