@@ -153,6 +153,15 @@ if (form) {
       el.hidden = el.dataset.for !== (role === form.dataset.readonly ? "read" : "install"); });
     form.querySelector("[name=admin_user]").required = form.querySelector("[name=admin_password]").required = method === "password";
   }
+  var pick = document.getElementById("u-add-pick");
+  if (pick) pick.addEventListener("change", function () {
+    var o = pick.selectedOptions[0];
+    function field(key) { return form.querySelector("[name=" + key + "]"); }   // form.name is the form's own name
+    ["name", "host", "port"].forEach(function (key) { field(key).value = o.dataset[key] || ""; });
+    var role = form.querySelector('[name=role][value="' + (o.dataset.role || "server") + '"]');
+    if (role) role.checked = true;
+    sync(); field(o.dataset.name ? "admin_user" : "name").focus();
+  });
   form.addEventListener("change", sync); sync();
   form.addEventListener("submit", function (event) {
     event.preventDefault(); note.textContent = "";
@@ -414,6 +423,61 @@ ROLE_CHOICES = (
 )
 
 
+SKIP_KINDS = ("network", "phone", "tv", "iot")     # SSH open there is a switch or a gadget, not a Linux machine
+SKIP_NAMES = ("bmc", "idrac", "ilo", "ipmi")        # a server's management board answers SSH too
+SERVER_KINDS = ("server", "vm", "lxc")
+
+
+def _known_machines(settings, devices=None, open_ports=None):
+    """(listed, found) for the Add a machine picker: the machines already on Updates, and machines on the network
+    with SSH open (or known servers, VMs and containers) that aren't on it yet. Any source that fails is left out."""
+
+    listed = [{"name": h.name, "host": h.host, "port": h.port, "role": h.apply.role if h.apply else READ_ONLY}
+              for h in settings.updates.hosts]
+    try:
+        if devices is None:
+            from lanxang.devices.store import InventoryStore
+            devices = InventoryStore().devices()
+        if open_ports is None:
+            from lanxang.posture.store import PostureStore
+            open_ports = ((PostureStore().statuses().get("ports") or {}).get("detail") or {}).get("devices") or {}
+    except Exception:
+        return listed, []
+    from urllib.parse import urlparse
+
+    taken = {h["host"] for h in listed} | {h["name"].lower() for h in listed}
+    taken.add(urlparse(settings.homeassistant.url).hostname)   # Home Assistant has its own card
+    found = []
+    for device in devices:
+        ip, kind = device.get("ip"), device.get("kind")
+        ssh = 22 in ((open_ports.get(str(device.get("id"))) or {}).get("open") or [])
+        name = str(device.get("name") or ip)
+        if (not ip or device.get("state") == "ignored" or ip in taken or name.lower() in taken
+                or any(word in name.lower().split() for word in SKIP_NAMES)
+                or not ((ssh and kind not in SKIP_KINDS) or kind in SERVER_KINDS)):
+            continue
+        found.append({"name": name, "host": ip, "port": 22, "role": "workstation" if kind == "workstation" else "server"})
+    return listed, sorted(found, key=lambda m: m["name"].lower())[:100]
+
+
+def _pick_html(settings):
+
+    listed, found = _known_machines(settings)
+    if not listed and not found:
+        return ""
+
+    def options(machines):
+        return "".join(f'<option data-name="{_esc(m["name"])}" data-host="{_esc(m["host"])}" data-port="{m["port"]}" '
+                       f'data-role="{_esc(m["role"])}">{_esc(m["name"])} - {_esc(m["host"])}</option>' for m in machines)
+
+    return ('<label class="f" style="margin-bottom:10px">Which machine?<select id="u-add-pick">'
+            '<option value="">A new machine - type its details</option>'
+            + (f'<optgroup label="Already on Updates (set it up again, or allow installs)">{options(listed)}</optgroup>'
+               if listed else "")
+            + (f'<optgroup label="Found on your network">{options(found)}</optgroup>' if found else "")
+            + "</select></label>")
+
+
 def _add_html(settings):
     """Add a machine: name, address, what Lanxang may do, how it gets in this once; then a log of each step."""
 
@@ -437,7 +501,8 @@ def _add_html(settings):
     return ('<section class="uadd" id="u-add" hidden aria-labelledby="u-add-title"><h2 id="u-add-title">Add a machine</h2>'
             "<p>Lanxang sets it up once: a key that can only read its updates, and - if you allow installs - a second "
             "key that can only run Lanxang's install script. Each step shows below as it runs.</p>" + locked
-            + f'<form id="u-add-form" data-readonly="{_esc(READ_ONLY)}" autocomplete="off"><div class="row">'
+            + f'<form id="u-add-form" data-readonly="{_esc(READ_ONLY)}" autocomplete="off">{_pick_html(settings)}'
+            '<div class="row">'
             '<label class="f">Name<input name="name" required placeholder="media-server" maxlength="60"></label>'
             '<label class="f">Address<input name="host" required placeholder="192.0.2.10" maxlength="253"></label>'
             '<label class="f">SSH port<input name="port" inputmode="numeric" placeholder="22" maxlength="5"></label></div>'
@@ -448,7 +513,7 @@ def _add_html(settings):
             '<label class="choice"><input type="radio" name="method" value="command"><span>I\'ll paste a command'
             "<small>You run it on the machine; Lanxang then checks it.</small></span></label></div>"
             '<div data-method="password" class="row" style="margin-top:10px">'
-            '<label class="f">Admin user<input name="admin_user" placeholder="a user who can sudo" autocomplete="off"></label>'
+            '<label class="f">Admin user<input name="admin_user" placeholder="root, or a user who can sudo" autocomplete="off"></label>'
             '<label class="f">Password<input name="admin_password" type="password" autocomplete="new-password"></label>'
             '<span class="why" style="align-self:end">Used for this one connection, never stored.</span></div>'
             '<div data-method="command" hidden><p class="why">On the machine, as a user who can sudo, run this - then '

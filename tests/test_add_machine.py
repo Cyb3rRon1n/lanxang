@@ -168,3 +168,53 @@ def test_routes_start_and_read_the_log(isolated_cwd, temp_db, monkeypatch):
 
     status, data = api.handle("POST", "/api/updates/add", {**FORM, "name": ""})
     assert status == 400 and "name" in data["error"]
+
+
+def test_picker_lists_known_machines_and_network_finds():
+
+    from lanxang.config.models import ApplyHost, LanxangConfig, UpdateHost
+    from lanxang.web.updates_page import _known_machines
+
+    settings = LanxangConfig()
+    settings.homeassistant.url = "http://192.0.2.60:8123"
+    settings.updates.hosts = [UpdateHost(name="media", host="192.0.2.10", apply=ApplyHost(role="proxmox")),
+                              UpdateHost(name="nas", host="192.0.2.11", port=2222)]
+    devices = [
+        {"id": 1, "name": "media", "ip": "192.0.2.10", "kind": "server"},          # already listed
+        {"id": 2, "name": "builder", "ip": "192.0.2.20", "kind": "other"},         # SSH open
+        {"id": 3, "name": "switch", "ip": "192.0.2.2", "kind": "network"},         # SSH open, but a switch
+        {"id": 4, "name": "app-vm", "ip": "192.0.2.30", "kind": "vm"},             # a VM, ports unknown
+        {"id": 5, "name": "phone", "ip": "192.0.2.40", "kind": "phone"},
+        {"id": 6, "name": "old", "ip": "192.0.2.50", "kind": "server", "state": "ignored"},
+        {"id": 7, "name": "nowhere", "ip": None, "kind": "server"},
+        {"id": 8, "name": "media BMC", "ip": "192.0.2.12", "kind": "other"},        # its management board
+        {"id": 9, "name": "homeassistant", "ip": "192.0.2.60", "kind": "vm"},      # has its own card
+        {"id": 10, "name": "desk", "ip": "192.0.2.70", "kind": "workstation"},
+    ]
+    ports = {"2": {"open": [22, 80]}, "3": {"open": [22]}, "5": {"open": [443]}, "8": {"open": [22]},
+             "10": {"open": [22]}}
+
+    listed, found = _known_machines(settings, devices, ports)
+
+    assert listed == [{"name": "media", "host": "192.0.2.10", "port": 22, "role": "proxmox"},
+                      {"name": "nas", "host": "192.0.2.11", "port": 2222, "role": READ_ONLY}]
+    assert [(m["name"], m["role"]) for m in found] == [("app-vm", "server"), ("builder", "server"),
+                                                       ("desk", "workstation")]
+
+
+def test_picker_on_the_page(isolated_cwd, temp_db, monkeypatch):
+
+    from lanxang.config.models import LanxangConfig, UpdateHost
+    from lanxang.web import updates_page
+
+    settings = LanxangConfig()
+    settings.updates.hosts = [UpdateHost(name="media", host="192.0.2.10")]
+    monkeypatch.setattr(updates_page, "_known_machines", lambda s: (
+        [{"name": "media", "host": "192.0.2.10", "port": 22, "role": READ_ONLY}],
+        [{"name": "builder", "host": "192.0.2.20", "port": 22, "role": "server"}]))
+
+    html = updates_page.render_updates_page(settings, [], [])
+
+    assert 'id="u-add-pick"' in html and "A new machine - type its details" in html
+    assert 'data-name="media" data-host="192.0.2.10" data-port="22"' in html and "Found on your network" in html
+    assert "root, or a user who can sudo" in html
