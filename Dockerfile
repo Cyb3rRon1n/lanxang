@@ -32,6 +32,8 @@ RUN apt-get update \
 
 COPY pyproject.toml README.md LICENSE ./
 COPY lanxang/ lanxang/
+# the scripts "Set up with password" (Setup > Updates) sends to a machine - the same ones the paste command downloads
+COPY tools/lanxang-update-status tools/lanxang-apply tools/lanxang-updates-setup.sh tools/
 RUN pip install ".[alerts]"   # alerts = Apprise (100+ notification services)
 
 RUN useradd --create-home --uid 10001 lanxang \
