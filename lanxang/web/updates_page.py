@@ -13,6 +13,7 @@ from lanxang.config.loader import load_config
 from lanxang.web.blocks import status_hero
 from lanxang.updates.jobs import CANCELLABLE
 from lanxang.web.render import _esc, ask_chips, plural, render_page, when
+from lanxang.web.settings_page import READ_ONLY
 
 CHIPS = ("Which machines need updates?", "Does anything need a restart?")
 AUTO_WORDS = {"full": "on", "security": "security fixes only", "off": "off"}
@@ -51,6 +52,26 @@ STYLE = """<style>
 .ujobs pre { max-height:320px; overflow:auto; font-size:.75rem; background:var(--bg); padding:8px; border-radius:6px; white-space:pre-wrap; }
 #u-msg { color:var(--red); min-height:1.2em; margin:0; }
 .u-how { color:var(--muted); max-width:75ch; font-size:.875rem; margin-bottom:16px; } .u-how summary { cursor:pointer; }
+.uadd { border:1px solid var(--line); border-radius:10px; padding:16px 18px; background:var(--surface); margin:0 0 22px; max-width:900px; }
+.uadd .why { font-size:.8125rem; color:var(--muted); margin:0; }
+.uadd h2 { margin:0 0 4px; font-size:1.1rem; } .uadd > p { margin:0 0 10px; color:var(--muted); font-size:.875rem; }
+.uadd .row { display:grid; grid-template-columns:2fr 2fr 1fr; gap:10px; }
+.uadd .f { display:flex; flex-direction:column; gap:4px; font-size:.8125rem; color:var(--muted); }
+.uadd .f input { padding:7px 9px; font-size:.9rem; }
+.uadd fieldset { border:0; padding:0; margin:14px 0 0; min-width:0; } .uadd legend { font-weight:600; margin-bottom:6px; padding:0; }
+.choices { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:8px; }
+.choice { border:1px solid var(--line); border-radius:8px; padding:8px 10px; display:flex; gap:8px; align-items:flex-start; cursor:pointer; font-size:.875rem; }
+.choice small { display:block; color:var(--muted); font-size:.78rem; margin-top:2px; }
+.choice:has(input:checked) { border-color:var(--green); background:color-mix(in srgb, var(--green) 9%, transparent); }
+.choice input { margin-top:3px; }
+.uadd pre { white-space:pre-wrap; word-break:break-all; font-size:.75rem; background:var(--bg); padding:8px; border-radius:6px; margin:6px 0; }
+.uterm { background:var(--nav-bg); color:var(--nav-text); font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:10px 12px;
+         border-radius:8px; max-height:340px; overflow:auto; margin-top:14px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.uterm .step { color:var(--nav-text); font-weight:600; } .uterm .step::before { content:"› "; color:var(--nav-muted); }
+.uterm .ok { color:color-mix(in srgb, var(--green) 55%, white); } .uterm .ok::before { content:"✓ "; }
+.uterm .bad { color:color-mix(in srgb, var(--red) 50%, white); } .uterm .bad::before { content:"✗ "; }
+.uterm .out { color:var(--nav-muted); padding-left:1.3em; }
+@media (max-width:640px) { .uadd .row { grid-template-columns:1fr; } }
 </style>"""
 
 SCRIPT = """<script>(function(){
@@ -67,7 +88,10 @@ function post(path, body, button, busyText) {
 document.addEventListener("click", function (event) {
   var b = event.target.closest("button"); if (!b) return;
   if (b.dataset.show) { var plan = document.getElementById(b.dataset.show); plan.hidden = !plan.hidden;
-                        if (!plan.hidden) plan.querySelector("[data-approve]").focus(); return; }
+                        var first = plan.querySelector("[data-approve], input:not([type=radio])");
+                        if (!plan.hidden && first) first.focus(); return; }
+  if (b.dataset.copy) { var text = document.getElementById(b.dataset.copy).textContent;
+                        navigator.clipboard.writeText(text).then(function () { b.textContent = "Copied"; }); return; }
   if (b.dataset.hide) { document.getElementById(b.dataset.hide).hidden = true; return; }
   if (b.dataset.approve) { post("/api/updates/install", {host: b.dataset.approve}, b, "Starting..."); return; }
   if (b.dataset.cancel) { post("/api/updates/cancel", {id: b.dataset.cancel}, b, "Cancelling..."); return; }
@@ -88,6 +112,50 @@ function follow() {
   })).then(function (ended) { if (ended.some(Boolean)) location.reload(); else setTimeout(follow, 4000); });
 }
 setTimeout(follow, 2000);
+
+var form = document.getElementById("u-add-form");
+if (form) {
+  var go = document.getElementById("u-add-go"), log = document.getElementById("u-add-log"),
+      note = document.getElementById("u-add-msg");
+  function show(state) {
+    log.hidden = false; log.textContent = "";
+    state.lines.forEach(function (line) { var d = document.createElement("div"); d.className = line.kind;
+                                          d.textContent = line.text; log.appendChild(d); });
+    if (state.running) { var w = document.createElement("div"); w.className = "out"; w.textContent = "..."; log.appendChild(w); }
+    log.scrollTop = log.scrollHeight;
+  }
+  function poll() {
+    fetch("/api/updates/add", {credentials: "same-origin"}).then(function (r) { return r.json(); }).then(function (state) {
+      show(state);
+      if (state.running) { setTimeout(poll, 1000); return; }
+      go.disabled = false; go.textContent = "Add machine";
+      document.getElementById("u-add-done").hidden = !state.ok;
+    }).catch(function () { setTimeout(poll, 3000); });
+  }
+  function sync() {
+    var method = form.querySelector("[name=method]:checked").value,
+        role = form.querySelector("[name=role]:checked").value;
+    Array.prototype.forEach.call(form.querySelectorAll("[data-method]"), function (el) { el.hidden = el.dataset.method !== method; });
+    Array.prototype.forEach.call(form.querySelectorAll("[data-for]"), function (el) {
+      el.hidden = el.dataset.for !== (role === form.dataset.readonly ? "read" : "install"); });
+    form.querySelector("[name=admin_user]").required = form.querySelector("[name=admin_password]").required = method === "password";
+  }
+  form.addEventListener("change", sync); sync();
+  form.addEventListener("submit", function (event) {
+    event.preventDefault(); note.textContent = "";
+    var data = {}; new FormData(form).forEach(function (value, key) { data[key] = value; });
+    go.disabled = true; go.textContent = "Adding...";
+    fetch("/api/updates/add", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"},
+                               body: JSON.stringify(data)})
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) {
+        if (r.ok) { form.admin_password.value = ""; poll(); return; }
+        note.textContent = d.error || ("Failed: " + r.status); go.disabled = false; go.textContent = "Add machine"; }); })
+      .catch(function (e) { note.textContent = "Failed: " + e; go.disabled = false; go.textContent = "Add machine"; });
+  });
+  fetch("/api/updates/add", {credentials: "same-origin"}).then(function (r) { return r.json(); }).then(function (state) {
+    if (state.running) { document.getElementById("u-add").hidden = false; go.disabled = true; go.textContent = "Adding..."; poll(); }
+  }).catch(function () {});
+}
 })();</script>"""
 
 
@@ -203,10 +271,9 @@ def _card(row, plan, job, now, number):
 def _hero(rows, settings):
 
     if not settings.updates.enabled:
-        return status_hero("?", "Update status is off", "Add your machines on the Setup page to see their updates.",
-                           "unknown")
+        return status_hero("?", "Update status is off", "Press Add a machine to see a machine's updates.", "unknown")
     if not rows:
-        return status_hero("?", "No machines checked yet", "Add them on the Setup page, then press Check now.", "unknown")
+        return status_hero("?", "No machines checked yet", "Press Add a machine, or Check now.", "unknown")
     waiting = [r for r in rows if (r["payload"].get("pending") or 0) > 0
                or (r["payload"].get("package_manager") == "homeassistant" and r["payload"].get("updates"))]
     security = [r for r in waiting if (r["payload"].get("security") or 0) > 0]
@@ -261,6 +328,61 @@ def _jobs_html(jobs, now):
             '<th>Result</th><th>Updates</th><th>Approved</th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>")
 
 
+ROLE_CHOICES = (
+    (READ_ONLY, "Show its updates only", "Lanxang reads what's waiting. It can't change anything there."),
+    ("server", "Server", "Installs when you approve; restarts in the restart window, when it's idle."),
+    ("proxmox", "Proxmox host", "The same, with Proxmox's own upgrade command."),
+    ("workstation", "Workstation or desktop", "Installs when you approve; never restarts it."),
+    ("lanxang-host", "The machine Lanxang runs on", "Like a server, restarted after all the others."),
+)
+
+
+def _add_html(settings):
+    """Add a machine: name, address, what Lanxang may do, how it gets in this once; then a log of each step."""
+
+    from lanxang.config import local
+    from lanxang.updates import apply
+    from lanxang.updates.collect import public_key
+    read = public_key()
+    write = apply.apply_key() if read else None
+    commands = "".join(
+        f'<div data-for="{kind}"><pre id="u-cmd-{kind}"><code>{_esc(apply.setup_command(read, key))}</code></pre>'
+        f'<button class="secondary sm" type="button" data-copy="u-cmd-{kind}">Copy</button></div>'
+        for kind, key in (("read", None), ("install", write)) if read and (kind == "read" or key))
+    if not read:
+        commands = "<p class=\"why\">ssh-keygen isn't installed where Lanxang runs, so it has no key to give.</p>"
+    locked = ('<p class="why">Your machines are listed in the config file (updates.hosts in lanxang.yaml): add the '
+              "new one there, or move the list out of the file to add machines here.</p>"
+              if local.locked(("updates", "hosts")) else "")
+    roles = "".join(f'<label class="choice"><input type="radio" name="role" value="{_esc(value)}"'
+                    f'{" checked" if value == "server" else ""}><span>{_esc(title)}<small>{_esc(text)}</small></span></label>'
+                    for value, title, text in ROLE_CHOICES)
+    return ('<section class="uadd" id="u-add" hidden aria-labelledby="u-add-title"><h2 id="u-add-title">Add a machine</h2>'
+            "<p>Lanxang sets it up once: a key that can only read its updates, and - if you allow installs - a second "
+            "key that can only run Lanxang's install script. Each step shows below as it runs.</p>" + locked
+            + f'<form id="u-add-form" data-readonly="{_esc(READ_ONLY)}" autocomplete="off"><div class="row">'
+            '<label class="f">Name<input name="name" required placeholder="media-server" maxlength="60"></label>'
+            '<label class="f">Address<input name="host" required placeholder="192.0.2.10" maxlength="253"></label>'
+            '<label class="f">SSH port<input name="port" inputmode="numeric" placeholder="22" maxlength="5"></label></div>'
+            f'<fieldset><legend>What may Lanxang do there?</legend><div class="choices">{roles}</div></fieldset>'
+            '<fieldset><legend>How does Lanxang get in, this once?</legend><div class="choices">'
+            '<label class="choice"><input type="radio" name="method" value="password" checked><span>With an admin '
+            "password<small>Easiest: Lanxang signs in once and runs the setup.</small></span></label>"
+            '<label class="choice"><input type="radio" name="method" value="command"><span>I\'ll paste a command'
+            "<small>You run it on the machine; Lanxang then checks it.</small></span></label></div>"
+            '<div data-method="password" class="row" style="margin-top:10px">'
+            '<label class="f">Admin user<input name="admin_user" placeholder="a user who can sudo" autocomplete="off"></label>'
+            '<label class="f">Password<input name="admin_password" type="password" autocomplete="new-password"></label>'
+            '<span class="why" style="align-self:end">Used for this one connection, never stored.</span></div>'
+            '<div data-method="command" hidden><p class="why">On the machine, as a user who can sudo, run this - then '
+            f"press Add machine:</p>{commands}</div></fieldset>"
+            '<div class="u-actions" style="margin-top:14px"><button class="primary" type="submit" id="u-add-go">Add machine'
+            '</button><button class="secondary" type="button" data-hide="u-add">Close</button>'
+            '<button class="secondary" type="button" id="u-add-done" hidden onclick="location.reload()">Show its card'
+            '</button></div><p id="u-add-msg" class="why" role="alert" style="color:var(--red)"></p></form>'
+            '<div class="uterm" id="u-add-log" role="log" aria-live="polite" hidden></div></section>')
+
+
 def render_updates_page(settings, rows, jobs, now=None):
     """rows: lanxang.updates.overview(); jobs: JobStore().recent()."""
 
@@ -285,16 +407,20 @@ def render_updates_page(settings, rows, jobs, now=None):
            "until you press <b>Mark resolved</b>. Workstations are never restarted.</li>"
            "<li>A GPU driver installs in the window too, right before the restart: until a restart the GPU won't "
            "start new work.</li>"
-           "<li>Add machines, or allow installs on them, on the <a href=\"/settings#updates\">Setup page</a>.</li>"
+           "<li>Add a machine with <b>Add a machine</b> above. Change or remove one, or revoke its install rights, "
+           "on the <a href=\"/settings#updates\">Setup page</a>.</li>"
            "</ul></details>") if settings.updates.enabled else ""
     body = (STYLE + _hero(rows, settings)
-            + ('<div class="u-top"><button class="secondary" type="button" id="u-refresh">Check now</button>'
-               + ("" if installs else '<span class="why muted">Installing from here is off - '
-                  '<a href="/settings#updates">turn it on in Setup</a>.</span>')
+            + ('<div class="u-top"><button class="primary" type="button" data-show="u-add" aria-controls="u-add">'
+               'Add a machine</button>' + ('<button class="secondary" type="button" id="u-refresh">Check now</button>'
+                                          if settings.updates.enabled else "")
+               + ("" if installs or not settings.updates.enabled else '<span class="why muted">Installing from here '
+                  "is off - add a machine with a role that installs, or give one a role in "
+                  '<a href="/settings#updates">Setup</a>.</span>')
                + "".join(f'<span class="pill bad">Restarts paused</span><span class="why">{_esc(job["host"])} didn\'t '
                          "come back after its restart - Mark resolved on it once you've looked.</span>"
-                         for job in jobs[:50] if job["state"] == "needs_attention")[:2000] + "</div>"
-               if settings.updates.enabled else "")
+                         for job in jobs[:50] if job["state"] == "needs_attention")[:2000] + "</div>")
+            + _add_html(settings)
             + '<p id="u-msg" role="status"></p>' + how
             + (ask_chips(CHIPS) if rows else "")
             + (f'<div class="u-grid">{cards}</div>' if cards else "")
@@ -310,6 +436,9 @@ def get(path, query):
     from lanxang.updates.jobs import JobStore, advance
 
     params = parse_qs(query)
+    if path == "/api/updates/add":
+        from lanxang.web.add_machine import ADD
+        return 200, ADD.state()
     if path == "/api/updates/job":
         store = JobStore()
         job = store.get((params.get("id") or [""])[0])
@@ -329,6 +458,10 @@ def handle_post(path, body, user=""):
     from lanxang.updates.jobs import JobStore, advance, approve, cancel, resolve
 
     body = body if isinstance(body, dict) else {}
+    if path == "/api/updates/add":
+        from lanxang.web.add_machine import ADD
+        ok, error = ADD.start(body)
+        return (200, {"ok": True}) if ok else (400, {"error": error})
     now, store = utcnow(), JobStore()
     if path in ("/api/updates/cancel", "/api/updates/resolve"):
         job_id = str(body.get("id") or "")

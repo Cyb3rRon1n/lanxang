@@ -6,6 +6,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- Servers → Updates → **Add a machine**: name, address, what Lanxang may do there and how it gets in once (an admin
+  password, or a command to paste, with a Copy button). Each setup step shows in a live log - reaching the machine,
+  the setup, reading its updates, checking the install key, saving - and the machine is saved only when every step
+  passed. Nothing typed runs on the machine; the password is used once and never stored or shown.
 - Updates: restart windows. When an approved install leaves a machine needing a restart, Lanxang restarts it in its
   window (`updates.apply.window`, default 03:00-05:00), only when it's idle - no install or backup running, the GPU
   not busy, nobody at its screen, plus optional `jellyfin_streams` and `uptime_green` rules - one machine at a time

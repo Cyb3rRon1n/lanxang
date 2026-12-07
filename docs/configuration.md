@@ -722,7 +722,17 @@ updates:
 | `hosts[].apply.window` | empty | This machine's own window |
 | `hosts[].apply.idle` | `[]` | Extra rules: `jellyfin_streams` (nobody watching), `uptime_green` (its uptime checks are up) |
 
-**Setting a machine up** (once). On **Setup → Updates**, pick a role, then either:
+**Adding a machine** (once). The easiest way is **Servers → Updates → Add a machine**: give it a name and its
+address, pick what Lanxang may do there (show updates only, server, Proxmox host, workstation, or the machine Lanxang
+runs on), and how it gets in this once - an admin user and password, or a command you paste on the machine yourself.
+**Add machine** then runs the fixed steps and shows each one in a log as it happens: is the machine answering, the
+setup (with the password), reading its updates with the read-only key, checking the install key can run its one
+script and nothing else, saving it. It saves only when every step passed, and its card appears straight away. It is
+not a terminal: nothing typed in the form runs on the machine - only `tools/lanxang-updates-setup.sh` does. The
+password is used for that one connection and never stored, logged or shown. Machines listed in `lanxang.yaml`
+(`updates.hosts`) can't be added from the page: add them there, or move the list out of the file.
+
+**The same from Setup.** On **Setup → Updates**, pick a role, then either:
 
 - paste the command the card shows on the machine, as a user who can sudo - it downloads
   `tools/lanxang-updates-setup.sh`, which installs both scripts, both users and keys and the sudo rule (it installs

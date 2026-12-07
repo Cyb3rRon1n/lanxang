@@ -168,6 +168,19 @@ def test_password_setup_scrubs_the_password_from_errors(keys, tools):
     assert not ok and "hunter2-secret" not in message and "•••" in message
 
 
+def test_password_setup_reports_what_the_machine_printed_without_the_password(keys, tools):
+
+    run = Run("Reading package lists...\nlanxang setup: read-only access ready on box\n", 5,
+              "sudo: hunter2-secret: incorrect password\n")
+    lines = []
+
+    apply.install_with_password("192.0.2.10", 22, "admin", "hunter2-secret", READ, WRITE, run=run, tools=tools,
+                                on_line=lines.append)
+
+    assert lines == ["Reading package lists...", "lanxang setup: read-only access ready on box",
+                     "sudo: •••: incorrect password"]
+
+
 def test_password_setup_timeout_and_blank_password(keys, tools):
 
     def slow(args, **kwargs):
