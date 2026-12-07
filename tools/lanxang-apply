@@ -1,0 +1,167 @@
+#!/bin/sh
+# lanxang-apply - what Lanxang may change on a machine: install updates, restart it, and report back.
+#
+# Reached only through Lanxang's second key, pinned to this script (forced command) for the user lanxang-apply,
+# whose one sudo rule allows this file and nothing else. sshd runs it as lanxang-apply with the request in
+# SSH_ORIGINAL_COMMAND; it checks the request, then runs itself again through sudo with the request as arguments
+# (sudo drops SSH_ORIGINAL_COMMAND) and checks it again as root. Requests:
+#   install <job-id>     start installing updates in the background (a systemd unit, so a dropped connection
+#                        can't stop it half-way); log and exit code in /var/lib/lanxang-apply
+#   job-status <job-id>  {"state": running|done|failed|lost|unknown, "exit": n, "log": "last 200 lines"}
+#   busy                 {"busy": [reasons not to restart right now]} - empty when idle
+#   restart              restart in one minute
+#   revoke               remove this script, its sudo rule and its user (the read-only side stays)
+# Prints one JSON object. Exit 0 = done, 2 = refused, 3 = this machine's package manager isn't supported.
+# Job ids: a-z, 0-9 and "-", at most 40 characters. Set up with tools/lanxang-updates-setup.sh.
+
+# The tests run this with stand-in commands: LANXANG_TEST_ROOT prefixes the paths it writes, LANXANG_TEST_BIN
+# replaces PATH, LANXANG_TEST_SELF is where it lives. sshd passes none of them, and sudo drops them.
+R=${LANXANG_TEST_ROOT:-}
+PATH=${LANXANG_TEST_BIN:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
+export PATH
+LC_ALL=C
+export LC_ALL
+SELF=${LANXANG_TEST_SELF:-/usr/local/sbin/lanxang-apply}
+JOBS=$R/var/lib/lanxang-apply
+set -f                                  # the request is split into words, never expanded as file names
+
+refuse() {
+    printf '{"error": "%s"}\n' "$1"
+    exit 2
+}
+
+valid_id() {
+    case $1 in
+        ''|*[!a-z0-9-]*) return 1 ;;
+    esac
+    [ ${#1} -le 40 ]
+}
+
+check() {                               # verb [job-id]: anything else is refused
+    case ${1:-} in
+        install|job-status) { [ $# -eq 2 ] && valid_id "$2"; } || refuse bad-job-id ;;
+        busy|restart|revoke) [ $# -eq 1 ] || refuse unexpected-argument ;;
+        *) refuse unknown-verb ;;
+    esac
+}
+
+if [ "${1:-}" != --root ]; then
+    # shellcheck disable=SC2086          # split on purpose; globbing is off (set -f)
+    set -- ${SSH_ORIGINAL_COMMAND:-}
+    check "$@"
+    exec sudo -n "$SELF" --root "$@"
+fi
+shift
+[ "$(id -u)" = 0 ] || [ -n "$R" ] || refuse not-root
+check "$@"
+
+manager() {
+    if command -v pveversion >/dev/null 2>&1; then
+        echo proxmox
+    elif command -v apt-get >/dev/null 2>&1; then
+        echo apt
+    elif command -v dnf >/dev/null 2>&1; then
+        echo dnf
+    else
+        echo unsupported
+    fi
+}
+
+json_lines() {                          # stdin as the inside of a JSON string, one \n per line
+    tr -d '\000-\010\013-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/ /g' | awk '{printf "%s\\n", $0}'
+}
+
+do_install() {
+    APT='apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold'
+    case $(manager) in
+        # never stops on a question; keeps the machine's own config files; installs new dependencies (a new
+        # kernel) but removes nothing - Proxmox needs full-upgrade, a plain upgrade holds its packages back
+        proxmox) cmd="apt-get update && $APT full-upgrade" ;;
+        apt) cmd="apt-get update && $APT --with-new-pkgs upgrade" ;;
+        dnf) cmd="dnf -y upgrade --refresh" ;;
+        *) printf '{"error": "unsupported"}\n'; exit 3 ;;
+    esac
+    [ ! -e "$JOBS/$1.log" ] || refuse job-exists
+    mkdir -p "$JOBS" && chmod 700 "$JOBS"
+    : > "$JOBS/$1.log"
+    if ! systemd-run --quiet --collect --unit "lanxang-apply-$1" --setenv=DEBIAN_FRONTEND=noninteractive \
+            /bin/sh -c "($cmd) >> '$JOBS/$1.log' 2>&1; echo \$? > '$JOBS/$1.exit'" >/dev/null 2>&1; then
+        rm -f "$JOBS/$1.log"
+        printf '{"error": "systemd-run failed"}\n'
+        exit 1
+    fi
+    printf '{"state": "running", "manager": "%s"}\n' "$(manager)"
+}
+
+do_status() {
+    if [ -f "$JOBS/$1.exit" ]; then
+        code=$(tr -dc 0-9 < "$JOBS/$1.exit")
+        code=${code:-1}
+        state=failed
+        [ "$code" != 0 ] || state='done'
+    elif [ -f "$JOBS/$1.log" ]; then
+        code=null
+        state=running
+        systemctl is-active --quiet "lanxang-apply-$1" || state=lost     # stopped without an exit code
+    else
+        printf '{"state": "unknown"}\n'
+        return
+    fi
+    printf '{"state": "%s", "exit": %s, "log": "%s"}\n' "$state" "$code" "$(tail -n 200 "$JOBS/$1.log" | json_lines)"
+}
+
+do_busy() {
+    reasons=
+    add() { reasons="$reasons${reasons:+, }\"$1\""; }
+    for name in apt apt-get dpkg unattended-upgr dnf rpm; do
+        pgrep -x "$name" >/dev/null 2>&1 && add "installing ($name)"
+    done
+    set +f
+    for log in "$JOBS"/*.log; do
+        [ -e "$log" ] || continue
+        id=$(basename "$log" .log)
+        [ -e "$JOBS/$id.exit" ] || ! systemctl is-active --quiet "lanxang-apply-$id" || add "Lanxang install $id"
+    done
+    set -f
+    for name in vzdump rsync borg restic; do
+        pgrep -x "$name" >/dev/null 2>&1 && add "backup running ($name)"
+    done
+    pgrep -f '^zfs (send|recv|receive)' >/dev/null 2>&1 && add "backup running (zfs send)"
+    if command -v nvidia-smi >/dev/null 2>&1; then
+        use=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | tr -dc '0-9\n' | sort -n | tail -n 1)
+        [ "${use:-0}" -le 10 ] || add "GPU busy (${use}%)"
+    fi
+    if command -v loginctl >/dev/null 2>&1; then
+        for session in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+            info=$(loginctl show-session "$session" -p Active -p Type 2>/dev/null | tr '\n' ' ')
+            case $info in
+                *Active=yes*) case $info in *Type=x11*|*Type=wayland*) add "someone is signed in at the desktop"; break ;; esac ;;
+            esac
+        done
+    fi
+    printf '{"busy": [%s]}\n' "$reasons"
+}
+
+do_restart() {
+    shutdown -r +1 "Lanxang: restart after updates" >/dev/null 2>&1 || { printf '{"error": "shutdown failed"}\n'; exit 1; }
+    printf '{"state": "restarting"}\n'
+}
+
+do_revoke() {
+    # a few seconds later, so this answer still gets back over the connection the user being removed holds
+    if ! systemd-run --quiet --collect --unit lanxang-apply-revoke --on-active=5 /bin/sh -c \
+            "rm -f '$R/etc/sudoers.d/lanxang-apply' '$SELF'; pkill -u lanxang-apply; userdel -r lanxang-apply" \
+            >/dev/null 2>&1; then
+        printf '{"error": "systemd-run failed"}\n'
+        exit 1
+    fi
+    printf '{"state": "revoked"}\n'
+}
+
+case $1 in
+    install) do_install "$2" ;;
+    job-status) do_status "$2" ;;
+    busy) do_busy ;;
+    restart) do_restart ;;
+    revoke) do_revoke ;;
+esac

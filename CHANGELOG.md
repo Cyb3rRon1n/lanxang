@@ -5,6 +5,14 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Added
+- Updates: the setup for installing updates from Lanxang (the install button, restart windows and checks after a
+  restart follow). A machine gets a role on Setup → Updates and is set up once - with the command the card shows, or
+  with an admin password used for that one connection. The setup adds a second key pinned to one root-owned script,
+  `tools/lanxang-apply`, that can only install updates, report, say whether the machine is busy, restart and revoke
+  itself. Test checks both keys; **Revoke install rights** removes it again. `tools/lanxang-updates-setup.sh` sets
+  up the read-only part too. New settings: `updates.apply` and `updates.hosts[].apply`.
+
 ### Changed
 - Home → Host health: a stopped Proxmox guest that isn't set to start at boot is listed as **Off** instead of a
   problem (an old copy kept for a while, a spare). Lanxang reads start-at-boot only for stopped guests, with the

@@ -19,10 +19,13 @@ from pydantic import ValidationError
 from lanxang.config.local import config_name
 from lanxang.config import local
 from lanxang.config.loader import build_config, load_config
+from lanxang.updates import apply as update_apply
 from lanxang.web import advisor_page
 from lanxang.web.render import _esc, plural, render_page
 
 Field = namedtuple("Field", "key label kind path secret hint options", defaults=(None, None, "", ()))
+READ_ONLY = "no - read only"
+ROLES = ("server", "proxmox", "workstation", "lanxang-host")   # updates.hosts[].apply.role
 
 CARDS = {
     "signal": ("Signal", "Alerts as Signal messages, sent through a signal-cli-rest-api container linked to a phone "
@@ -145,13 +148,18 @@ CARDS = {
     "updates": ("Updates (Linux machines)", "Shows which machines have updates and security fixes waiting, need a "
                 "restart, or don't update themselves (Hosts page > Updates), and alerts when that lasts. Lanxang "
                 "connects over SSH with its own key, which the machine pins to one read-only script - it can run "
-                "nothing else and needs no root. On each machine: install the script, then paste the key line into "
-                "~/.ssh/authorized_keys of a user for Lanxang (an unprivileged lanxang-updates user is best). Saving "
-                "a name that exists updates it. Home Assistant's updates show too when its card is on.", [
+                "nothing else and needs no root. To let Lanxang install updates too (each time only after you "
+                "approve), pick a role: the setup then adds a second key pinned to one root-owned script that can "
+                "only install updates, restart and report. Set a machine up once with the command below, or with "
+                "an admin password here (used for that one connection, never stored). Saving a name that exists "
+                "updates it. Home Assistant's updates show too when its card is on.", [
                     Field("name", "Name", "text", hint="media-server"),
                     Field("host", "Address", "text", hint="192.0.2.10"),
                     Field("user", "SSH user", "text", hint="lanxang-updates"),
-                    Field("port", "SSH port", "number", hint="22")]),
+                    Field("port", "SSH port", "number", hint="22"),
+                    Field("role", "Install updates too?", "select", options=(READ_ONLY, *ROLES)),
+                    Field("admin_user", "Admin user (only for Set up with password)", "text", hint="a user who can sudo"),
+                    Field("admin_password", "Admin password (used once, never stored)", "password")]),
     "internet": ("Internet view (Shodan)", "Once a day, asks Shodan's free InternetDB what it last saw on your "
                  "home's public IP: open ports and reported vulnerabilities. Alerts on a port you don't expect to be "
                  "open. Sends your home IP to Shodan once a day. Needs posture collection on (posture.enabled), "
@@ -226,7 +234,7 @@ ENABLES = {"unifi": [("wiring", "unifi", "enabled")], "proxmox": [("proxmox", "e
 WIRING_CARDS = ("switches", "unifi")
 OFF_LABELS = {"switches": "Remove this switch", "updates": "Remove this machine"}
 
-ACTIONS = re.compile(r"^/api/settings/([a-z]+)/(test|save|off|dismiss)$")
+ACTIONS = re.compile(r"^/api/settings/([a-z]+)/(test|save|off|dismiss|install|revoke)$")
 
 
 def _get(data, path):
@@ -315,7 +323,9 @@ def _update_host_changes(body, off):
     name = str(body.get("name") or "").strip()
     if not name:
         raise ValueError("Enter the machine's name.")
-    others = [h for h in _get(local.read_settings(), ("updates", "hosts")) or [] if h.get("name") != name]
+    saved = _get(local.read_settings(), ("updates", "hosts")) or []
+    previous = next((h for h in saved if h.get("name") == name), {})
+    others = [h for h in saved if h.get("name") != name]
     if not off:
         host = str(body.get("host") or "").strip()
         if not host:
@@ -323,11 +333,19 @@ def _update_host_changes(body, off):
         port = str(body.get("port") or "").strip() or "22"
         if not port.isdigit() or not 0 < int(port) < 65536:
             raise ValueError("SSH port must be a number like 22.")
-        others.append({"name": name, "host": host, "user": str(body.get("user") or "").strip() or "lanxang-updates",
-                       "port": int(port)})
+        role = str(body.get("role") or READ_ONLY)
+        if role not in (READ_ONLY, *ROLES):
+            raise ValueError(f"Role must be one of: {READ_ONLY}, {', '.join(ROLES)}.")
+        entry = {"name": name, "host": host, "user": str(body.get("user") or "").strip() or "lanxang-updates",
+                 "port": int(port)}
+        if role != READ_ONLY:                   # a window or idle rules set by hand stay
+            entry["apply"] = {**(previous.get("apply") or {}), "role": role}
+        others.append(entry)
     settings = {"updates": {"hosts": others or None}}
     if not local.locked(("updates", "enabled")):
         _put(settings, ("updates", "enabled"), True if others else None)
+    if not local.locked(("updates", "apply", "enabled")):
+        _put(settings, ("updates", "apply", "enabled"), True if any(h.get("apply") for h in others) else None)
 
     return settings, {}
 
@@ -544,7 +562,11 @@ def _test(card, body):
         payload, error = check_ssh(host)
         if error:
             return False, f"{host.name} ({host.user}@{host.host}): {error}"
-        return True, f"{host.name} answered: {json.dumps(payload)}"
+        message = f"{host.name} answered: {json.dumps(payload)}"
+        if host.apply is None:
+            return True, message
+        ok, pinned = update_apply.check_pinned(host)
+        return ok, f"{message} — {pinned}"
     if card == "ups":
         from lanxang.monitoring.ups import STATES, fetch, summarize
         if not config.ups.host:
@@ -666,6 +688,8 @@ def handle_post(path, body):
 
     if action == "dismiss":
         return _dismiss(card, body)
+    if action in ("install", "revoke"):
+        return _update_rights(action, body) if card == "updates" else (404, {"error": "no such setting"})
     try:
         if action == "test":
             try:
@@ -772,6 +796,9 @@ def _field_html(card, field, config):
         return (f'<label for="{name}">{_esc(field.label)}{note}</label>'
                 f'<input id="{name}" name="{field.key}" type="password" autocomplete="new-password" '
                 f'placeholder="{_esc(placeholder)}"{" disabled" if env or locked else ""}>')
+    if field.kind == "password":                              # used once by an action, never saved or shown
+        return (f'<label for="{name}">{_esc(field.label)}</label><input id="{name}" name="{field.key}" '
+                f'type="password" autocomplete="off">')
     if field.kind == "lines":
         count = len(value or [])
         placeholder = (f"{count} saved — paste new ones to replace them" if count else "https://discord.com/api/webhooks/...")
@@ -908,7 +935,9 @@ document.addEventListener("click", async (event) => {
     if (!el.name || el.disabled) continue;
     body[el.name] = el.type === "checkbox" ? el.checked : el.value;
   }
-  status.className = "status muted"; status.textContent = button.dataset.act === "test" ? "Testing..." : "Saving...";
+  status.className = "status muted";
+  status.textContent = {test: "Testing...", install: "Setting the machine up (up to a few minutes)...",
+                        revoke: "Revoking..."}[button.dataset.act] || "Saving...";
   try {
     const response = await fetch("/api/settings/" + form.dataset.card + "/" + button.dataset.act, {method: "POST",
       credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -969,21 +998,85 @@ details[open] > summary::before { transform:rotate(90deg); }
 
 
 def _updates_html(config):
-    """The machines listed, and what to do on each: install the script, paste the key line."""
+    """The machines listed, and how to set one up: one command to paste (read-only, or install updates too), the
+    password route below, or by hand."""
 
     from lanxang.updates.collect import INSTALL, authorized_keys_line, public_key
 
     where = f" (from {config_name()})" if local.locked(("updates", "hosts")) else ""
     listed = "".join(f"<li><b>{_esc(h.name)}</b> {_esc(h.user)}@{_esc(h.host)}"
-                     + (f":{h.port}" if h.port != 22 else "") + f"{where}</li>" for h in config.updates.hosts)
-    keys = {public_key(h) for h in config.updates.hosts if h.identity_file} or {public_key()}
+                     + (f":{h.port}" if h.port != 22 else "")
+                     + (f" — installs updates ({_esc(h.apply.role)})" if h.apply else " — read only")
+                     + f"{where}</li>" for h in config.updates.hosts)
+    read = public_key()
+    keys = {public_key(h) for h in config.updates.hosts if h.identity_file} or {read}
     lines = "".join(f"<pre><code>{_esc(authorized_keys_line(key))}</code></pre>" for key in sorted(keys, key=str))
+    commands = ""
+    if read:
+        write = update_apply.apply_key()
+        commands = ("<p><b>Read only</b> — paste on the machine, as a user who can sudo:</p>"
+                    f"<pre><code>{_esc(update_apply.setup_command(read))}</code></pre>"
+                    + (f"<p><b>Install updates too</b> (pick a role below):</p><pre><code>"
+                       f"{_esc(update_apply.setup_command(read, write))}</code></pre>" if write else ""))
 
-    return ((f'<ul class="saved">{listed}</ul>' if listed else "")
-            + "<p><b>1.</b> Install the script on the machine:</p>"
+    return ((f'<ul class="saved">{listed}</ul>' if listed else "") + commands
+            + "<p>Or fill in the admin user and password below and press <b>Set up with password</b>. Then Save the "
+              "machine and Test.</p>"
+            "<details><summary class=\"muted\">Read-only access by hand</summary>"
+            "<p><b>1.</b> Install the script on the machine:</p>"
             f"<pre><code>{_esc(INSTALL)}</code></pre>"
             "<p><b>2.</b> Add this line to <code>~/.ssh/authorized_keys</code> of the user Lanxang signs in as:</p>"
-            + lines + "<p><b>3.</b> Save the machine below, then Test.</p>")
+            + lines + "</details>")
+
+
+def _updates_buttons(config):
+
+    revoke = ('<button class="danger off" data-act="revoke">Revoke install rights</button>'
+              if any(h.apply for h in config.updates.hosts) else "")
+    return revoke + '<button data-act="install">Set up with password</button>'
+
+
+def _update_rights(action, body):
+    """Set up with password (then save the machine) or revoke a machine's install rights. (status, payload)."""
+
+    from lanxang.updates.collect import public_key
+
+    name = str(body.get("name") or "").strip()
+    if action == "revoke":
+        host = next((h for h in load_config().updates.hosts if h.name == name), None)
+        if host is None or host.apply is None:
+            return 400, {"error": f"{name or '(blank)'} isn't a machine Lanxang installs updates on."}
+        _, error = update_apply.call(host, "revoke")
+        if error:
+            return 400, {"error": f"{name}: {error}. On the machine, run: curl -fsSL {update_apply.SETUP_URL} "
+                                  "| sudo sh -s -- --remove-apply"}
+        if local.locked(("updates", "hosts")):
+            return 200, {"ok": True, "message": f"Install rights removed on {name}. Remove its apply: block in "
+                                                f"{config_name()} too."}
+        settings, _ = _update_host_changes({"name": name, "host": host.host, "user": host.user, "port": host.port,
+                                            "role": READ_ONLY}, False)
+        local.save_settings(settings)
+        return 200, {"ok": True, "message": f"Install rights removed on {name}; it stays on the read-only list."}
+
+    locked = local.locked(("updates", "hosts"))
+    try:
+        settings = None if locked else _update_host_changes(body, False)[0]
+        port = int(str(body.get("port") or "").strip() or "22")
+    except ValueError as error:
+        return 400, {"error": str(error)}
+    read = public_key()
+    if not read:
+        return 400, {"error": "ssh-keygen isn't installed on this machine"}
+    write = update_apply.apply_key() if str(body.get("role") or READ_ONLY) != READ_ONLY else None
+    ok, message = update_apply.install_with_password(str(body.get("host") or "").strip(), port,
+                                                     str(body.get("admin_user") or ""),
+                                                     str(body.get("admin_password") or ""), read, write)
+    if not ok:
+        return 400, {"error": message}
+    if locked:
+        return 200, {"ok": True, "message": f"{message} The machines are set in {config_name()} — add it there."}
+    local.save_settings(settings)
+    return 200, {"ok": True, "message": f"{message} Saved."}
 
 
 def _ai_told_html(config):
@@ -1047,6 +1140,7 @@ def render_settings_page():
             '<p class="status muted" role="status"></p><div class="buttons">'
             + (f'<button class="danger off" data-act="off">{OFF_LABELS.get(card, "Turn off")}</button>'
                if on else "")
+            + (_updates_buttons(config) if card == "updates" else "")
             + f'<button data-act="test">{"Send test" if card in ("signal", "ntfy", "webhooks", "email") else "Test"}</button>'
             '<button class="primary" data-act="save">Save</button></div></form>'
             + (advisor_page.panel_html(config) + _ai_told_html(config) if card == "ai" else "") + '</div></details></section>')

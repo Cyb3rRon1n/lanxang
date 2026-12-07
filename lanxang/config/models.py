@@ -358,6 +358,33 @@ class UpsConfig(BaseModel):
     timeout: float = 5.0
 
 
+WINDOW = re.compile(r"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _window(value, allow_empty):
+    """A restart window like 03:00-05:00 (overnight like 23:00-02:00 is fine); start and end must differ."""
+
+    if value == "" and allow_empty:
+        return value
+    if not WINDOW.match(value) or value[:5] == value[6:]:
+        raise ValueError("a window looks like 03:00-05:00 (24-hour, start and end different)")
+    return value
+
+
+class ApplyHost(BaseModel):
+    # Lanxang may install updates here (and restart in the window) - tools/lanxang-apply, set up once per machine.
+    # server: install, restart in the window. proxmox: same, and its start-at-boot guests must come back.
+    # workstation: install only, never restarted. lanxang-host: the machine Lanxang runs on - restarted last.
+    role: Literal["server", "proxmox", "workstation", "lanxang-host"] = "server"
+    window: str = ""                # empty = updates.apply.window
+    idle: list[Literal["jellyfin_streams", "uptime_green"]] = []     # extra "safe to restart" rules
+
+    @field_validator("window")
+    @classmethod
+    def _check_window(cls, value):
+        return _window(value, allow_empty=True)
+
+
 class UpdateHost(BaseModel):
     # A Linux machine whose updates Lanxang reads over SSH (tools/lanxang-update-status, pinned to the key).
     name: str
@@ -365,16 +392,33 @@ class UpdateHost(BaseModel):
     user: str = "lanxang-updates"
     port: int = 22
     identity_file: str = ""         # empty = Lanxang's own key, inventory/updates_ed25519 (made on first use)
+    apply: ApplyHost | None = None  # None = read-only (no install button)
+
+
+class ApplyConfig(BaseModel):
+    # Installing updates (step 2). Off until turned on; each machine also needs its own apply block.
+    enabled: bool = False
+    window: str = "03:00-05:00"     # restart window, notify.timezone
+    install_timeout_minutes: int = 60
+    come_back_minutes: int = 15     # how long a restarted machine may take to answer again
+    missed_nights_alert: int = 3    # tell me after this many windows passed without a safe moment
+
+    @field_validator("window")
+    @classmethod
+    def _check_window(cls, value):
+        return _window(value, allow_empty=False)
 
 
 class UpdatesConfig(BaseModel):
-    # Update status (Hosts page > Updates): pending and security updates, restarts, auto-updates. Read-only.
+    # Update status (Hosts page > Updates): pending and security updates, restarts, auto-updates; installing
+    # them only where a machine has an apply block and apply.enabled is on.
     enabled: bool = False
     interval_hours: int = 6         # package caches refresh about daily: checking more often adds nothing
     security_days: int = 3          # alert when security fixes have waited longer than this
     stale_days: int = 14            # alert when nothing was installed for this long while updates wait
     reboot_days: int = 7            # alert when a restart has been needed for this long
     hosts: list[UpdateHost] = []
+    apply: ApplyConfig = ApplyConfig()
 
 
 class DisplayConfig(BaseModel):

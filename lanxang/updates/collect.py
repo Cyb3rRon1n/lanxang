@@ -60,7 +60,7 @@ def ssh_env(environ=None, getpwuid=None, wrapper=None, tmp=None):
     return env
 
 
-def ensure_key(path=KEY_PATH):
+def ensure_key(path=KEY_PATH, comment="lanxang-updates"):
     """Lanxang's public key (made now if there is none), or None when ssh-keygen isn't installed."""
 
     path = Path(path)
@@ -70,7 +70,7 @@ def ensure_key(path=KEY_PATH):
             return None
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            subprocess.run([keygen, "-q", "-t", "ed25519", "-N", "", "-C", "lanxang-updates", "-f", str(path)],
+            subprocess.run([keygen, "-q", "-t", "ed25519", "-N", "", "-C", comment, "-f", str(path)],
                            capture_output=True, timeout=30, check=True, env=ssh_env())
         except (subprocess.SubprocessError, OSError):
             return None

@@ -585,7 +585,7 @@ Update status, step 1 (see, don't push): which machines have updates and securit
 installed anything, which need a restart and which don't update themselves. Shown as **Updates** on the Hosts page
 (`/overview`) and read by `lanxang updates check`, which `lanxang scan` runs at most every `interval_hours`; the
 section's **Refresh** checks every machine now. Set it up on **Setup → Updates (Linux machines)** or here. Off by
-default. Nothing installs, restarts or changes a machine.
+default. Reading never changes a machine; installing is a separate, opt-in part (below).
 
 ```yaml
 updates:
@@ -650,6 +650,62 @@ and keeps its last answer.
 `reboot_days` (watch), automatic updates off (watch, one message), and a machine that couldn't be checked two runs in
 a row (watch). Chat can answer *Which machines need updates?* (`get_update_status`, read-only), and the daily summary
 adds one line, like "Updates: 2 machines waiting (1 with security fixes), 1 needs a restart.", when it has other news.
+
+### Installing updates (setup)
+
+Lanxang can also **install** a machine's updates - only ever after you approve it, and only on machines you set up
+for it. This release adds the setup: the install button, restart windows and the check after a restart come next.
+Off until a machine has a role.
+
+Per machine, the setup adds a second user, `lanxang-apply`, whose only key (Lanxang's
+`inventory/updates_apply_ed25519`) is pinned to one root-owned script, `tools/lanxang-apply`, with one sudo rule for
+that script and nothing else. The script accepts only these requests: install updates (in the background, as a
+systemd unit, so a dropped connection can't stop it half-way; apt `upgrade --with-new-pkgs`, Proxmox VE
+`full-upgrade`, dnf `upgrade`; never stops on a question and keeps your config files), report on an install, say
+whether the machine is busy (an install or backup running, the GPU working, someone signed in at the desktop),
+restart in one minute, and revoke itself.
+
+```yaml
+updates:
+  apply:
+    enabled: true             # turned on by Setup when a machine gets a role
+    window: "03:00-05:00"     # restart window (notify.timezone); overnight like 23:00-02:00 works
+  hosts:
+    - name: media-server
+      host: 192.0.2.10
+      apply:
+        role: server          # server | proxmox | workstation | lanxang-host
+        window: ""            # empty = updates.apply.window
+        idle: [jellyfin_streams]   # extra "safe to restart" rules: jellyfin_streams, uptime_green
+```
+
+| Field | Default | Description |
+|---|---|---|
+| `apply.enabled` | `false` | Master switch for installing updates |
+| `apply.window` | `03:00-05:00` | When a machine may be restarted after updates (24-hour, local time) |
+| `apply.install_timeout_minutes` | `60` | An install still running after this counts as failed |
+| `apply.come_back_minutes` | `15` | How long a restarted machine may take to answer again |
+| `apply.missed_nights_alert` | `3` | Tell you after this many windows passed without a safe moment to restart |
+| `hosts[].apply.role` | `server` | `server`: install, restart in the window. `proxmox`: same, and its start-at-boot guests must come back. `workstation`: install only, never restarted. `lanxang-host`: the machine Lanxang runs on, restarted last |
+| `hosts[].apply.window` | empty | This machine's own window |
+| `hosts[].apply.idle` | `[]` | Extra rules: `jellyfin_streams` (nobody watching), `uptime_green` (its uptime checks are up) |
+
+**Setting a machine up** (once). On **Setup → Updates**, pick a role, then either:
+
+- paste the command the card shows on the machine, as a user who can sudo - it downloads
+  `tools/lanxang-updates-setup.sh`, which installs both scripts, both users and keys and the sudo rule (it installs
+  sudo itself where it's missing, such as on Proxmox VE); or
+- fill in an admin user and password and press **Set up with password**. Lanxang signs in once, sends its own copies
+  of the scripts and runs the same setup. The password goes to ssh and sudo for that one connection only - never on
+  a command line, in a file, a log or a message.
+
+Then **Save** and **Test**: Test reads the status and checks that the apply key answers and refuses anything that
+isn't one of its requests. **Revoke install rights** removes the second user, its key, the script and the sudo
+rule (the read-only part stays); when the machine can't be reached, the card shows the command to run there
+instead (`... | sudo sh -s -- --remove-apply`).
+
+**Before turning this on**, put a second factor in front of Lanxang's sign-in (for example two-factor in Authelia):
+an approval here installs software as root on your machines.
 
 ## `security`
 
