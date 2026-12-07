@@ -393,6 +393,7 @@ class UpdateHost(BaseModel):
     port: int = 22
     identity_file: str = ""         # empty = Lanxang's own key, inventory/updates_ed25519 (made on first use)
     apply: ApplyHost | None = None  # None = read-only (no install button)
+    note: str = ""                  # your own words, shown on its card and in the install plan
 
 
 class ApplyConfig(BaseModel):

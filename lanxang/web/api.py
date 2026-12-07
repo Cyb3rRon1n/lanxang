@@ -224,7 +224,8 @@ def handle(method, path, body=None, user=""):
             return _wiring_refresh()
         if path == "/api/updates/refresh":
             return _updates_refresh()
-        if path in ("/api/updates/install", "/api/updates/cancel", "/api/updates/resolve", "/api/updates/add"):
+        if path in ("/api/updates/install", "/api/updates/cancel", "/api/updates/resolve", "/api/updates/add",
+                    "/api/updates/note"):
             from lanxang.web.updates_page import handle_post
             return handle_post(path, body, user)
         if path.startswith("/api/uptime/"):

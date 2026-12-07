@@ -6,6 +6,12 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- Servers → Updates: **What's waiting** shows each update's installed and new version, what it is, whether it's a
+  security fix (with the advisory and severity on Fedora/RHEL) and whether it brings a restart - security fixes
+  first, the most severe on top. The install plan names the critical and important ones. `lanxang-update-status`
+  sends this as `details`; install the script again to see it.
+- Servers → Updates: a note of your own per machine (*Add a note*), shown on its card and in the install plan
+  (`updates.hosts[].note`).
 - Servers → Updates → **Add a machine**: name, address, what Lanxang may do there and how it gets in once (an admin
   password, or a command to paste, with a Copy button). Each setup step shows in a live log - reaching the machine,
   the setup, reading its updates, checking the install key, saving - and the machine is saved only when every step

@@ -114,7 +114,7 @@ def plan(settings, row, open_job=None):
     return {"host": row.get("host"), "role": role, "packages": packages, "pending": payload.get("pending") or 0,
             "security": payload.get("security") or 0, "restart": bool(why), "restart_why": why,
             "gpu_driver": bool(gpu), "in_window": in_window, "window": window, "notes": notes, "blocked": blocked,
-            "can_install": blocked is None}
+            "can_install": blocked is None, "note": host.note if host else ""}
 
 
 class JobStore:

@@ -1,7 +1,8 @@
 #!/bin/sh
 # lanxang-update-status - what Lanxang's Updates section reads from a Linux machine over SSH.
 #
-# Prints one JSON object: os, package_manager (apt | dnf | unsupported), pending, packages (their names), security,
+# Prints one JSON object: os, package_manager (apt | dnf | unsupported), pending, packages (their names), details
+# (per package: from/to version, security, advisory, severity, summary), security,
 # last_upgrade, reboot_required, reboot_packages, auto_updates (full | security | off), cache_age_hours,
 # running_kernel, newest_kernel, boot_id (new after every restart), hardware (gpus, ram_mb, arch - what a model
 # advisor needs), ports (the wired network ports: name, mac, perm_mac, speed, up, bus, master, master_mac - what the
@@ -128,6 +129,26 @@ EOF_SMI
     printf ']'
 }
 
+details_json() {                        # the joined rows below -> a JSON list, at most 300; one awk, no forks
+    awk -F "$US" '
+        function js(v) { gsub(/[[:cntrl:]]/, "", v); gsub(/\\/, "\\\\", v); gsub(/"/, "\\\"", v)
+                         return v == "" ? "null" : "\"" substr(v, 1, 200) "\"" }
+        $1 == "S" { if (!($2 in from)) { from[$2] = $3; summary[$2] = $4 }; next }
+        $1 == "A" { if (!($2 in adv) || ($5 == 1 && !sec[$2])) { adv[$2] = $3; sev[$2] = $4; sec[$2] = $5 }; next }
+        $1 == "D" && n < 300 { name[++n] = $2; to[n] = $3; was[n] = $4; pocket[n] = $5 }
+        END {
+            printf "["
+            for (i = 1; i <= n; i++) {
+                k = name[i]; f = from[k]; if (was[i] != "") f = was[i]
+                flag = "false"; if (pocket[i] == 1 || sec[k] == 1) flag = "true"
+                if (i > 1) printf ", "
+                printf "{\"name\": %s, \"from\": %s, \"to\": %s, \"security\": %s, ", js(k), js(f), js(to[i]), flag
+                printf "\"advisory\": %s, \"severity\": %s, \"summary\": %s}", js(adv[k]), js(sev[k]), js(summary[k])
+            }
+            printf "]"
+        }'
+}
+
 port_list() {                           # one JSON object per wired port, read from sysfs files (no symlinks)
     first=1
     printf '['
@@ -162,6 +183,8 @@ fi
 manager=unsupported
 pending=
 packages=
+details=                                # one line per waiting package, fields split by US (see details_json)
+US=$(printf '\037')
 security=
 last=
 reboot=false
@@ -175,6 +198,12 @@ if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
     pending=$(printf '%s\n' "$upgradable" | grep -c '/')
     packages=$(printf '%s\n' "$upgradable" | grep '/' | cut -d/ -f1 | sort -u | head -n 300)
     security=$(printf '%s\n' "$upgradable" | cut -d' ' -f1 | grep -c -e '-security')
+    # "bash/noble-updates,noble-security 5.2.21-2ubuntu4.1 amd64 [upgradable from: 5.2.21-2ubuntu4]"
+    details=$(printf '%s\n' "$upgradable" | awk -v us="$US" '{ split($1, a, "/"); was = ""
+                  if ($(NF - 1) == "from:") { was = $NF; sub(/\]$/, "", was) }
+                  print "D" us a[1] us $2 us was us (a[2] ~ /-security/ ? 1 : 0) }'
+              printf '%s\n' "$packages" | xargs -r dpkg-query -W -f='S\t${Package}\t\t${binary:Summary}\n' 2>/dev/null \
+                  | tr '\t' "$US")
 
     # Newest "Start-Date" of a run that upgraded or installed something (rotated logs too).
     stamp=$(for log in $R/var/log/apt/history.log $R/var/log/apt/history.log.*; do
@@ -225,6 +254,20 @@ elif command -v dnf >/dev/null 2>&1 && command -v rpm >/dev/null 2>&1; then
                                                 if ($i ~ /-[^-]+-[^-]+\.[A-Za-z0-9_]+$/) n[$i] = 1 }
                       END { print length(n) }')
 
+    # what each update is, the version installed now, and its advisory ("FEDORA-2026-1a2b3c  security  Moderate
+    # curl-8.11.1-4.fc44.x86_64 ..." on dnf5; "FEDORA-... Moderate/Sec.  curl-..." on dnf4)
+    details=$(printf '%s\n' "$updates" | awk -v us="$US" 'NF == 3 && $1 ~ /\./ && $2 ~ /[0-9]/ {
+                                                               n = $1; sub(/\.[^.]*$/, "", n); print "D" us n us $2 us us 0 }
+                                                          /^Obsoleting/ { exit }'
+              printf '%s\n' "$packages" | xargs -r rpm -q --qf "S$US%{NAME}$US%{VERSION}-%{RELEASE}$US%{SUMMARY}\n" 2>/dev/null
+              run dnf -C -q updateinfo list --updates 2>/dev/null | awk -v us="$US" '{ pkg = ""; sev = ""
+                  for (i = 2; i <= NF; i++) {
+                      if ($i ~ /-[^-]+-[^-]+\.[A-Za-z0-9_]+$/) pkg = $i
+                      if (sev == "" && match($i, /(Critical|Important|Moderate|Low)/)) sev = substr($i, RSTART, RLENGTH)
+                  }
+                  if (pkg == "") next
+                  sub(/-[^-]+-[^-]+\.[A-Za-z0-9_]+$/, "", pkg)
+                  print "A" us pkg us $1 us sev us (tolower($0) ~ /sec/ ? 1 : 0) }')
     last=$(rpm -qa --qf '%{INSTALLTIME}\n' 2>/dev/null | sort -n | tail -n 1)
 
     # What `needs-restarting -r` checks, without loading any repository: a core package installed after boot.
@@ -266,6 +309,7 @@ if [ "$manager" != unsupported ] && [ -z "$cache" ]; then
     pending=                            # no package lists cached yet: the counts would be guesses
     security=
     packages=
+    details=
 fi
 
 running=$(uname -r 2>/dev/null)
@@ -282,6 +326,7 @@ printf '{"os": %s, "package_manager": %s, "pending": %s, "security": %s, "last_u
 printf '"reboot_required": %s, "reboot_packages": %s, "auto_updates": %s, "cache_age_hours": %s, ' \
     "$reboot" "$(printf '%s\n' "$reboot_packages" | json_list)" "$(json_str "$auto")" "$(json_num "$cache")"
 printf '"packages": %s, ' "$(printf '%s\n' "$packages" | json_list)"
+printf '"details": %s, ' "$(printf '%s\n' "$details" | details_json)"
 printf '"running_kernel": %s, "newest_kernel": %s, ' "$(json_str "$running")" "$(json_str "$newest")"
 printf '"boot_id": %s, ' "$(json_str "$(cat $R/proc/sys/kernel/random/boot_id 2>/dev/null)")"
 

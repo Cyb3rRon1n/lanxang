@@ -645,6 +645,16 @@ checked. A row turns red when security fixes have waited longer than `security_d
 installed for `stale_days` while updates wait; a machine that can't be read shows *couldn't check* with the reason
 and keeps its last answer.
 
+**What's waiting** lists each update with the version installed now and the new one, what the package is (its
+one-line description), whether it's a security fix - on Fedora and RHEL also the advisory and its severity - and
+whether it brings a restart (a kernel, a core library, the GPU driver). Security fixes come first, the most severe on
+top. All of it comes from the machine's own package database; `lanxang-update-status` sends it since this version
+(`details`), so install the script again to see it - until then the list shows names only.
+
+**Notes.** *Add a note* on a card keeps a line of your own with the machine, such as "game night Fridays - don't
+restart" or "check the pools after updates". It shows on the card and in the install plan, so you see it before you
+approve. Saved with the machines added on the page; for machines listed in `lanxang.yaml`, set `note:` there.
+
 **Alerts**, once when each starts and once when it clears: security fixes waiting longer than `security_days`
 (problem), nothing installed for `stale_days` while updates wait (problem), a restart needed for longer than
 `reboot_days` (watch), automatic updates off (watch, one message), and a machine that couldn't be checked two runs in
@@ -721,6 +731,7 @@ updates:
 | `hosts[].apply.role` | `server` | `server`: install, restart in the window. `proxmox`: the same (Proxmox VE's `full-upgrade`). `workstation`: install only, never restarted. `lanxang-host`: the machine Lanxang runs on, restarted last |
 | `hosts[].apply.window` | empty | This machine's own window |
 | `hosts[].apply.idle` | `[]` | Extra rules: `jellyfin_streams` (nobody watching), `uptime_green` (its uptime checks are up) |
+| `hosts[].note` | empty | Your own note on the machine, shown on its card and in the install plan |
 
 **Adding a machine** (once). The easiest way is **Servers → Updates → Add a machine**: give it a name and its
 address, pick what Lanxang may do there (show updates only, server, Proxmox host, workstation, or the machine Lanxang
