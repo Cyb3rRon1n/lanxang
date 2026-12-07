@@ -1,10 +1,11 @@
 #!/bin/sh
 # lanxang-update-status - what Lanxang's Updates section reads from a Linux machine over SSH.
 #
-# Prints one JSON object: os, package_manager (apt | dnf | unsupported), pending, packages (their names), security, last_upgrade,
-# reboot_required, reboot_packages, auto_updates (full | security | off), cache_age_hours, running_kernel,
-# newest_kernel, hardware (gpus, ram_mb, arch - what a model advisor needs), ports (the wired network ports: name,
-# mac, perm_mac, speed, up, bus, master, master_mac - what the cabling map labels the server end of a cable with).
+# Prints one JSON object: os, package_manager (apt | dnf | unsupported), pending, packages (their names), security,
+# last_upgrade, reboot_required, reboot_packages, auto_updates (full | security | off), cache_age_hours,
+# running_kernel, newest_kernel, boot_id (new after every restart), hardware (gpus, ram_mb, arch - what a model
+# advisor needs), ports (the wired network ports: name, mac, perm_mac, speed, up, bus, master, master_mac - what the
+# cabling map labels the server end of a cable with).
 # Read-only and needs no root: it reads the package manager's own caches and logs and never refreshes them, so the
 # counts are as fresh as the machine's own daily refresh (cache_age_hours says how fresh).
 #
@@ -282,6 +283,7 @@ printf '"reboot_required": %s, "reboot_packages": %s, "auto_updates": %s, "cache
     "$reboot" "$(printf '%s\n' "$reboot_packages" | json_list)" "$(json_str "$auto")" "$(json_num "$cache")"
 printf '"packages": %s, ' "$(printf '%s\n' "$packages" | json_list)"
 printf '"running_kernel": %s, "newest_kernel": %s, ' "$(json_str "$running")" "$(json_str "$newest")"
+printf '"boot_id": %s, ' "$(json_str "$(cat $R/proc/sys/kernel/random/boot_id 2>/dev/null)")"
 
 ram=$(awk '/^MemTotal:/ { print int($2 / 1024) }' $R/proc/meminfo 2>/dev/null)
 printf '"hardware": {"gpus": %s, "ram_mb": %s, "arch": %s}, ' "$(gpu_list)" "$(json_num "$ram")" \

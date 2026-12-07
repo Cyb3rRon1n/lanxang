@@ -1,0 +1,372 @@
+"""Installing updates, part 3: restart windows, "is it idle?", the restart itself, coming back, and the pause rule."""
+
+from datetime import datetime, timedelta
+
+import pytest
+
+from lanxang.config.models import ApplyConfig, ApplyHost, LanxangConfig, UpdateHost, UpdatesConfig, UptimeCheck
+from lanxang.updates import UpdateStore, jobs
+from tests.test_update_jobs import Machine, _row
+
+NOW = datetime(2026, 12, 8, 14, 0)              # afternoon, UTC: the default window 03:00-05:00 is closed
+NIGHT = datetime(2026, 12, 9, 3, 0)             # the window just opened
+
+
+def _settings(*machines, apply_on=True, window="03:00-05:00", tz=""):
+    """machines: (name, role[, idle rules]); default one server called media."""
+
+    settings = LanxangConfig()
+    settings.notify.timezone = tz
+    settings.updates = UpdatesConfig(enabled=True, apply=ApplyConfig(enabled=apply_on, window=window), hosts=[
+        UpdateHost(name=m[0], host=f"192.0.2.{10 + i}", apply=ApplyHost(role=m[1], idle=list(m[2:3] and m[2])))
+        for i, m in enumerate(machines or [("media", "server")])])
+    return settings
+
+
+class Box(Machine):
+    """lanxang-apply plus the status script on one or more machines: busy, restart, and a boot id that changes
+    when a restart has really happened."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.busy, self.boot, self.restart_error, self.down = {}, {}, None, set()
+
+    def __call__(self, host, verb, job_id=None, **kwargs):
+        if verb == "busy":
+            self.calls.append((host.name, verb, job_id))
+            return {"busy": self.busy.get(host.name, [])}, None
+        if verb == "restart":
+            self.calls.append((host.name, verb, job_id))
+            return (None, self.restart_error) if self.restart_error else ({"state": "restarting"}, None)
+        return super().__call__(host, verb, job_id, **kwargs)
+
+    def check(self, host):
+        if host.name in self.down:
+            return None, "No route to host"
+        return {**_row(())["payload"], "pending": 0, "boot_id": self.boot.get(host.name, "boot-1")}, None
+
+    def restarts(self):
+        return [c[0] for c in self.calls if c[1] == "restart"]
+
+
+@pytest.fixture
+def stores(isolated_cwd, temp_db):
+
+    return jobs.JobStore(), UpdateStore()
+
+
+def _waiting(store, host="media", at=NOW, in_window=False):
+    """A job for `host` whose install is done and that waits for its window (or, in_window, hasn't installed)."""
+
+    job = store.create(host, ["linux-image-x"], True, "admin", at, in_window=in_window)
+    store.move(job["id"], ("approved",), at, state="waiting_window", restart_needed=not in_window)
+    return job["id"]
+
+
+def _tick(settings, at, stores, box, sent=None, rules=None):
+
+    return jobs.tick(settings, at, *stores, call=box, check=box.check, send=(sent.append if sent is not None else
+                                                                             lambda text: None), rules=rules)
+
+
+# --- window maths
+
+
+@pytest.mark.parametrize("window, tz, at, start", [
+    ("03:00-05:00", "", datetime(2026, 12, 9, 3, 30), datetime(2026, 12, 9, 3, 0)),
+    ("03:00-05:00", "", datetime(2026, 12, 9, 4, 59), datetime(2026, 12, 9, 3, 0)),
+    ("03:00-05:00", "", datetime(2026, 12, 9, 5, 0), None),
+    ("03:00-05:00", "", datetime(2026, 12, 9, 2, 59), None),
+    ("23:00-02:00", "", datetime(2026, 12, 8, 23, 30), datetime(2026, 12, 8, 23, 0)),        # overnight
+    ("23:00-02:00", "", datetime(2026, 12, 9, 1, 0), datetime(2026, 12, 8, 23, 0)),          # ...after midnight
+    ("23:00-02:00", "", datetime(2026, 12, 9, 2, 0), None),
+    ("03:00-05:00", "America/Detroit", datetime(2026, 12, 9, 8, 30), datetime(2026, 12, 9, 8, 0)),   # EST
+    ("03:00-05:00", "America/Detroit", datetime(2026, 12, 9, 3, 30), None),                  # 22:30 there
+    ("03:00-05:00", "America/Detroit", datetime(2026, 7, 9, 7, 30), datetime(2026, 7, 9, 7, 0)),     # EDT
+    ("02:00-04:00", "America/Detroit", datetime(2026, 3, 8, 7, 30), datetime(2026, 3, 8, 7, 0)),     # spring forward
+    ("01:00-03:00", "America/Detroit", datetime(2026, 11, 1, 6, 30), datetime(2026, 11, 1, 5, 0)),   # fall back
+])
+def test_window_start(window, tz, at, start):
+
+    assert jobs.window_start(window, tz, at) == start
+
+
+# --- waiting, idle checks, the restart and coming back
+
+
+def test_restart_in_the_window_when_idle_then_back(stores):
+
+    store, _ = stores
+    job_id, box, sent = _waiting(store), Box(), []
+
+    _tick(_settings(), NOW, stores, box, sent)                      # afternoon: nothing is asked or sent
+    assert box.calls == [] and store.get(job_id)["state"] == "waiting_window"
+
+    _tick(_settings(), NIGHT, stores, box, sent)
+    job = store.get(job_id)
+    assert box.calls == [("media", "busy", None), ("media", "restart", None)]
+    assert job["state"] == "restarting" and job["snapshot"] == {"boot_id": "boot-1"} and job["restart_at"] == NIGHT
+
+    _tick(_settings(), NIGHT + timedelta(minutes=1), stores, box, sent)      # still the old boot: not back yet
+    assert store.get(job_id)["state"] == "restarting"
+
+    box.boot["media"] = "boot-2"
+    _tick(_settings(), NIGHT + timedelta(minutes=4), stores, box, sent)
+    job = store.get(job_id)
+    assert job["state"] == "done" and job["restart_needed"] is False and job["finished_at"]
+    assert sent == ["media: 1 update installed, restarted at 03:00 and it's back."]
+
+
+def test_busy_waits_and_asks_again_every_five_minutes(stores):
+
+    store, _ = stores
+    job_id, box = _waiting(store), Box()
+    box.busy["media"] = ["installing (apt-get)", "GPU busy (87 %)"]
+
+    _tick(_settings(), NIGHT, stores, box)
+    _tick(_settings(), NIGHT + timedelta(minutes=2), stores, box)              # too soon to ask again
+    job = store.get(job_id)
+    assert job["state"] == "waiting_window" and job["waiting"] == "installing (apt-get); GPU busy (87 %)"
+    assert box.calls == [("media", "busy", None)]
+
+    box.busy["media"] = []
+    _tick(_settings(), NIGHT + timedelta(minutes=5), stores, box)
+    assert box.restarts() == ["media"]
+
+
+def test_missed_windows_are_counted_and_told_once(stores):
+
+    store, _ = stores
+    job_id, box, sent = _waiting(store), Box(), []
+    box.busy["media"] = ["backup running (borg)"]
+
+    for night in range(4):
+        _tick(_settings(), NIGHT + timedelta(days=night), stores, box, sent)          # in the window: busy
+        _tick(_settings(), NIGHT + timedelta(days=night, hours=3), stores, box, sent)  # 06:00: it closed
+
+    job = store.get(job_id)
+    assert job["missed_nights"] == 4 and job["state"] == "waiting_window" and box.restarts() == []
+    assert sent == ["media: 3 restart windows passed without a safe moment to restart "
+                    "(last check: backup running (borg)). It keeps waiting; restart it yourself if you'd rather."]
+
+
+def test_not_back_in_time_needs_attention_and_pauses_every_restart(stores):
+
+    store, _ = stores
+    settings = _settings(("media", "server"), ("nas", "server"))
+    first, box, sent = _waiting(store, "media"), Box(), []
+    second = _waiting(store, "nas", at=NOW + timedelta(minutes=1))
+
+    _tick(settings, NIGHT, stores, box, sent)
+    assert box.restarts() == ["media"]                                         # one machine at a time
+    assert store.get(second)["waiting"] == "media is restarting first"
+
+    box.down.add("media")
+    _tick(settings, NIGHT + timedelta(minutes=17), stores, box, sent)
+    assert store.get(first)["state"] == "needs_attention" and box.restarts() == ["media"]
+    assert sent[-1].startswith("media: didn't answer within 15 minutes of the restart at 03:00.")
+    assert store.get(second)["waiting"] == "paused: media needs attention"
+
+    _tick(settings, NIGHT + timedelta(minutes=30), stores, box, sent)
+    assert box.restarts() == ["media"]                                         # the pause holds
+
+    plan = jobs.plan(settings, {**_row(), "host": "media"}, store.open_for("media"))
+    assert "needs attention" in plan["blocked"]
+
+    assert jobs.resolve(store, first, "alex", NIGHT + timedelta(minutes=31)) == (True, None)
+    assert "Marked resolved by alex." in store.get(first)["message"] and store.get(first)["state"] == "done"
+    _tick(settings, NIGHT + timedelta(minutes=32), stores, box, sent)
+    assert box.restarts() == ["media", "nas"]
+    assert jobs.resolve(store, first, "alex", NIGHT)[0] is False
+
+
+def test_the_lanxang_host_goes_last(stores):
+
+    store, _ = stores
+    settings = _settings(("lanxang", "lanxang-host"), ("media", "server"))
+    _waiting(store, "lanxang")                                                 # approved first, still goes last
+    _waiting(store, "media", at=NOW + timedelta(minutes=1))
+
+    _tick(settings, NIGHT, stores, Box())
+    assert [j["host"] for j in store.open() if j["state"] == "restarting"] == ["media"]
+
+
+def test_the_lanxang_host_picks_its_job_up_after_its_own_restart(stores):
+
+    store, status = stores
+    settings = _settings(("lanxang", "lanxang-host"))
+    job_id, box = _waiting(store, "lanxang"), Box()
+    _tick(settings, NIGHT, stores, box)
+    assert store.get(job_id)["state"] == "restarting"
+
+    box.boot["lanxang"] = "boot-2"                       # Lanxang itself was down; a fresh process picks it up
+    jobs.tick(settings, NIGHT + timedelta(minutes=6), jobs.JobStore(), UpdateStore(), call=box, check=box.check,
+              send=lambda text: None)
+    assert store.get(job_id)["state"] == "done"
+    assert status.rows()["lanxang"]["payload"]["boot_id"] == "boot-2"
+
+
+def test_restart_needs_a_boot_id_to_go(stores):
+
+    store, _ = stores
+    job_id, box = _waiting(store), Box()
+    box.down.add("media")
+
+    _tick(_settings(), NIGHT, stores, box)
+
+    job = store.get(job_id)
+    assert job["state"] == "waiting_window" and box.restarts() == [] and "couldn't read its status" in job["waiting"]
+
+
+def test_gpu_driver_installs_in_the_window_then_restarts_straight_away(stores):
+
+    store, status = stores
+    status.save("media", "ssh", _row(("nvidia-driver-595-open",))["payload"], "", NOW)
+    job, error = jobs.approve(_settings(), "media", "admin", NOW, *stores)
+    assert error is None and job["in_window"]
+    box = Box()
+
+    _tick(_settings(), NOW, stores, box)
+    assert store.get(job["id"])["state"] == "waiting_window" and box.calls == []        # nothing installs by day
+
+    _tick(_settings(), NIGHT, stores, box)
+    assert store.get(job["id"])["state"] == "installing" and box.calls[-1] == ("media", "install", job["id"])
+
+    box.state, box.exit = "done", 0
+    _tick(_settings(), NIGHT + timedelta(minutes=20), stores, box)
+    assert store.get(job["id"])["state"] == "restarting" and box.restarts() == ["media"]
+
+
+def test_cancel_while_waiting(stores):
+
+    store, _ = stores
+    installed, not_yet = _waiting(store), _waiting(store, at=NOW + timedelta(minutes=1), in_window=True)
+
+    assert jobs.cancel(store, installed, NOW) == (True, None)
+    assert "the updates are installed" in store.get(installed)["message"] and store.get(installed)["restart_needed"]
+    assert jobs.cancel(store, not_yet, NOW) == (True, None)
+    assert store.get(not_yet)["message"] == "Cancelled before it started."
+
+    job_id = _waiting(store, at=NOW + timedelta(minutes=2))
+    _tick(_settings(), NIGHT, stores, Box())
+    assert jobs.cancel(store, job_id, NIGHT) == (False, "The restart was already sent.")
+
+
+def test_turned_off_while_waiting(stores):
+
+    store, _ = stores
+    job_id, box = _waiting(store), Box()
+
+    _tick(_settings(apply_on=False), NIGHT, stores, box)
+
+    job = store.get(job_id)
+    assert job["state"] == "cancelled" and "restart it when it suits you" in job["message"] and box.calls == []
+
+
+# --- the Lanxang-side idle rules
+
+
+def test_lanxang_side_rules_hold_the_restart(stores):
+
+    store, _ = stores
+    settings = _settings(("media", "server", ["jellyfin_streams"]))
+    job_id, box = _waiting(store), Box()
+
+    _tick(settings, NIGHT, stores, box, rules={"jellyfin_streams": lambda s, h: ["1 Jellyfin stream playing"]})
+
+    assert store.get(job_id)["waiting"] == "1 Jellyfin stream playing" and box.restarts() == []
+
+
+def test_jellyfin_rule(monkeypatch):
+
+    from lanxang import jellyfin
+
+    settings = _settings(("media", "server", ["jellyfin_streams"]))
+    host = settings.updates.hosts[0]
+    assert "isn't connected" in jobs._jellyfin_streams(settings, host)[0]
+
+    settings.jellyfin.enabled = True
+    monkeypatch.setattr(jellyfin, "get_sessions", lambda config, active_minutes: {"sessions": [
+        {"now_playing": "A film"}, {"now_playing": None}, {"now_playing": "A show"}]})
+    assert jobs._jellyfin_streams(settings, host) == ["2 Jellyfin streams playing"]
+
+    monkeypatch.setattr(jellyfin, "get_sessions", lambda config, active_minutes: {"sessions": []})
+    assert jobs._jellyfin_streams(settings, host) == []
+
+    def broken(config, active_minutes):
+        raise ConnectionError("refused")
+    monkeypatch.setattr(jellyfin, "get_sessions", broken)
+    assert jobs._jellyfin_streams(settings, host) == ["Jellyfin didn't answer (ConnectionError)"]
+
+
+def test_uptime_rule(isolated_cwd, temp_db):
+
+    from lanxang.monitoring.uptime import UptimeStore
+
+    settings = _settings(("media", "server", ["uptime_green"]))
+    settings.uptime.checks = [UptimeCheck(name="Jellyfin", target="http://192.0.2.10:8096/health"),
+                              UptimeCheck(name="SSH", target="192.0.2.10:22"),
+                              UptimeCheck(name="Elsewhere", target="192.0.2.99:22")]
+    uptime = UptimeStore()
+    uptime.save({"Jellyfin": (True, 12, ""), "SSH": (False, None, "refused"), "Elsewhere": (False, None, "")}, NOW)
+
+    assert jobs._uptime_green(settings, settings.updates.hosts[0], uptime) == ["uptime check SSH is down"]
+
+
+# --- Servers > Updates
+
+
+def test_page_shows_waiting_and_needs_attention(stores):
+
+    from lanxang.updates import overview
+    from lanxang.web.updates_page import render_updates_page
+
+    store, status = stores
+    settings = _settings(("media", "server"), ("nas", "server"))
+    for name in ("media", "nas"):
+        status.save(name, "ssh", _row()["payload"], "", NOW)
+    waiting = _waiting(store, "media")
+    store.move(waiting, ("waiting_window",), NIGHT, checked_at=NIGHT, waiting="GPU busy (87 %)", missed_nights=1,
+               message="1 update installed - it restarts in the next restart window (03:00-05:00) once it's idle.")
+    broken = store.create("nas", ["linux-image-x"], True, "admin", NOW)["id"]
+    store.move(broken, ("approved",), NIGHT, state="needs_attention", message="didn't answer within 15 minutes.")
+
+    html = render_updates_page(settings, overview(settings, NIGHT), store.recent(), NIGHT + timedelta(minutes=1))
+
+    assert "Waiting for its window" in html and "Last check: GPU busy (87 %)." in html
+    assert f'data-cancel="{waiting}">Cancel the restart</button>' in html and "Windows missed so far: 1." in html
+    assert f'data-resolve="{broken}">Mark resolved</button>' in html and "Needs attention" in html
+    assert f'data-follow="{waiting}"' not in html                           # waiting isn't polled every 4 s
+    assert "Mark resolved</b>" in html                                       # How installing works says how
+    assert "Restarts paused" in html and html.count(f'data-resolve="{broken}"') == 2     # the card and the table
+
+
+def test_resolve_route(stores, monkeypatch):
+
+    from lanxang.web import api
+
+    store, _ = stores
+    job_id = store.create("media", [], True, "admin", NOW)["id"]
+    store.move(job_id, ("approved",), NOW, state="needs_attention", message="didn't answer.")
+
+    status, data = api.handle("POST", "/api/updates/resolve", {"id": job_id}, user="alex")
+    assert status == 200 and store.get(job_id)["state"] == "done"
+    assert "Marked resolved by alex." in store.get(job_id)["message"]
+    assert api.handle("POST", "/api/updates/resolve", {"id": job_id})[0] == 400
+
+
+def test_gpu_driver_installed_but_status_unreadable_waits_without_blocking(stores):
+
+    store, status = stores
+    status.save("media", "ssh", _row(("nvidia-driver-595-open",))["payload"], "", NOW)
+    job, _ = jobs.approve(_settings(), "media", "admin", NOW, *stores)
+    box = Box()
+    _tick(_settings(), NIGHT, stores, box)
+    box.state, box.exit = "done", 0
+    box.down.add("media")
+
+    _tick(_settings(), NIGHT + timedelta(minutes=20), stores, box)
+
+    current = store.get(job["id"])
+    assert current["state"] == "waiting_window" and not current["in_window"] and current["restart_needed"]
+    assert box.restarts() == []

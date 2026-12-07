@@ -1,7 +1,8 @@
 """
 /updates (Servers > Updates): one card per machine - is it up to date, what's waiting, does it need a restart - with
-an Install updates button that opens the plan (what will be installed, whether a restart follows) and an Approve
-button. Below: recent installs with their live log. Nothing installs without Approve; see lanxang.updates.jobs.
+an Install updates button that opens the plan (what will be installed, whether and when a restart follows) and an
+Approve button. Below: recent installs with their live log, Cancel while nothing was sent, and Mark resolved for a
+machine that didn't come back. Nothing installs or restarts without Approve; see lanxang.updates.jobs.
 """
 
 from datetime import datetime
@@ -10,13 +11,16 @@ from urllib.parse import parse_qs
 from lanxang.clock import utcnow
 from lanxang.config.loader import load_config
 from lanxang.web.blocks import status_hero
+from lanxang.updates.jobs import CANCELLABLE
 from lanxang.web.render import _esc, ask_chips, plural, render_page, when
 
 CHIPS = ("Which machines need updates?", "Does anything need a restart?")
 AUTO_WORDS = {"full": "on", "security": "security fixes only", "off": "off"}
 COMMANDS = {"apt": "apt-get upgrade", "proxmox": "apt-get full-upgrade (what Proxmox VE asks for)", "dnf": "dnf upgrade"}
-STATE_WORDS = {"approved": "Starting", "installing": "Installing", "done": "Done", "failed": "Failed",
+STATE_WORDS = {"approved": "Starting", "installing": "Installing", "waiting_window": "Waiting for its window",
+               "restarting": "Restarting", "needs_attention": "Needs attention", "done": "Done", "failed": "Failed",
                "cancelled": "Cancelled"}
+LIVE = ("approved", "installing", "restarting")          # the page follows these every few seconds
 
 STYLE = """<style>
 .u-top { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 16px; }
@@ -67,6 +71,7 @@ document.addEventListener("click", function (event) {
   if (b.dataset.hide) { document.getElementById(b.dataset.hide).hidden = true; return; }
   if (b.dataset.approve) { post("/api/updates/install", {host: b.dataset.approve}, b, "Starting..."); return; }
   if (b.dataset.cancel) { post("/api/updates/cancel", {id: b.dataset.cancel}, b, "Cancelling..."); return; }
+  if (b.dataset.resolve) { post("/api/updates/resolve", {id: b.dataset.resolve}, b, "Saving..."); return; }
   if (b.id === "u-refresh") { post("/api/updates/refresh", {}, b, "Checking every machine..."); }
 });
 var open = Array.prototype.slice.call(document.querySelectorAll("[data-follow]"));
@@ -78,7 +83,7 @@ function follow() {
         if (!job) return false;
         row.querySelector(".u-message").textContent = job.message || "";
         var log = row.querySelector("pre"); if (log && job.log) { log.textContent = job.log; log.scrollTop = log.scrollHeight; }
-        return job.state !== "approved" && job.state !== "installing";
+        return ["approved", "installing", "restarting"].indexOf(job.state) < 0;
       }).catch(function () { return false; });
   })).then(function (ended) { if (ended.some(Boolean)) location.reload(); else setTimeout(follow, 4000); });
 }
@@ -102,8 +107,10 @@ def _status(row, job):
     """(card level, pill text): what one machine needs, in a few words."""
 
     payload, state = row["payload"], row["state"]
+    if job and job["state"] == "needs_attention":
+        return "bad", "Needs attention"
     if job:
-        return "busy", STATE_WORDS[job["state"]] + "..."
+        return "busy", STATE_WORDS[job["state"]] + ("" if job["state"] == "waiting_window" else "...")
     if row["error"] and not payload:
         return "bad", "Couldn't check"
     if payload.get("package_manager") == "unsupported":
@@ -137,7 +144,7 @@ def _plan_html(plan, payload, anchor):
     return (f'<div class="uplan" id="{anchor}" hidden><h4>Install {plural(count, "update")} on {_esc(plan["host"])}?</h4>'
             "<ul>" + "".join(f"<li>{_esc(item)}</li>" for item in items) + "</ul>"
             f'<div class="u-actions"><button class="primary" type="button" data-approve="{_esc(plan["host"])}">'
-            f'Approve and install</button><button class="secondary" type="button" data-hide="{anchor}">Not now</button>'
+            f'{"Approve - install in the window" if plan["in_window"] else "Approve and install"}</button><button class="secondary" type="button" data-hide="{anchor}">Not now</button>'
             "</div></div>")
 
 
@@ -168,8 +175,12 @@ def _card(row, plan, job, now, number):
 
     anchor = f"plan-{number}"
     if job:
-        actions = (f'<span class="why">Approved by {_esc(job["approved_by"] or "someone")} {when(job["approved_at"], now)}'
-                   ' - follow it under Recent installs.</span>')
+        waiting = (f' Last check: {_esc(job["waiting"])}.' if job["state"] == "waiting_window" and job["waiting"]
+                   else "")
+        actions = (f'<span class="why">{_esc(job["message"])}{waiting} Approved by '
+                   f'{_esc(job["approved_by"] or "someone")} {when(job["approved_at"], now)} - see Recent installs.</span>'
+                   + (f'<button class="secondary sm" type="button" data-resolve="{_esc(job["id"])}">Mark resolved'
+                      "</button>" if job["state"] == "needs_attention" else ""))
         plan_html = ""
     elif plan["can_install"]:
         actions = (f'<button class="primary" type="button" data-show="{anchor}" aria-controls="{anchor}">'
@@ -222,18 +233,28 @@ def _jobs_html(jobs, now):
         return ""
     rows = []
     for job in jobs:
-        live = job["state"] in ("approved", "installing")
-        level = {"done": "warn" if job["restart_needed"] else "ok", "failed": "bad", "cancelled": "off"}.get(job["state"], "busy")
-        label = "Done - restart needed" if job["state"] == "done" and job["restart_needed"] else STATE_WORDS[job["state"]]
-        cancel = (f' <button class="secondary sm" type="button" data-cancel="{_esc(job["id"])}">Cancel</button>'
-                  if job["state"] == "approved" else "")
+        live = job["state"] in LIVE
+        level = {"done": "warn" if job["restart_needed"] else "ok", "failed": "bad", "needs_attention": "bad",
+                 "cancelled": "off"}.get(job["state"], "busy")
+        label = ("Done - restart needed" if job["state"] in ("done", "cancelled") and job["restart_needed"]
+                 else STATE_WORDS[job["state"]])
+        cancel = (f' <button class="secondary sm" type="button" data-cancel="{_esc(job["id"])}">'
+                  f'{"Cancel the restart" if job["state"] == "waiting_window" and not job["in_window"] else "Cancel"}'
+                  "</button>" if job["state"] in CANCELLABLE else
+                  f' <button class="secondary sm" type="button" data-resolve="{_esc(job["id"])}">Mark resolved</button>'
+                  if job["state"] == "needs_attention" else "")
+        details = ""
+        if job["state"] == "waiting_window" and job["checked_at"] and job["waiting"]:
+            details += f'<div class="why">Last check {when(job["checked_at"], now)}: {_esc(job["waiting"])}.</div>'
+        if job["state"] == "waiting_window" and job["missed_nights"]:
+            details += f'<div class="why">Windows missed so far: {job["missed_nights"]}.</div>'
         log = (f'<details{" open" if live else ""}><summary>Log</summary><pre>{_esc(job["log"])}</pre></details>'
                if job["log"] or live else "")
         follow = f' data-follow="{_esc(job["id"])}"' if live else ""
         rows.append(f'<tr{follow}>'
                     f'<td data-label="Machine"><strong>{_esc(job["host"])}</strong></td>'
                     f'<td data-label="Result"><span class="pill {level}">{_esc(label)}</span>{cancel}'
-                    f'<div class="u-message">{_esc(job["message"])}</div>{log}</td>'
+                    f'<div class="u-message">{_esc(job["message"])}</div>{details}{log}</td>'
                     f'<td data-label="Updates">{len(job["packages"])}</td>'
                     f'<td data-label="Approved">{_esc(job["approved_by"] or "-")}, {when(job["approved_at"], now)}</td></tr>')
     return ('<h2>Recent installs</h2><div class="table-wrap"><table class="ujobs stack"><thead><tr><th>Machine</th>'
@@ -243,10 +264,10 @@ def _jobs_html(jobs, now):
 def render_updates_page(settings, rows, jobs, now=None):
     """rows: lanxang.updates.overview(); jobs: JobStore().recent()."""
 
-    from lanxang.updates.jobs import plan
+    from lanxang.updates.jobs import OPEN, plan
 
     now = now or utcnow()
-    open_jobs = {job["host"]: job for job in reversed(jobs) if job["state"] in ("approved", "installing")}
+    open_jobs = {job["host"]: job for job in reversed(jobs) if job["state"] in OPEN}
     order = {"bad": 0, "busy": 1, "warn": 2, "off": 3, "ok": 4}
     rows = sorted(rows, key=lambda r: (order[_status(r, open_jobs.get(r["host"]))[0]], r["host"].lower()))
     cards = "".join(_card(row, plan(settings, row, open_jobs.get(row["host"])), open_jobs.get(row["host"]), now, i)
@@ -256,14 +277,23 @@ def render_updates_page(settings, rows, jobs, now=None):
            "<li>Nothing is installed until you press <b>Approve and install</b> on a machine.</li>"
            "<li>Lanxang reaches each machine with a key that can only run one small script: install updates, report "
            "back, revoke itself. It can't run anything else.</li>"
-           "<li>Lanxang doesn't restart machines yet. When an install needs a restart, the card says so; restart it "
-           "when it suits you.</li>"
+           "<li>When an install needs a restart, Lanxang waits for the machine's restart window "
+           f"(default {_esc(settings.updates.apply.window)}) and restarts it only when it's idle: nothing installing, "
+           "no backup running, the GPU not busy, nobody signed in at its screen - and any rule you added, like no "
+           "Jellyfin streams. One machine at a time; the Lanxang machine last.</li>"
+           "<li>Afterwards it checks the machine came back. If it didn't, it tells you and restarts nothing else "
+           "until you press <b>Mark resolved</b>. Workstations are never restarted.</li>"
+           "<li>A GPU driver installs in the window too, right before the restart: until a restart the GPU won't "
+           "start new work.</li>"
            "<li>Add machines, or allow installs on them, on the <a href=\"/settings#updates\">Setup page</a>.</li>"
            "</ul></details>") if settings.updates.enabled else ""
     body = (STYLE + _hero(rows, settings)
             + ('<div class="u-top"><button class="secondary" type="button" id="u-refresh">Check now</button>'
                + ("" if installs else '<span class="why muted">Installing from here is off - '
-                  '<a href="/settings#updates">turn it on in Setup</a>.</span>') + "</div>"
+                  '<a href="/settings#updates">turn it on in Setup</a>.</span>')
+               + "".join(f'<span class="pill bad">Restarts paused</span><span class="why">{_esc(job["host"])} didn\'t '
+                         "come back after its restart - Mark resolved on it once you've looked.</span>"
+                         for job in jobs[:50] if job["state"] == "needs_attention")[:2000] + "</div>"
                if settings.updates.enabled else "")
             + '<p id="u-msg" role="status"></p>' + how
             + (ask_chips(CHIPS) if rows else "")
@@ -285,7 +315,8 @@ def get(path, query):
         job = store.get((params.get("id") or [""])[0])
         if job is None:
             return 404, {"error": "no such job"}
-        if job["state"] in ("approved", "installing"):        # the page follows it live: one step now
+        if job["state"] in ("approved", "installing"):        # the page follows it live: one step now (scan
+                                                                # follows a restart, once a minute)
             from lanxang.updates import UpdateStore
             job = advance(load_config(), job, utcnow(), store, UpdateStore())
         return 200, {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in job.items()}
@@ -295,12 +326,13 @@ def get(path, query):
 def handle_post(path, body, user=""):
 
     from lanxang.updates import UpdateStore
-    from lanxang.updates.jobs import JobStore, advance, approve, cancel
+    from lanxang.updates.jobs import JobStore, advance, approve, cancel, resolve
 
     body = body if isinstance(body, dict) else {}
     now, store = utcnow(), JobStore()
-    if path == "/api/updates/cancel":
-        ok, error = cancel(store, str(body.get("id") or ""), now)
+    if path in ("/api/updates/cancel", "/api/updates/resolve"):
+        job_id = str(body.get("id") or "")
+        ok, error = cancel(store, job_id, now) if path.endswith("cancel") else resolve(store, job_id, user or "web", now)
         return (200, {"ok": True}) if ok else (400, {"error": error})
 
     settings, status = load_config(), UpdateStore()

@@ -6,11 +6,18 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- Updates: restart windows. When an approved install leaves a machine needing a restart, Lanxang restarts it in its
+  window (`updates.apply.window`, default 03:00-05:00), only when it's idle - no install or backup running, the GPU
+  not busy, nobody at its screen, plus optional `jellyfin_streams` and `uptime_green` rules - one machine at a time
+  and the Lanxang machine last. It counts the restart done when the machine answers with a new boot id; if it doesn't
+  come back within `come_back_minutes`, the job needs attention and no other machine is restarted until you **Mark
+  resolved**. Missed windows are counted, with one message after `missed_nights_alert`. A GPU driver update now
+  installs in the window, right before the restart. Workstations are still never restarted.
+- `lanxang-update-status` reports the boot id (`boot_id`); install the script again before Lanxang restarts a machine.
 - Servers → Updates, a page of its own: one card per machine (up to date, updates waiting, security fixes, restart
   needed, couldn't check), what's waiting by name, **Check now**, and - on machines set up for it - **Install
   updates** with a plain-language plan and **Approve and install**. Recent installs show the live log, who approved
-  each one and how it ended, with one message at the end. lanxang-scan follows installs every minute. No restarts
-  yet: an install that needs one ends "restart needed". Servers → Overview keeps a one-line Updates summary.
+  each one and how it ended, with one message at the end. lanxang-scan follows installs every minute. Servers → Overview keeps a one-line Updates summary.
 - `lanxang-update-status` reports the waiting packages by name (`packages`); install the script again to see them.
 - Updates: the setup for installing updates from Lanxang (the install button, restart windows and checks after a
   restart follow). A machine gets a role on Setup → Updates and is set up once - with the command the card shows, or

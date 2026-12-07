@@ -1,4 +1,4 @@
-"""Installing updates, part 2: the plan shown before Approve, and the install jobs (no restarts yet)."""
+"""Installing updates: the plan shown before Approve, the install jobs, restart windows, idle checks and restarts."""
 
 from datetime import datetime, timedelta
 
@@ -22,7 +22,7 @@ def _row(packages=("bash", "openssl"), security=1, reboot=False):
 
     return {"host": "media", "source": "ssh", "error": "", "payload": {
         "package_manager": "apt", "pending": len(packages), "security": security, "packages": list(packages),
-        "reboot_required": reboot, "reboot_packages": []}}
+        "reboot_required": reboot, "reboot_packages": [], "boot_id": "boot-1"}}
 
 
 # --- the plan
@@ -41,6 +41,8 @@ def test_plan_ready_to_install():
     (_settings(role=None), _row(), "isn't set up"),
     (_settings(), _row(packages=()), "up to date"),
     (_settings(), {**_row(), "payload": {**_row()["payload"], "packages": []}}, "run the setup command"),   # old script
+    (_settings(), {**_row(reboot=True), "payload": {**_row(reboot=True)["payload"], "boot_id": None}},
+     "run the setup command"),            # a restart is coming, but it can't tell when it has happened
     (_settings(), {**_row(), "host": "Home Assistant", "source": "homeassistant"}, "Home Assistant"),
 ])
 def test_plan_says_why_it_cannot_install(settings, row, words):
@@ -62,16 +64,19 @@ def test_plan_sees_a_restart_coming(packages, reboot, why):
     plan = jobs.plan(_settings(), _row(packages, reboot=reboot))
 
     assert plan["restart"] and any(why in reason for reason in plan["restart_why"]) and plan["can_install"]
+    assert not plan["in_window"] and "next restart window (03:00-05:00)" in plan["notes"][0]
 
 
-def test_gpu_driver_waits_for_a_restart_window_except_on_a_workstation():
+def test_gpu_driver_installs_in_the_window_except_on_a_workstation():
 
     driver = ("nvidia-driver-595-open", "libnvidia-gl-595")
     server = jobs.plan(_settings(), _row(driver))
-    assert server["gpu_driver"] and not server["can_install"] and "GPU driver" in server["blocked"]
+    assert server["gpu_driver"] and server["can_install"] and server["in_window"]
+    assert "installs in the restart window (03:00-05:00)" in server["notes"][0]
 
     workstation = jobs.plan(_settings(role="workstation"), _row(driver))
-    assert workstation["can_install"] and any("GPU" in note for note in workstation["notes"])
+    assert workstation["can_install"] and not workstation["in_window"]
+    assert any("GPU" in note for note in workstation["notes"])
 
 
 def test_an_open_job_blocks_a_second_one(isolated_cwd, temp_db):
@@ -159,20 +164,25 @@ def test_full_run_install_to_done(stores):
     assert len(machine.calls) == 3 and len(sent) == 1
 
 
-def test_done_but_restart_needed(stores):
+@pytest.mark.parametrize("role, state, words", [
+    ("server", "waiting_window", "it restarts in the next restart window (03:00-05:00) once it's idle (linux-image-x)."),
+    ("workstation", "done", "it needs a restart to finish (linux-image-x)."),
+])
+def test_done_but_restart_needed(stores, role, state, words):
 
     job_store, status = stores
-    job = _approve(stores)
+    job = _approve(stores, _settings(role=role))
     machine, sent = Machine(state="done", exit_=0), []
     after = {**_row()["payload"], "pending": 0, "reboot_required": True, "reboot_packages": ["linux-image-x"]}
 
     for minute in (0, 1):
-        jobs.tick(_settings(), NOW + timedelta(minutes=minute), job_store, status, call=machine,
+        jobs.tick(_settings(role=role), NOW + timedelta(minutes=minute), job_store, status, call=machine,
                   check=lambda host: (after, None), send=sent.append)
 
     current = job_store.get(job["id"])
-    assert current["state"] == "done" and current["restart_needed"] is True
-    assert sent == ["media: 2 updates installed - it needs a restart to finish (linux-image-x)."]
+    assert current["state"] == state and current["restart_needed"] is True
+    assert sent == [f"media: 2 updates installed - {words}"]
+    assert ("media", "restart", None) not in machine.calls                   # 14:00 is outside the window
 
 
 @pytest.mark.parametrize("machine, words", [
@@ -284,7 +294,7 @@ def test_page_shows_install_and_the_plan(stores):
     assert 'data-approve=' not in html and "Set up installs" in html
 
 
-def test_page_gpu_driver_explains_why_not(stores):
+def test_page_gpu_driver_plan_says_it_waits_for_the_window(stores):
 
     from lanxang.updates import overview
     from lanxang.web.updates_page import render_updates_page
@@ -293,7 +303,7 @@ def test_page_gpu_driver_explains_why_not(stores):
     status.save("media", "ssh", _row(("nvidia-driver-595-open",))["payload"], "", NOW)
     html = render_updates_page(_settings(), overview(_settings(), NOW), [], NOW)
 
-    assert "data-approve=" not in html and "Includes a GPU driver update: it must go in right before a restart" in html
+    assert 'data-approve="media"' in html and "installs in the restart window (03:00-05:00)" in html
 
 
 def test_routes_install_follow_and_cancel(stores, monkeypatch):

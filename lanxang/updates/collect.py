@@ -184,6 +184,7 @@ def parse(text):
         "auto_updates": data.get("auto_updates") if data.get("auto_updates") in AUTO else None,
         "cache_age_hours": _int(data.get("cache_age_hours")),
         "running_kernel": _text(data.get("running_kernel")),
+        "boot_id": _text(data.get("boot_id"), 40),          # changes on every restart (scripts before 2.2: None)
         "newest_kernel": _text(data.get("newest_kernel")),
         "hardware": parse_hardware(data.get("hardware")),
         "ports": parse_ports(data.get("ports")),
