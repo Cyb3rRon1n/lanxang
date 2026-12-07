@@ -505,6 +505,7 @@ def test_updates_page_cards(isolated_cwd, temp_db):
     assert "auto-updates: security fixes only" in html and "restart needed</span> for kernel" in html
     assert "Home Assistant Core 2026.11.3 → 2026.11.4" in html
     assert "Installing from here is off" in html and 'data-approve=' not in html             # no apply: no button
+    assert "Installing updates is turned off" not in html                                   # not on every card
     assert "/api/updates/refresh" in html and "Which machines need updates?" in html
     assert 'href="/updates" aria-current="page"' in html                                   # Servers > Updates tab
 
