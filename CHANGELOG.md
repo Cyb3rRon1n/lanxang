@@ -5,6 +5,11 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Changed
+- Home → Host health: a stopped Proxmox guest that isn't set to start at boot is listed as **Off** instead of a
+  problem (an old copy kept for a while, a spare). Lanxang reads start-at-boot only for stopped guests, with the
+  VM.Audit permission it already needs; when it can't read it, the guest counts as stopped, as before.
+
 ### Fixed
 - Wired map: a Proxmox (or other VM) host on a UniFi switch port with three or more guests showed as an
   unmanaged switch. Guest MACs no longer count toward that, as on SNMP ports, so the host and its guests show as one box.

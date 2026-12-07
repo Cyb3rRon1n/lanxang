@@ -233,6 +233,8 @@ Every lanxang-scan pass (`lanxang sample`) checks the machine lanxang runs on an
 
 **Containers that sleep on purpose are not problems.** One that stopped cleanly (exit code 0), such as a game room an idle timer shuts down, shows as *Asleep* on the home page and never alerts. For an app that sleeps but exits with an error code, add the label `lanxang.on-demand=true`. The `/api/summary` tile data counts them as `containers_asleep`.
 
+**Proxmox guests that are off on purpose are not problems either.** A stopped VM or container that isn't set to start at boot (*Start at boot* off in Proxmox) shows as *Off* under its host on the home page; one that is set to start at boot and is stopped still counts as a problem. Lanxang reads that setting only for stopped guests, with the `VM.Audit` permission it already uses.
+
 ### Disk health (Proxmox)
 
 With Proxmox set up, every `lanxang proxmox scan` (every 15 minutes in lanxang-scan) also reads each node's disks: the SMART result, how much life an SSD has left, its temperature and its bad-sector count (reallocated, pending and uncorrectable sectors; media errors on NVMe). Home's Storage & RAID card gets one line per node (*13 disks · all healthy · warmest 48°C · lowest life left 92%*) and a line for each disk with a problem. One alert when a disk fails its SMART check, runs hot, or is nearly worn out, and one when that clears. Bad sectors alert each time the count goes **up**; a disk that has carried a few for years without change is fine. Needs nothing beyond the PVEAuditor token.

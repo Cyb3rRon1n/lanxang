@@ -142,6 +142,7 @@ def test_discover_resources_maps_vm_and_container_fields():
         "maxdisk": 34359738368,
         "uptime": 12345,
         "template": False,
+        "onboot": None,
     }
 
     assert guests[1]["vmid"] == 101
@@ -150,6 +151,36 @@ def test_discover_resources_maps_vm_and_container_fields():
     assert guests[1]["cpu"] is None
 
     fake_client.cluster.resources.get.assert_called_once_with(type="vm")
+
+
+def test_discover_resources_reads_start_at_boot_for_stopped_guests_only():
+
+    fake_client = MagicMock()
+    fake_client.cluster.resources.get.return_value = [
+        {"vmid": 100, "name": "web", "node": "pve1", "type": "qemu", "status": "running"},
+        {"vmid": 101, "name": "parked", "node": "pve1", "type": "qemu", "status": "stopped"},
+        {"vmid": 102, "name": "db", "node": "pve1", "type": "lxc", "status": "stopped"},
+        {"vmid": 103, "name": "denied", "node": "pve1", "type": "qemu", "status": "stopped"},
+        {"vmid": 9000, "name": "tpl", "node": "pve1", "type": "qemu", "status": "stopped", "template": 1},
+    ]
+    configs = {("qemu", 101): {"name": "parked"}, ("lxc", 102): {"onboot": 1}}
+
+    def guest(kind):
+        def by_vmid(vmid):
+            if (kind, vmid) not in configs:
+                raise PermissionError("403 Forbidden")
+            api = MagicMock()
+            api.config.get.return_value = configs[(kind, vmid)]
+            return api
+        return by_vmid
+
+    fake_client.nodes.return_value.qemu.side_effect = guest("qemu")
+    fake_client.nodes.return_value.lxc.side_effect = guest("lxc")
+
+    onboot = {g["name"]: g["onboot"] for g in discover_resources(fake_client)}
+
+    # Proxmox leaves onboot out when it is off; a config Lanxang can't read stays unknown.
+    assert onboot == {"web": None, "parked": False, "db": True, "denied": None, "tpl": None}
 
 
 def test_discover_node_storage_maps_fields_and_degrades_per_lookup():
