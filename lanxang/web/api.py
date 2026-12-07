@@ -87,7 +87,7 @@ def _get(path, query=""):
         from lanxang.web.advisor_page import get
         return get(query)
 
-    if path in ("/api/updates/plan", "/api/updates/job"):
+    if path in ("/api/updates/plan", "/api/updates/job", "/api/updates/add"):
         from lanxang.web.updates_page import get
         return get(path, query)
 
@@ -224,7 +224,7 @@ def handle(method, path, body=None, user=""):
             return _wiring_refresh()
         if path == "/api/updates/refresh":
             return _updates_refresh()
-        if path in ("/api/updates/install", "/api/updates/cancel", "/api/updates/resolve"):
+        if path in ("/api/updates/install", "/api/updates/cancel", "/api/updates/resolve", "/api/updates/add"):
             from lanxang.web.updates_page import handle_post
             return handle_post(path, body, user)
         if path.startswith("/api/uptime/"):

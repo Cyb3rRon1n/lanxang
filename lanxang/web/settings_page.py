@@ -145,8 +145,9 @@ CARDS = {
     "speedtest": ("Internet speed test", "Once a day at 04:00 (your alert time zone), measures download, upload and "
                   "ping against Cloudflare's public speed test and shows the result on Home. Uses about 260 MB each "
                   "time; nothing about you is sent. Test runs one now (a few seconds).", []),
-    "updates": ("Updates (Linux machines)", "Shows which machines have updates and security fixes waiting, need a "
-                "restart, or don't update themselves (Hosts page > Updates), and alerts when that lasts. Lanxang "
+    "updates": ("Updates (Linux machines)", "The easiest way to add a machine is Servers > Updates > Add a machine. "
+                "Shows which machines have updates and security fixes waiting, need a "
+                "restart, or don't update themselves (Servers > Updates), and alerts when that lasts. Lanxang "
                 "connects over SSH with its own key, which the machine pins to one read-only script - it can run "
                 "nothing else and needs no root. To let Lanxang install updates too (each time only after you "
                 "approve), pick a role: the setup then adds a second key pinned to one root-owned script that can "

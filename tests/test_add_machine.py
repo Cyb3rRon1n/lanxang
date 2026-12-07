@@ -1,0 +1,170 @@
+"""Servers > Updates > Add a machine: the form's checks, the steps and their log, nothing saved on a failure, the
+password never shown."""
+
+import pytest
+
+from lanxang.web.add_machine import READ_ONLY, AddMachine
+
+SECRET = "hunter2-secret"
+STATUS = {"os": "Ubuntu 26.04 LTS", "package_manager": "apt", "pending": 3, "security": 1}
+
+
+class Now:
+    """Runs the thread's target straight away, so a test sees the finished log."""
+
+    def __init__(self, target, args, daemon):
+        self.target, self.args = target, args
+
+    def start(self):
+        self.target(*self.args)
+
+
+def _adder(**overrides):
+
+    calls = {"install": [], "save": [], "status": []}
+
+    def install(host, port, admin_user, password, write, on_line):
+        calls["install"].append((host, port, admin_user, password, write))
+        on_line("Reading package lists...")
+        on_line(f"sudo: {password}: something echoed it")
+        return True, "lanxang setup: read-only access ready on box"
+
+    parts = {"thread_factory": Now, "connect": lambda host, port: (True, None), "install": install,
+             "check": lambda host: (STATUS, None), "pinned": lambda host: (True, "install updates: ready"),
+             "save": lambda form: calls["save"].append(form),
+             "status_save": lambda name, payload, now: calls["status"].append(name), "locked": lambda: False}
+    parts.update(overrides)
+    return AddMachine(**parts), calls
+
+
+FORM = {"name": "media", "host": "192.0.2.10", "role": "server", "method": "password", "admin_user": "admin",
+        "admin_password": SECRET}
+
+
+def test_adds_a_machine_step_by_step():
+
+    adder, calls = _adder()
+
+    assert adder.start(FORM) == (True, None)
+
+    state = adder.state()
+    assert state["ok"] is True and not state["running"] and state["finished_at"]
+    kinds = [line["kind"] for line in state["lines"]]
+    assert kinds == ["step", "ok", "step", "out", "out", "ok", "step", "ok", "step", "ok", "step", "ok"]
+    text = "\n".join(line["text"] for line in state["lines"])
+    assert "Ubuntu 26.04 LTS answered: 3 updates waiting, 1 security." in text
+    assert "media is added and can install updates (server)." in text
+    assert SECRET not in text and "sudo: •••: something echoed it" in text
+    assert calls["install"] == [("192.0.2.10", 22, "admin", SECRET, True)]
+    assert calls["save"] == [{"name": "media", "host": "192.0.2.10", "port": "22", "role": "server",
+                              "method": "password", "admin_user": "admin", "user": "lanxang-updates"}]
+    assert calls["status"] == ["media"]                                    # its card shows straight away
+
+
+def test_show_only_with_the_pasted_command():
+
+    adder, calls = _adder()
+
+    adder.start({"name": "nas", "host": "192.0.2.11", "role": READ_ONLY, "method": "command", "port": "2222"})
+
+    state = adder.state()
+    assert state["ok"] and calls["install"] == []                         # nothing signs in: the owner ran setup
+    assert "Using the setup command you ran" in state["lines"][2]["text"]
+    assert not any("install key" in line["text"] for line in state["lines"])
+    assert state["lines"][-1]["text"] == "nas is added (shows updates only). Its card is on this page."
+
+
+@pytest.mark.parametrize("overrides, words", [
+    ({"connect": lambda host, port: (False, "Connection refused")}, "Nothing answered on 192.0.2.10:22"),
+    ({"install": lambda *args: (False, "sudo refused the password")}, "The setup didn't finish: sudo refused"),
+    ({"check": lambda host: (None, "Permission denied (publickey)")}, "Couldn't read it: Permission denied"),
+    ({"pinned": lambda host: (False, "install updates: refused the request")}, "Nothing was saved"),
+    ({"check": lambda host: 1 / 0}, "Something went wrong: ZeroDivisionError"),
+])
+def test_a_failed_step_stops_and_saves_nothing(overrides, words):
+
+    adder, calls = _adder(**overrides)
+
+    adder.start(FORM)
+
+    state = adder.state()
+    assert state["ok"] is False and not state["running"] and words in state["lines"][-1]["text"]
+    assert calls["save"] == [] and calls["status"] == []
+
+
+def test_the_pasted_command_failing_says_what_to_do():
+
+    adder, _ = _adder(check=lambda host: (None, "Permission denied (publickey)"))
+
+    adder.start({**FORM, "method": "command"})
+
+    assert "Run it again, then press Add machine." in adder.state()["lines"][-1]["text"]
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"name": ""}, "name"),
+    ({"host": ""}, "address"),
+    ({"host": "-oProxyCommand=x"}, "address looks wrong"),
+    ({"host": "192.0.2.10 extra"}, "address looks wrong"),
+    ({"port": "ssh"}, "port"),
+    ({"role": "root"}, "Pick what Lanxang may do"),
+    ({"method": "telnet"}, "Pick how Lanxang gets in"),
+    ({"admin_password": ""}, "admin user and its password"),
+])
+def test_form_checks(change, words):
+
+    adder, calls = _adder()
+
+    ok, error = adder.start({**FORM, **change})
+
+    assert not ok and words in error and adder.state()["lines"] == [] and calls["install"] == []
+
+
+def test_machines_from_the_config_file_and_one_at_a_time():
+
+    adder, _ = _adder(locked=lambda: True)
+    ok, error = adder.start(FORM)
+    assert not ok and "lanxang.yaml" in error
+
+    class Later(Now):
+        def start(self):
+            pass                                                           # still running
+
+    adder, _ = _adder(thread_factory=Later)
+    assert adder.start(FORM) == (True, None)
+    assert adder.start({**FORM, "name": "other"}) == (False, "Already adding media - wait for it to finish.")
+    assert SECRET not in str(adder.state())
+
+
+# --- on the page
+
+
+def test_page_has_the_form_and_both_commands(isolated_cwd, temp_db):
+
+    from lanxang.config.models import LanxangConfig
+    from lanxang.web.updates_page import render_updates_page
+
+    html = render_updates_page(LanxangConfig(), [], [])
+
+    assert 'data-show="u-add"' in html and ">Add a machine</button>" in html and 'id="u-add-form"' in html
+    assert html.count('name="role"') == 5 and 'value="server" checked' in html
+    assert 'name="admin_password" type="password"' in html and "never stored" in html
+    assert 'data-for="read"' in html and 'data-for="install"' in html and "--apply-key" in html
+    assert "lanxang.yaml" not in html                                       # nothing locked here
+    assert 'role="log"' in html
+
+
+def test_routes_start_and_read_the_log(isolated_cwd, temp_db, monkeypatch):
+
+    from lanxang.web import add_machine, api
+
+    adder, calls = _adder()
+    monkeypatch.setattr(add_machine, "ADD", adder)
+
+    status, data = api.handle("POST", "/api/updates/add", FORM)
+    assert status == 200 and data == {"ok": True}
+    status, state = api.handle("GET", "/api/updates/add")
+    assert status == 200 and state["ok"] is True and SECRET not in str(state)
+
+    status, data = api.handle("POST", "/api/updates/add", {**FORM, "name": ""})
+    assert status == 400 and "name" in data["error"]

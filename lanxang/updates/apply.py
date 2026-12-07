@@ -120,9 +120,11 @@ def setup_bundle(read_key, write_key, tools):
     return "\n".join(parts) + "\n"
 
 
-def install_with_password(address, port, admin_user, password, read_key, write_key, run=subprocess.run, tools=None):
+def install_with_password(address, port, admin_user, password, read_key, write_key, run=subprocess.run, tools=None,
+                          on_line=None):
     """(ok, message): run the setup on a machine once, signing in as an admin with a password (or a key the admin
-    user already accepts). The password is used for this one connection and kept nowhere."""
+    user already accepts). The password is used for this one connection and kept nowhere. on_line, when given, gets
+    what the machine printed, line by line, with the password scrubbed out."""
 
     if not str(admin_user or "").strip():
         return False, "Enter the admin user."
@@ -158,6 +160,10 @@ def install_with_password(address, port, admin_user, password, read_key, write_k
     finally:
         helper.unlink(missing_ok=True)
         folder.rmdir()
+    if on_line:
+        for line in ((result.stdout or "") + "\n" + (result.stderr or "")).splitlines()[-200:]:
+            if line.strip() and not line.startswith("Warning: Permanently added"):     # ssh's first-visit note
+                on_line(scrub(line)[:300])
     said = [line for line in (result.stdout or "").splitlines() if line.startswith("lanxang setup:")]
     if result.returncode != 0:
         reason = ((result.stderr or "").strip().splitlines() or [f"ssh exited {result.returncode}"])[-1]
