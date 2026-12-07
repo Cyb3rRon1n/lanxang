@@ -446,7 +446,8 @@ def _known_machines(settings, devices=None, open_ports=None):
     from urllib.parse import urlparse
 
     taken = {h["host"] for h in listed} | {h["name"].lower() for h in listed}
-    taken.add(urlparse(settings.homeassistant.url).hostname)   # Home Assistant has its own card
+    ha = urlparse(settings.homeassistant.url).hostname or ""   # Home Assistant has its own card
+    taken |= {ha, ha.split(".")[0]}                             # by address, or by name (homeassistant.lan)
     found = []
     for device in devices:
         ip, kind = device.get("ip"), device.get("kind")
