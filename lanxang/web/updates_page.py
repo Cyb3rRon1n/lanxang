@@ -178,7 +178,8 @@ def _card(row, plan, job, now, number):
     else:
         blocked = plan["blocked"] or ""
         setup = "isn't set up" in blocked
-        quiet = blocked.startswith("Nothing to install") or (blocked.startswith("Home Assistant") and not names)
+        quiet = (blocked.startswith(("Nothing to install", "Installing updates is turned off"))   # said once, at the top
+                 or (blocked.startswith("Home Assistant") and not names))
         actions = ("" if quiet else f'<span class="why">{_esc(blocked)}</span>'
                    + (' <a class="btn sm" href="/settings#updates">Set up installs</a>' if setup else ""))
         plan_html = ""
