@@ -69,11 +69,27 @@ def discover_resources(client):
                 "maxdisk": resource.get("maxdisk"),
                 "uptime": resource.get("uptime"),
                 "template": bool(resource.get("template")),
+                "onboot": _onboot(client, resource),
             }
         )
 
 
     return guests
+
+
+def _onboot(client, resource):
+    """Whether a stopped guest is set to start at boot (False = parked on purpose); None when running, a template,
+    or its config can't be read - one extra call per stopped guest, never a failed scan."""
+
+    if resource.get("status") == "running" or resource.get("template"):
+        return None
+
+    try:
+        api = client.nodes(resource["node"])
+        guest = (api.lxc if resource.get("type") == "lxc" else api.qemu)(resource["vmid"])
+        return bool(int(guest.config.get().get("onboot", 0)))   # Proxmox leaves onboot out when it is off
+    except Exception:
+        return None
 
 
 def discover_node_storage(client, node_name):

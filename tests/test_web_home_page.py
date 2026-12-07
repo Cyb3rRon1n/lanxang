@@ -47,6 +47,22 @@ def test_interesting_events_skips_routine_bookkeeping():
     assert len(interesting_events(events)) == 2
 
 
+def test_stopped_guest_not_set_to_start_at_boot_is_off_not_a_problem():
+    guests = [{"name": "web", "status": "running", "template": False},
+              {"name": "old-ha", "status": "stopped", "template": False, "onboot": False},
+              {"name": "db", "status": "stopped", "template": False, "onboot": True},
+              {"name": "unread", "status": "stopped", "template": False, "onboot": None}]
+    hosts = build_hosts({"proxmox": {"host": "192.0.2.5", "guests": guests}}, None, PVE)
+    node = hosts["rows"][0]
+    assert node["detail"] == "1/4 guests running"
+    assert node["problems"] == ["db stopped", "unread stopped"] and node["off"] == ["old-ha"]
+
+    parked = build_hosts({"proxmox": {"guests": guests[:2]}}, None, PVE)
+    assert parked["state"] == "ok" and parked["rows"][0]["problems"] == []
+    html = render_home_page(None, parked, [])
+    assert "Off: old-ha" in html and "old-ha stopped" not in html
+
+
 def test_build_hosts_tolerates_missing_sources():
     hosts = build_hosts(None, None, None)
     assert hosts["rows"] == [] and hosts["state"] == "unknown"

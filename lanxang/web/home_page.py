@@ -111,7 +111,9 @@ def build_hosts(topology, local_health, pve_scan, host_issues=None):
             "detail": (f"{sum(g['status'] == 'running' for g in guests)}/{len(guests)} guests running"
                        if guests else ""),
             "problems": ([] if online else [f"node {node.get('status')}"])
-                        + [f"{g['name']} stopped" for g in guests if g["status"] != "running"],
+                        + [f"{g['name']} stopped" for g in guests if g["status"] != "running" and g.get("onboot") is not False],
+            # stopped and not set to start at boot is parked on purpose (an old copy, a spare): listed apart, never a problem
+            "off": [g["name"] for g in guests if g["status"] != "running" and g.get("onboot") is False],
         })
 
     down = [h["name"] for h in topology.get("lan", []) if not h.get("reachable")]
@@ -423,6 +425,7 @@ def _hosts_card(hosts, flagged=False):
         + (f'<br><span class="muted">{_esc(row["detail"])}</span>' if row["detail"] else "")
         + (f'<br><span class="bad">{_esc(", ".join(row["problems"][:4]))}</span>' if row["problems"] else "")
         + (f'<br><span class="muted">Asleep: {_esc(", ".join(row["asleep"]))}</span>' if row.get("asleep") else "")
+        + (f'<br><span class="muted">Off: {_esc(", ".join(row["off"]))}</span>' if row.get("off") else "")
         + "</div>"
         for row in hosts["rows"]
     )
