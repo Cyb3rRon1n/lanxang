@@ -24,6 +24,7 @@ STATE_WORDS = {"approved": "Starting", "installing": "Installing", "waiting_wind
 LIVE = ("approved", "installing", "restarting")          # the page follows these every few seconds
 
 STYLE = """<style>
+[hidden] { display:none !important; }   /* a class's own display (.uwin's flex) must not show a closed form */
 .u-top { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 16px; }
 .u-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:14px; margin-bottom:28px; align-items:start; }
 .ucard { background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--green); border-radius:10px;
