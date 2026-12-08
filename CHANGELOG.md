@@ -6,6 +6,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- Servers → Updates: each card links to the machine's own pages - Home Assistant's Updates page, Proxmox, Cockpit's
+  software updates, and its Lanxang device page - and shows its restart window (*Restarts 03:00-05:00 · change*)
+  with a form to set its own window and the extra rules it waits for.
 - Servers → Updates: Home Assistant's own updates install from its card - **Allow installs from Lanxang** once
   (`updates.apply.homeassistant`), then **Install updates**, tick the ones you want and Approve. Home Assistant
   installs them one at a time (a backup first where it offers one, Home Assistant itself last) and Lanxang follows

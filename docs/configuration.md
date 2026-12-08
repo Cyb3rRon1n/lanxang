@@ -742,6 +742,12 @@ updates:
 | `hosts[].apply.idle` | `[]` | Extra rules: `jellyfin_streams` (nobody watching), `uptime_green` (its uptime checks are up) |
 | `hosts[].note` | empty | Your own note on the machine, shown on its card and in the install plan |
 
+**On each card.** *Open:* links to where you'd look yourself - Home Assistant's own Updates page, Proxmox's web
+page (port 8006) on a Proxmox host, Cockpit's software updates (when the port watch sees port 9090 open), and the
+machine's page in Lanxang when it's in the device list. A machine that Lanxang restarts shows its window - *Restarts
+03:00-05:00 (default) · change* - which opens a small form: its own times (or the default) and the extra rules it
+waits for (`jellyfin_streams`, `uptime_green`); saving writes `hosts[].apply.window` and `hosts[].apply.idle`.
+
 **Home Assistant's updates.** With the `homeassistant:` card on, Home Assistant's card can install its own updates
 too - add-ons, HACS, Supervisor, Core and the OS - once you press **Allow installs from Lanxang** on it (it sets
 `updates.apply.homeassistant`; **Stop installs from Lanxang** turns it off). **Install updates** lists each update
