@@ -5,6 +5,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.1.0 - 2026-12-08
+
 ### Added
 - Servers → Updates: each card links to the machine's own pages - Home Assistant's Updates page, Proxmox, Cockpit's
   software updates, and its Lanxang device page - and shows its restart window (*Restarts 03:00-05:00 · change*)
