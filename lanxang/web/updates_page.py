@@ -546,7 +546,9 @@ def render_updates_page(settings, rows, jobs, now=None):
            f"(default {_esc(settings.updates.apply.window)}) and restarts it only when it's idle: nothing installing, "
            "no backup running, the GPU not busy, nobody signed in at its screen - and any rule you added, like no "
            "Jellyfin streams. One machine at a time; the Lanxang machine last.</li>"
-           "<li>Afterwards it checks the machine came back. If it didn't, it tells you and restarts nothing else "
+           "<li>Afterwards it checks the machine came back with everything that ran before: its containers and "
+           "guests, disks, services, RAID and pools, GPUs, the new kernel and its uptime checks. If something is "
+           "missing 10 minutes after it answers (or it doesn't answer), it tells you what and restarts nothing else "
            "until you press <b>Mark resolved</b>. Workstations are never restarted.</li>"
            "<li>A GPU driver installs in the window too, right before the restart: until a restart the GPU won't "
            "start new work.</li>"
@@ -561,7 +563,7 @@ def render_updates_page(settings, rows, jobs, now=None):
                   "is off - add a machine with a role that installs, or give one a role in "
                   '<a href="/settings#updates">Setup</a>.</span>')
                + "".join(f'<span class="pill bad">Restarts paused</span><span class="why">{_esc(job["host"])} didn\'t '
-                         "come back after its restart - Mark resolved on it once you've looked.</span>"
+                         "come back as it was after its restart - Mark resolved on it once you've looked.</span>"
                          for job in jobs[:50] if job["state"] == "needs_attention")[:2000] + "</div>")
             + _add_html(settings)
             + '<p id="u-msg" role="status"></p>' + how

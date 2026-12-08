@@ -169,8 +169,15 @@ do_snapshot() {
     mounts=$(awk '$3 ~ /^(ext[234]|xfs|btrfs|zfs|nfs4?|cifs|vfat|f2fs)$/ { print $2 }' "$R/proc/mounts" 2>/dev/null | sort -u)
     degraded=$(awk '/^md[0-9]+ :/ { name = $1 } /\[[U_]+\]/ && /_/ { print name }' "$R/proc/mdstat" 2>/dev/null)
     pools=$(zpool list -H -o name,health 2>/dev/null | awk '$2 != "ONLINE" { print $1 " " $2 }')
-    gpus=null
-    command -v nvidia-smi >/dev/null 2>&1 && gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU')
+    gpus=null                           # the GPUs the loaded NVIDIA module sees: right after a driver install
+    if [ -d "$R/proc/driver/nvidia/gpus" ]; then        # nvidia-smi fails (library mismatch) until the restart
+        gpus=0
+        set +f
+        for gpu in "$R"/proc/driver/nvidia/gpus/*; do [ -e "$gpu" ] && gpus=$((gpus + 1)); done
+        set -f
+    elif command -v nvidia-smi >/dev/null 2>&1; then    # installed, but the module didn't load: 0
+        gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU')
+    fi
     printf '{"containers": %s, "guests": %s, "failed_units": %s, "mounts": %s, "degraded": %s, "pools": %s, "gpus": %s}\n' \
         "$(printf '%s\n' "$containers" | json_list)" "$(printf '%s\n' "$guests" | json_list)" \
         "$(printf '%s\n' "$failed" | json_list)" "$(printf '%s\n' "$mounts" | json_list)" \
