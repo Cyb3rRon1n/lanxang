@@ -403,6 +403,7 @@ class ApplyConfig(BaseModel):
     install_timeout_minutes: int = 60
     come_back_minutes: int = 15     # how long a restarted machine may take to answer again
     missed_nights_alert: int = 3    # tell me after this many windows passed without a safe moment
+    homeassistant: bool = False     # Home Assistant's own updates (add-ons, Core, OS) may be installed from here
 
     @field_validator("window")
     @classmethod

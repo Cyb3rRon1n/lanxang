@@ -36,7 +36,8 @@ def test_offline_devices_batteries_and_updates():
     found = ha.summarize(STATES, DEVICES, HomeAssistantConfig(), NOW)
     assert found["offline"] == [{"name": "Porch camera", "hours": 30, "kinds": ["binary sensor", "camera"]}]
     assert found["batteries"] == [{"name": "Front door lock", "level": 12}, {"name": "Leak sensor", "level": None}]
-    assert found["updates"] == [{"title": "Home Assistant Core", "installed": "2026.10.3", "latest": "2026.11.2"}]
+    assert found["updates"] == [{"title": "Home Assistant Core", "entity_id": "update.home_assistant_core_update",
+                                 "installed": "2026.10.3", "latest": "2026.11.2", "can_install": False, "backup": False}]
 
 
 class Reply:

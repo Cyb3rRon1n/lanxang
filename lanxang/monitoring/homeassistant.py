@@ -1,12 +1,14 @@
 """
 Home Assistant, read with every `lanxang scan` (and `lanxang ha check`) through its REST API with a long-lived access
-token: is HA up, which smart devices it has lost, which batteries are low, which updates wait. Read-only.
+token: is HA up, which smart devices it has lost, which batteries are low, which updates wait. Read-only, except install_update: an update the owner approved on
+Servers > Updates (lanxang.updates.jobs).
 
   offline   a device whose sensors, cameras, locks, switches, lights... (WATCHED) are all "unavailable" for at
             least homeassistant.offline_hours. TVs, media players, remotes, phones and buttons are left out:
             they go unavailable whenever they're switched off.
   battery   a battery sensor at homeassistant.battery_percent or lower, or a battery-low binary sensor that's on.
-  updates   HA's own update entities that are on - listed to watch, never messaged.
+  updates   HA's own update entities that are on - listed to watch, never messaged; can_install when HA can
+            install it (add-ons, Core, OS, HACS - not device firmware that only reports a version).
 
 One alert when HA stops answering (two checks in a row), when a device goes offline or a battery runs low, and one
 when each is fine again.
@@ -93,12 +95,74 @@ def summarize(states, devices, config, now):
         elif entity["entity_id"].startswith("binary_sensor.") and entity.get("state") == "on":
             batteries.append({"name": name, "level": None})
 
-    updates = [{"title": (e.get("attributes") or {}).get("title") or (e.get("attributes") or {}).get("friendly_name")
-                or e["entity_id"], "installed": (e.get("attributes") or {}).get("installed_version"),
-                "latest": (e.get("attributes") or {}).get("latest_version")}
-               for e in states if e["entity_id"].startswith("update.") and e.get("state") == "on"]
+    updates = [_update(e) for e in states if e["entity_id"].startswith("update.") and e.get("state") == "on"]
 
     return {"offline": offline, "batteries": batteries, "updates": updates}
+
+
+INSTALL, BACKUP = 1, 8               # an update entity's supported_features bits
+
+
+def _update(entity):
+
+    a = entity.get("attributes") or {}
+    features = a.get("supported_features") if isinstance(a.get("supported_features"), int) else 0
+    return {"title": a.get("title") or a.get("friendly_name") or entity["entity_id"], "entity_id": entity["entity_id"],
+            "installed": a.get("installed_version"), "latest": a.get("latest_version"),
+            "can_install": bool(features & INSTALL), "backup": bool(features & BACKUP)}
+
+
+def _connection(config, environ=None):
+
+    environ = os.environ if environ is None else environ
+    base = (config.url or "").rstrip("/")
+    if not base.startswith(("http://", "https://")):
+        raise HomeAssistantError("Enter Home Assistant's address, like http://homeassistant.local:8123")
+    token = environ.get(TOKEN_ENV, "")
+    if not token:
+        raise HomeAssistantError(f"Add a long-lived access token (the {TOKEN_ENV} secret)")
+    return base, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+
+def install_update(config, entity_id, backup, environ=None, http=None):
+    """Ask Home Assistant to install one update entity (update.install), with a backup first when asked. None, or
+    what went wrong. Home Assistant answers only when the install is over, so a slow answer means it is running:
+    the caller follows the entity (update_entity) either way."""
+
+    import requests
+
+    http = http or requests
+    try:
+        base, headers = _connection(config, environ)
+        reply = http.post(f"{base}/api/services/update/install", headers=headers, timeout=15, verify=config.verify_ssl,
+                          json={"entity_id": entity_id, **({"backup": True} if backup else {})})
+    except HomeAssistantError as error:
+        return str(error)
+    except requests.exceptions.ReadTimeout:
+        return None                                 # still installing - Home Assistant answers when it's done
+    except Exception as error:
+        return f"no answer from Home Assistant ({type(error).__name__})"
+    if reply.status_code in (401, 403):
+        return f"the token was refused (HTTP {reply.status_code}) - it needs an administrator's token"
+    if reply.status_code >= 400:
+        return f"Home Assistant said HTTP {reply.status_code}: {' '.join(reply.text.split())[:200]}"
+    return None
+
+
+def update_entity(config, entity_id, environ=None, http=None):
+    """(state, None) or (None, what went wrong): one update entity as Home Assistant has it now."""
+
+    import requests
+
+    http = http or requests
+    try:
+        base, headers = _connection(config, environ)
+        return _json(http.get(f"{base}/api/states/{entity_id}", headers=headers, timeout=config.timeout,
+                              verify=config.verify_ssl), "Home Assistant"), None
+    except HomeAssistantError as error:
+        return None, str(error)
+    except Exception as error:                      # restarting after an update: it doesn't answer for a while
+        return None, f"no answer ({type(error).__name__})"
 
 
 def fetch(config, environ=None, http=None, now=None):
@@ -109,14 +173,7 @@ def fetch(config, environ=None, http=None, now=None):
     from lanxang.clock import utcnow
 
     http = http or requests
-    environ = os.environ if environ is None else environ
-    base = (config.url or "").rstrip("/")
-    if not base.startswith(("http://", "https://")):
-        raise HomeAssistantError("Enter Home Assistant's address, like http://homeassistant.local:8123")
-    token = environ.get(TOKEN_ENV, "")
-    if not token:
-        raise HomeAssistantError(f"Add a long-lived access token (the {TOKEN_ENV} secret)")
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    base, headers = _connection(config, environ)
     try:
         about = _json(http.get(f"{base}/api/config", headers=headers, timeout=config.timeout,
                                verify=config.verify_ssl), "Home Assistant")

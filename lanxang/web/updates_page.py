@@ -101,7 +101,12 @@ document.addEventListener("click", function (event) {
                         navigator.clipboard.writeText(text).then(function () { b.textContent = "Copied"; }); return; }
   if (b.dataset.hide) { document.getElementById(b.dataset.hide).hidden = true; return; }
   if (b.dataset.setup) { setUp(b.dataset.setup); return; }
-  if (b.dataset.approve) { post("/api/updates/install", {host: b.dataset.approve}, b, "Starting..."); return; }
+  if (b.dataset.approve) {
+    var ticks = b.closest(".uplan").querySelectorAll("input[name=only]"), body = {host: b.dataset.approve};
+    if (ticks.length) body.only = Array.prototype.filter.call(ticks, function (t) { return t.checked; })
+                                    .map(function (t) { return t.value; });
+    post("/api/updates/install", body, b, "Starting..."); return; }
+  if (b.dataset.haAllow) { post("/api/updates/ha-allow", {on: b.dataset.haAllow === "1"}, b, "Saving..."); return; }
   if (b.dataset.cancel) { post("/api/updates/cancel", {id: b.dataset.cancel}, b, "Cancelling..."); return; }
   if (b.dataset.resolve) { post("/api/updates/resolve", {id: b.dataset.resolve}, b, "Saving..."); return; }
   if (b.id === "u-refresh") { post("/api/updates/refresh", {}, b, "Checking every machine..."); }
@@ -236,8 +241,26 @@ def _status(row, job):
     return "ok", "Up to date"
 
 
+def _ha_plan_html(plan, anchor):
+
+    boxes = "".join(f'<li><label><input type="checkbox" name="only" value="{_esc(u["entity_id"])}" checked> '
+                    f'{_esc(u["title"])} <span class="ver">{_esc(u.get("installed") or "?")} → '
+                    f'{_esc(u.get("latest") or "?")}</span>{" · backup first" if u.get("backup") else ""}</label></li>'
+                    for u in plan["items"])
+    items = plan["notes"] + ["One at a time, Home Assistant itself last: Home Assistant installs each one (with a "
+                             "backup first where it offers one) and restarts itself for Core and OS updates - no "
+                             "restart window."]
+    return (f'<div class="uplan" id="{anchor}" hidden><h4>Install Home Assistant\'s updates?</h4>'
+            f'<ul class="uwait">{boxes}</ul><ul>' + "".join(f"<li>{_esc(item)}</li>" for item in items) + "</ul>"
+            f'<div class="u-actions"><button class="primary" type="button" data-approve="{_esc(plan["host"])}">'
+            f'Approve and install</button><button class="secondary" type="button" data-hide="{anchor}">Not now</button>'
+            "</div></div>")
+
+
 def _plan_html(plan, payload, anchor):
 
+    if plan["role"] == "homeassistant":
+        return _ha_plan_html(plan, anchor)
     count = plan["pending"]
     items = []
     if plan.get("note"):
@@ -361,12 +384,17 @@ def _card(row, plan, job, now, number):
         setup = "isn't set up" in blocked
         again = blocked.startswith("Lanxang can't see enough")
         quiet = (blocked.startswith(("Nothing to install", "Installing updates is turned off"))   # said once, at the top
-                 or (blocked.startswith("Home Assistant") and not names))
+                 or (ha and not names))
+        allow = ha and not plan.get("allowed")
         actions = ("" if quiet else f'<span class="why">{_esc(blocked)}</span>'
                    + (f' <button class="secondary sm" type="button" data-setup="{_esc(row["host"])}">'
-                      f'{"Set up installs" if setup else "Set it up again"}</button>' if setup or again else ""))
+                      f'{"Set up installs" if setup else "Set it up again"}</button>' if setup or again else "")
+                   + (' <button class="secondary sm" type="button" data-ha-allow="1">Allow installs from Lanxang'
+                      "</button>" if allow else ""))
         plan_html = ""
 
+    if ha and plan.get("allowed") and not job:
+        actions += '<button class="link sm" type="button" data-ha-allow="0">Stop installs from Lanxang</button>'
     actions += note_button
     return (f'<article class="ucard lvl-{level}"><header><h3>{_esc(row["host"])}</h3><span class="pill {level}">{_esc(pill)}</span></header>'
             f'<p class="facts">{" · ".join(facts)}</p>{extra}'
@@ -578,6 +606,8 @@ def render_updates_page(settings, rows, jobs, now=None):
            "until you press <b>Mark resolved</b>. Workstations are never restarted.</li>"
            "<li>A GPU driver installs in the window too, right before the restart: until a restart the GPU won't "
            "start new work.</li>"
+           "<li>Home Assistant installs its own updates when you approve them on its card, one at a time with a "
+           "backup first, and restarts itself - no window.</li>"
            "<li>Add a machine with <b>Add a machine</b> above. Change or remove one, or revoke its install rights, "
            "on the <a href=\"/settings#updates\">Setup page</a>.</li>"
            "</ul></details>") if settings.updates.enabled else ""
@@ -644,6 +674,18 @@ def save_note(name, note):
     return None
 
 
+def allow_homeassistant(on):
+    """Turn installing Home Assistant's updates from Servers > Updates on or off. None, or why it can't."""
+
+    from lanxang.config import local
+    from lanxang.config.local import config_name
+
+    if local.locked(("updates", "apply", "homeassistant")):
+        return f"This is set in {config_name()} (updates: apply: homeassistant:) - change it there."
+    local.save_settings({"updates": {"apply": {"homeassistant": bool(on)}}})
+    return None
+
+
 def handle_post(path, body, user=""):
 
     from lanxang.updates import UpdateStore
@@ -657,6 +699,9 @@ def handle_post(path, body, user=""):
     if path == "/api/updates/note":
         error = save_note(str(body.get("host") or ""), str(body.get("note") or ""))
         return (400, {"error": error}) if error else (200, {"ok": True})
+    if path == "/api/updates/ha-allow":
+        error = allow_homeassistant(body.get("on") is True)
+        return (400, {"error": error}) if error else (200, {"ok": True})
     now, store = utcnow(), JobStore()
     if path in ("/api/updates/cancel", "/api/updates/resolve"):
         job_id = str(body.get("id") or "")
@@ -666,7 +711,9 @@ def handle_post(path, body, user=""):
     settings, status = load_config(), UpdateStore()
     if not settings.updates.enabled:
         return 400, {"error": "Update status is turned off."}
-    job, error = approve(settings, str(body.get("host") or ""), user or "web", now, store, status)
+    only = body.get("only")
+    only = [str(item) for item in only] if isinstance(only, list) else None
+    job, error = approve(settings, str(body.get("host") or ""), user or "web", now, store, status, only=only)
     if error:
         return 400, {"error": error}
     job = advance(settings, job, now, store, status)              # start it now, not at the next minute
