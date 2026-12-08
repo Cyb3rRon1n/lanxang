@@ -58,6 +58,9 @@ STYLE = """<style>
 .uwait .nm { font-weight:600; } .uwait .ver { color:var(--muted); font-variant-numeric:tabular-nums; }
 .uwait .pill { margin-left:4px; font-size:.6875rem; padding:1px 7px; } .uwait .sum { display:block; color:var(--muted); }
 .unote-text { margin:0; font-size:.8125rem; border-left:3px solid var(--gold); padding:2px 0 2px 8px; white-space:pre-wrap; }
+.ulinks { margin:0; font-size:.8125rem; color:var(--muted); } .ulinks a { color:var(--accent); }
+.uwin { display:flex; flex-direction:column; gap:6px; font-size:.8125rem; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+.uwin-times { display:flex; gap:12px; flex-wrap:wrap; } .uwin input[type=time] { padding:4px 6px; }
 .unote textarea { width:100%; font-size:.8125rem; } .unote .u-actions { margin-top:6px; }
 button.link { background:none; border:0; color:var(--accent); padding:2px 4px; cursor:pointer; text-decoration:underline; }
 .uadd .why { font-size:.8125rem; color:var(--muted); margin:0; }
@@ -92,6 +95,10 @@ function post(path, body, button, busyText) {
       msg.textContent = d.error || ("Failed: " + r.status); button.disabled = false; button.textContent = old; }); })
     .catch(function (e) { msg.textContent = "Failed: " + e; button.disabled = false; button.textContent = old; });
 }
+document.addEventListener("change", function (event) {     // a window's own times: untick "use the default"
+  var w = event.target.closest(".uwin");
+  if (w && (event.target.name === "start" || event.target.name === "end")) w.elements["default"].checked = false;
+});
 document.addEventListener("click", function (event) {
   var b = event.target.closest("button"); if (!b) return;
   if (b.dataset.show) { var plan = document.getElementById(b.dataset.show); plan.hidden = !plan.hidden;
@@ -127,6 +134,16 @@ function follow() {
 setTimeout(follow, 2000);
 
 document.addEventListener("submit", function (event) {
+  var w = event.target.closest(".uwin");
+  if (w) {
+    event.preventDefault();
+    var idle = Array.prototype.filter.call(w.querySelectorAll("[name=idle]"), function (c) { return c.checked; })
+                                .map(function (c) { return c.value; });
+    post("/api/updates/window", {host: w.dataset.host, idle: idle,
+         window: w.elements["default"].checked ? "" : w.elements.start.value + "-" + w.elements.end.value},
+         w.querySelector("[type=submit]"), "Saving...");
+    return;
+  }
   var f = event.target.closest(".unote"); if (!f) return;
   event.preventDefault();
   post("/api/updates/note", {host: f.dataset.host, note: f.note.value}, f.querySelector("[type=submit]"), "Saving...");
@@ -339,7 +356,61 @@ def _note_html(plan, number):
             "</button>")
 
 
-def _card(row, plan, job, now, number):
+def _machine_links(settings, row, host, devices, open_ports):
+    """[(label, href)]: where to look at this machine yourself - Home Assistant's own Updates page, Proxmox's and
+    Cockpit's web pages when Lanxang knows they're there, and the machine's page in Lanxang."""
+
+    from urllib.parse import urlparse
+
+    if row.get("source") == "homeassistant":
+        base = (settings.homeassistant.url or "").rstrip("/")
+        address = urlparse(base).hostname or ""
+        links = [("Home Assistant's updates", f"{base}/config/updates")] if base.startswith(("http://", "https://")) \
+            else []
+    elif host:
+        address, links = host.host, []
+    else:
+        return []
+    device = next((d for d in devices if d.get("ip") and d.get("ip") == address), None)
+    ports = set((open_ports.get(str(device["id"])) or {}).get("open") or []) if device else set()
+    web = f"[{address}]" if ":" in address else address
+    if host and (8006 in ports or settings.proxmox.host == host.host or (host.apply and host.apply.role == "proxmox")):
+        links.append(("Proxmox", f"https://{web}:8006/"))
+    if host and 9090 in ports:
+        links.append(("Cockpit updates", f"https://{web}:9090/updates"))
+    if device:
+        links.append(("Device page", f"/devices/{int(device['id'])}"))
+    return links
+
+
+def _window_html(settings, host, number):
+    """'Restarts 03:00-05:00 · change' and a small form: this machine's own window and its extra idle rules."""
+
+    if not host or not host.apply or host.apply.role == "workstation":
+        return "", ""
+    default, own = settings.updates.apply.window, host.apply.window
+    start, end = (own or default).split("-")
+    rules = (("jellyfin_streams", "Wait while someone is watching Jellyfin"
+              + ("" if settings.jellyfin.enabled else " (connect Jellyfin in Setup first)")),
+             ("uptime_green", "Wait until its uptime checks are up"))
+    boxes = "".join(f'<label><input type="checkbox" name="idle" value="{key}"{" checked" if key in host.apply.idle else ""}>'
+                    f" {_esc(words)}</label>" for key, words in rules)
+    form = (f'<form class="uwin" id="win-{number}" data-host="{_esc(host.name)}" hidden>'
+            f'<label><input type="checkbox" name="default"{"" if own else " checked"}> Use the default window '
+            f'({_esc(default)})</label><div class="uwin-times"><label>From <input type="time" name="start" '
+            f'value="{_esc(start)}"></label><label>to <input type="time" name="end" value="{_esc(end)}"></label></div>'
+            f'{boxes}<p class="why">Lanxang restarts it only inside this window, once it\'s idle - nothing installing, '
+            "no backup, the GPU not busy, nobody at its screen - and these rules too.</p>"
+            '<div class="u-actions"><button class="primary sm" type="submit">Save</button><button class="secondary sm" '
+            f'type="button" data-hide="win-{number}">Cancel</button></div></form>')
+    words = f"Restarts {own or default}" + ("" if own else " (default)") + (
+        f" · waits for {len(host.apply.idle)} more rule{'s' if len(host.apply.idle) != 1 else ''}" if host.apply.idle
+        else "")
+    return form, (f'<button class="link sm" type="button" data-show="win-{number}" aria-controls="win-{number}">'
+                  f"{_esc(words)} · change</button>")
+
+
+def _card(row, plan, job, now, number, links=(), window=("", "")):
 
     payload = row["payload"]
     level, pill = _status(row, job)
@@ -395,10 +466,14 @@ def _card(row, plan, job, now, number):
 
     if ha and plan.get("allowed") and not job:
         actions += '<button class="link sm" type="button" data-ha-allow="0">Stop installs from Lanxang</button>'
-    actions += note_button
+    actions += window[1] + note_button
+    opens = (('<p class="ulinks">Open: ' + " · ".join(
+        f'<a href="{_esc(href)}"' + ("" if href.startswith("/") else ' target="_blank" rel="noopener"')
+        + f">{_esc(label)}{'' if href.startswith('/') else ' ↗'}</a>" for label, href in links) + "</p>")
+             if links else "")
     return (f'<article class="ucard lvl-{level}"><header><h3>{_esc(row["host"])}</h3><span class="pill {level}">{_esc(pill)}</span></header>'
-            f'<p class="facts">{" · ".join(facts)}</p>{extra}'
-            + (f'<div class="u-actions">{actions}</div>' if actions else "") + plan_html + "</article>")
+            f'<p class="facts">{" · ".join(facts)}</p>{opens}{extra}'
+            + (f'<div class="u-actions">{actions}</div>' if actions else "") + window[0] + plan_html + "</article>")
 
 
 def _hero(rows, settings):
@@ -475,6 +550,19 @@ SKIP_NAMES = ("bmc", "idrac", "ilo", "ipmi")        # a server's management boar
 SERVER_KINDS = ("server", "vm", "lxc")
 
 
+def _inventory():
+    """(devices, open ports by device id) from the inventory and the port watch; (None, {}) when they can't be read."""
+
+    try:
+        from lanxang.devices.store import InventoryStore
+        from lanxang.posture.store import PostureStore
+
+        return (InventoryStore().devices(),
+                ((PostureStore().statuses().get("ports") or {}).get("detail") or {}).get("devices") or {})
+    except Exception:
+        return None, {}
+
+
 def _known_machines(settings, devices=None, open_ports=None):
     """(listed, found) for the Add a machine picker: the machines already on Updates, and machines on the network
     with SSH open (or known servers, VMs and containers) that aren't on it yet. Any source that fails is left out."""
@@ -482,15 +570,10 @@ def _known_machines(settings, devices=None, open_ports=None):
     listed = [{"name": h.name, "host": h.host, "port": h.port, "role": h.apply.role if h.apply else READ_ONLY,
                "suggest": h.apply.role if h.apply else "proxmox" if settings.proxmox.host == h.host else "server"}
               for h in settings.updates.hosts]
-    try:
+    if devices is None or open_ports is None:
+        devices, open_ports = _inventory()
         if devices is None:
-            from lanxang.devices.store import InventoryStore
-            devices = InventoryStore().devices()
-        if open_ports is None:
-            from lanxang.posture.store import PostureStore
-            open_ports = ((PostureStore().statuses().get("ports") or {}).get("detail") or {}).get("devices") or {}
-    except Exception:
-        return listed, []
+            return listed, []
     from urllib.parse import urlparse
 
     desktops = {d.get("ip") for d in devices if d.get("kind") == "workstation"}
@@ -589,7 +672,12 @@ def render_updates_page(settings, rows, jobs, now=None):
     open_jobs = {job["host"]: job for job in reversed(jobs) if job["state"] in OPEN}
     order = {"bad": 0, "busy": 1, "warn": 2, "off": 3, "ok": 4}
     rows = sorted(rows, key=lambda r: (order[_status(r, open_jobs.get(r["host"]))[0]], r["host"].lower()))
-    cards = "".join(_card(row, plan(settings, row, open_jobs.get(row["host"])), open_jobs.get(row["host"]), now, i)
+    devices, open_ports = _inventory()
+    devices = devices or []
+    hosts = {h.name: h for h in settings.updates.hosts}
+    cards = "".join(_card(row, plan(settings, row, open_jobs.get(row["host"])), open_jobs.get(row["host"]), now, i,
+                          _machine_links(settings, row, hosts.get(row["host"]), devices, open_ports),
+                          _window_html(settings, hosts.get(row["host"]), i))
                     for i, row in enumerate(rows))
     installs = settings.updates.apply.enabled
     how = ('<details class="u-how"><summary>How installing works</summary><ul>'
@@ -674,6 +762,35 @@ def save_note(name, note):
     return None
 
 
+def save_window(name, window, idle):
+    """This machine's own restart window ("" = the default) and extra idle rules, in the Setup-saved settings. None,
+    or why it can't."""
+
+    from pydantic import ValidationError
+
+    from lanxang.config import local
+    from lanxang.config.local import config_name
+    from lanxang.config.models import ApplyHost
+
+    if local.locked(("updates", "hosts")):
+        return f"Your machines are listed in {config_name()} - set the window there (apply: window: under the machine)."
+    hosts = (local.read_settings().get("updates") or {}).get("hosts") or []
+    entry = next((h for h in hosts if isinstance(h, dict) and h.get("name") == name), None)
+    if entry is None or not isinstance(entry.get("apply"), dict):
+        return f"{name or '(blank)'} doesn't install updates from here."
+    try:
+        checked = ApplyHost(role=entry["apply"].get("role") or "server", window=window, idle=idle)
+    except ValidationError:
+        return "A window looks like 03:00 to 05:00 (start and end different)."
+    entry["apply"] = {**entry["apply"], "window": checked.window, "idle": list(checked.idle)}
+    if not checked.window:
+        entry["apply"].pop("window")
+    if not checked.idle:
+        entry["apply"].pop("idle")
+    local.save_settings({"updates": {"hosts": hosts}})
+    return None
+
+
 def allow_homeassistant(on):
     """Turn installing Home Assistant's updates from Servers > Updates on or off. None, or why it can't."""
 
@@ -698,6 +815,10 @@ def handle_post(path, body, user=""):
         return (200, {"ok": True}) if ok else (400, {"error": error})
     if path == "/api/updates/note":
         error = save_note(str(body.get("host") or ""), str(body.get("note") or ""))
+        return (400, {"error": error}) if error else (200, {"ok": True})
+    if path == "/api/updates/window":
+        idle = body.get("idle") if isinstance(body.get("idle"), list) else []
+        error = save_window(str(body.get("host") or ""), str(body.get("window") or ""), [str(i) for i in idle])
         return (400, {"error": error}) if error else (200, {"ok": True})
     if path == "/api/updates/ha-allow":
         error = allow_homeassistant(body.get("on") is True)
