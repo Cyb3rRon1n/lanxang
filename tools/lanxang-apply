@@ -9,6 +9,9 @@
 #                        can't stop it half-way); log and exit code in /var/lib/lanxang-apply
 #   job-status <job-id>  {"state": running|done|failed|lost|unknown, "exit": n, "log": "last 200 lines"}
 #   busy                 {"busy": [reasons not to restart right now]} - empty when idle
+#   snapshot             what should look the same after a restart (read-only): running containers, running
+#                        Proxmox guests that start at boot, failed units, mounts, degraded RAID, unhealthy ZFS
+#                        pools, GPU count
 #   restart              restart in one minute
 #   revoke               remove this script, its sudo rule, its user and its job logs (the read-only side stays)
 # Prints one JSON object. Exit 0 = done, 2 = refused, 3 = this machine's package manager isn't supported.
@@ -40,7 +43,7 @@ valid_id() {
 check() {                               # verb [job-id]: anything else is refused
     case ${1:-} in
         install|job-status) { [ $# -eq 2 ] && valid_id "$2"; } || refuse bad-job-id ;;
-        busy|restart|revoke) [ $# -eq 1 ] || refuse unexpected-argument ;;
+        busy|snapshot|restart|revoke) [ $# -eq 1 ] || refuse unexpected-argument ;;
         *) refuse unknown-verb ;;
     esac
 }
@@ -144,6 +147,43 @@ do_busy() {
     printf '{"busy": [%s]}\n' "$reasons"
 }
 
+json_list() {                           # stdin lines -> a JSON list of strings, at most 200
+    awk 'NF && n < 200 { gsub(/[[:cntrl:]]/, ""); gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); printf "%s\"%s\"", (n++ ? ", " : ""), $0 }
+         BEGIN { printf "[" } END { printf "]" }'
+}
+
+do_snapshot() {
+    containers=$(for tool in docker podman; do
+                     command -v "$tool" >/dev/null 2>&1 && "$tool" ps --format '{{.Names}}' 2>/dev/null
+                 done | sort -u)
+    guests=
+    if command -v qm >/dev/null 2>&1; then      # Proxmox VE: running guests that also start at boot
+        guests=$(qm list 2>/dev/null | awk '$3 == "running" { print $1 }' | while read -r id; do
+                     qm config "$id" 2>/dev/null | grep -q '^onboot: 1' && echo "vm $id"
+                 done
+                 pct list 2>/dev/null | awk '$2 == "running" { print $1 }' | while read -r id; do
+                     pct config "$id" 2>/dev/null | grep -q '^onboot: 1' && echo "ct $id"
+                 done)
+    fi
+    failed=$(systemctl list-units --state=failed --no-legend --plain 2>/dev/null | awk '{ print $1 }')
+    mounts=$(awk '$3 ~ /^(ext[234]|xfs|btrfs|zfs|nfs4?|cifs|vfat|f2fs)$/ { print $2 }' "$R/proc/mounts" 2>/dev/null | sort -u)
+    degraded=$(awk '/^md[0-9]+ :/ { name = $1 } /\[[U_]+\]/ && /_/ { print name }' "$R/proc/mdstat" 2>/dev/null)
+    pools=$(zpool list -H -o name,health 2>/dev/null | awk '$2 != "ONLINE" { print $1 " " $2 }')
+    gpus=null                           # the GPUs the loaded NVIDIA module sees: right after a driver install
+    if [ -d "$R/proc/driver/nvidia/gpus" ]; then        # nvidia-smi fails (library mismatch) until the restart
+        gpus=0
+        set +f
+        for gpu in "$R"/proc/driver/nvidia/gpus/*; do [ -e "$gpu" ] && gpus=$((gpus + 1)); done
+        set -f
+    elif command -v nvidia-smi >/dev/null 2>&1; then    # installed, but the module didn't load: 0
+        gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU')
+    fi
+    printf '{"containers": %s, "guests": %s, "failed_units": %s, "mounts": %s, "degraded": %s, "pools": %s, "gpus": %s}\n' \
+        "$(printf '%s\n' "$containers" | json_list)" "$(printf '%s\n' "$guests" | json_list)" \
+        "$(printf '%s\n' "$failed" | json_list)" "$(printf '%s\n' "$mounts" | json_list)" \
+        "$(printf '%s\n' "$degraded" | json_list)" "$(printf '%s\n' "$pools" | json_list)" "$gpus"
+}
+
 do_restart() {
     shutdown -r +1 "Lanxang: restart after updates" >/dev/null 2>&1 || { printf '{"error": "shutdown failed"}\n'; exit 1; }
     printf '{"state": "restarting"}\n'
@@ -169,6 +209,7 @@ case $1 in
     install) do_install "$2" ;;
     job-status) do_status "$2" ;;
     busy) do_busy ;;
+    snapshot) do_snapshot ;;
     restart) do_restart ;;
     revoke) do_revoke ;;
 esac

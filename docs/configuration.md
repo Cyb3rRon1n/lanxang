@@ -683,9 +683,15 @@ waiting), the job waits for the machine's restart window (`apply.window`, or its
 Inside the window Lanxang asks the machine every 5 minutes whether it is busy - an install or backup running, the GPU
 working, someone signed in at its screen - and checks the machine's own `idle` rules (`jellyfin_streams`: nobody is
 watching; `uptime_green`: the uptime checks pointing at this machine's address are up). When nothing holds it, it
-restarts it: one machine at a time, the `lanxang-host` machine last. Lanxang notes the machine's boot id first and
-counts the restart done when the machine answers with a new one; one message says so. If it hasn't answered after
-`come_back_minutes` (plus the one minute the restart waits), the job **needs attention**: Lanxang tells you and
+restarts it: one machine at a time, the `lanxang-host` machine last. Right before the restart Lanxang notes the
+machine's boot id and what runs on it: running containers (Docker, Podman), running Proxmox guests set to start at
+boot, mounted disks, failed services, RAID and ZFS pool health and how many GPUs the driver sees. The machine is back
+when it answers with a new boot id, and the restart is done when all of that matches again - every container and
+guest running, every disk mounted, no new failed service, no RAID or pool newly degraded, every GPU there - and it
+runs the newest installed kernel, with its uptime checks up. One message says so. Containers and guests get 10
+minutes after it answers to start (the card shows what it's waiting for); anything still missing then, or no answer
+after `come_back_minutes` (plus the one minute the restart waits), and the job **needs attention**: Lanxang tells you
+what's missing and
 restarts no other machine until you press **Mark resolved** on it (installs that need no restart still run). A window
 that passes without a safe moment counts as missed; after `missed_nights_alert` of them, one message names what kept
 it busy, and it keeps waiting. **Cancel the restart** stops a waiting restart (the updates stay installed). A
@@ -704,8 +710,9 @@ Per machine, the setup adds a second user, `lanxang-apply`, whose only key (Lanx
 that script and nothing else. The script accepts only these requests: install updates (in the background, as a
 systemd unit, so a dropped connection can't stop it half-way; apt `upgrade --with-new-pkgs`, Proxmox VE
 `full-upgrade`, dnf `upgrade`; never stops on a question and keeps your config files), report on an install, say
-whether the machine is busy (an install or backup running, the GPU working, someone signed in at the desktop),
-restart in one minute, and revoke itself.
+whether the machine is busy (an install or backup running, the GPU working, someone signed in at the desktop), list
+what should come back after a restart (read-only), restart in one minute, and revoke itself. A machine set up before
+this version restarts too, but is checked by its answer only - run its setup again for the full check.
 
 ```yaml
 updates:

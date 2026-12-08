@@ -26,6 +26,7 @@ OPEN = ("approved", "installing", "waiting_window", "restarting", "needs_attenti
 CANCELLABLE = ("approved", "waiting_window")             # nothing is running on the machine for these
 CHECK_EVERY = timedelta(minutes=5)                       # "is it idle?" asks the machine this often in a window
 RESTART_DELAY = timedelta(minutes=1)                     # lanxang-apply restart: shutdown -r +1
+SETTLE = timedelta(minutes=10)      # once it answers, its containers and guests get this long to be running again
 # A GPU driver changes its libraries while the old kernel module stays loaded: nothing new starts on the GPU until
 # a restart. So it installs only right before one (in the restart window) - or on a workstation, by hand.
 RESTART_TO_WORK = ("nvidia-driver-", "nvidia-dkms-", "nvidia-kernel-", "libnvidia-", "nvidia-utils-",
@@ -252,16 +253,19 @@ def _when(moment, settings):
 
 
 def _restart(settings, job, host, now, store, *, call, check, from_states):
-    """Read the machine once (its boot id, to see the restart happen), save `restarting`, then send the restart.
-    True when the restart went out."""
+    """Read the machine once - its boot id, to see the restart happen, and what runs on it (lanxang-apply
+    snapshot), to see it all come back - save `restarting`, then send the restart. True when the restart went out.
+    An older lanxang-apply without `snapshot` still restarts: it's checked by its boot id only."""
 
     payload, problem = check(host)
     if not payload or not payload.get("boot_id"):
         store.move(job["id"], from_states, now, checked_at=now,
                    waiting=f"couldn't read its status before the restart: {problem or 'no boot id'}")
         return False
+    before, _ = call(host, "snapshot")
     if not store.move(job["id"], from_states, now, state="restarting", restart_at=now, checked_at=now, waiting="",
-                      snapshot=json.dumps({"boot_id": payload["boot_id"]}), message="Restarting..."):
+                      snapshot=json.dumps({"boot_id": payload["boot_id"], "before": before}),
+                      message="Restarting..."):
         return False
     _, error = call(host, "restart")
     if error:       # it may or may not have gone out: the boot id tells, and come_back_minutes ends the wait
@@ -302,7 +306,7 @@ def advance(settings, job, now, store, status_store, *, call=None, check=None, s
         return store.get(job["id"])
 
     if job["state"] == "restarting":
-        return _come_back(settings, job, host, now, store, status_store, check=check, finish=finish)
+        return _come_back(settings, job, host, now, store, status_store, call=call, check=check, finish=finish)
 
     if job["state"] != "installing":
         return job
@@ -358,18 +362,85 @@ def advance(settings, job, now, store, status_store, *, call=None, check=None, s
     return store.get(job["id"])
 
 
-def _come_back(settings, job, host, now, store, status_store, *, check, finish):
-    """A restart was sent: done once the machine answers with a new boot id; needs_attention (which pauses every
-    other restart) when it doesn't within come_back_minutes."""
+def _names(items, size=5):
+
+    items = list(items)
+    return ", ".join(items[:size]) + (f" and {len(items) - size} more" if len(items) > size else "")
+
+
+def differences(before, after):
+    """What came back different from lanxang-apply's snapshot before the restart: [] when it all matches."""
+
+    out = []
+    for key, words in (("containers", "containers not running"), ("guests", "guests not running"),
+                       ("mounts", "not mounted")):
+        missing = sorted(set(before.get(key) or []) - set(after.get(key) or []))
+        if missing:
+            out.append(f"{words}: {_names(missing)}")
+    for key, words in (("failed_units", "services failed"), ("degraded", "RAID degraded"),
+                       ("pools", "ZFS pool not healthy")):
+        new = sorted(set(after.get(key) or []) - set(before.get(key) or []))
+        if new:
+            out.append(f"{words}: {_names(new)}")
+    gpus = before.get("gpus")
+    if isinstance(gpus, int) and (after.get("gpus") or 0) < gpus:
+        out.append(f"GPUs: {after.get('gpus') or 0} of {gpus} found")
+    return out
+
+
+def _back_summary(before):
+
+    if not before:
+        return (" Only its answer was checked - set it up again (Servers > Updates > Add a machine) for the full "
+                "check after a restart.")
+    parts = [f"{len(before[key])} {word}{'s' if len(before[key]) != 1 else ''}" for key, word in
+             (("containers", "container"), ("guests", "guest")) if before.get(key)]
+    if isinstance(before.get("gpus"), int) and before["gpus"]:
+        parts.append(f"{before['gpus']} GPU{'s' if before['gpus'] != 1 else ''}")
+    return (f" Everything is as before ({', '.join(parts)}; disks and services checked)." if parts
+            else " Disks and services are as before.")
+
+
+def _come_back(settings, job, host, now, store, status_store, *, call, check, finish):
+    """A restart was sent. Back = it answers with a new boot id; then everything that ran before must run again -
+    containers, guests that start at boot, mounts, healthy RAID and pools, no new failed services, every GPU - plus
+    the new kernel and its uptime checks. Not back within come_back_minutes, or not all back SETTLE after it
+    answered: needs_attention, which pauses every other restart."""
 
     minutes = settings.updates.apply.come_back_minutes
+    snap = job["snapshot"]
     payload = check(host)[0] if host else None
-    before = job["snapshot"].get("boot_id")
-    if payload and payload.get("boot_id") and payload["boot_id"] != before:
+    if payload and payload.get("boot_id") and payload["boot_id"] != snap.get("boot_id"):
         status_store.save(job["host"], "ssh", payload, None, now)
+        back_at = datetime.fromisoformat(snap["back_at"]) if snap.get("back_at") else now
+        before = snap.get("before")
+        problems = []
+        if before:
+            after, error = call(host, "snapshot")
+            problems = [f"couldn't check what runs on it: {error}"] if error else differences(before, after or {})
+        running, newest = payload.get("running_kernel"), payload.get("newest_kernel")
+        if running and newest and running != newest:
+            problems.append(f"still on kernel {running} ({newest} is installed)")
+        problems += _uptime_green(settings, host)
         count = len(job["packages"])
-        finish("done", f"{count} update{'s' if count != 1 else ''} installed, restarted at "
-                       f"{_when(job['restart_at'], settings)} and it's back.", restart_needed=False)
+        restarted = (f"{count} update{'s' if count != 1 else ''} installed, restarted at "
+                     f"{_when(job['restart_at'], settings)}")
+        if not problems:
+            finish("done", f"{restarted} and it's back.{_back_summary(before)}", restart_needed=False)
+        elif now - back_at >= SETTLE:
+            finish("needs_attention",
+                   f"{restarted}; it's back, but after {int(SETTLE.total_seconds() // 60)} minutes: "
+                   f"{'; '.join(problems)}. Lanxang won't restart any other machine until you mark this resolved on "
+                   "Servers > Updates.", restart_needed=False)
+        else:
+            store.move(job["id"], ("restarting",), now, checked_at=now,
+                       snapshot=json.dumps({**snap, "back_at": back_at.isoformat()}),
+                       message=f"It's back - waiting for: {'; '.join(problems)}.")
+    elif snap.get("back_at"):           # it answered, then stopped: a hiccup, unless it lasts past SETTLE
+        if now - datetime.fromisoformat(snap["back_at"]) >= SETTLE:
+            finish("needs_attention",
+                   f"it came back after the restart at {_when(job['restart_at'], settings)}, then stopped answering. "
+                   "Lanxang won't restart any other machine until you mark this resolved on Servers > Updates.")
     elif now - (job["restart_at"] or now) > RESTART_DELAY + timedelta(minutes=minutes):
         finish("needs_attention",
                f"didn't answer within {minutes} minutes of the restart at {_when(job['restart_at'], settings)}. "

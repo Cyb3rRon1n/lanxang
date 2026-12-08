@@ -10,6 +10,8 @@ from tests.test_update_jobs import Machine, _row
 
 NOW = datetime(2026, 12, 8, 14, 0)              # afternoon, UTC: the default window 03:00-05:00 is closed
 NIGHT = datetime(2026, 12, 9, 3, 0)             # the window just opened
+SNAP = {"containers": ["jellyfin", "sonarr"], "guests": [], "failed_units": [], "mounts": ["/", "/srv"],
+        "degraded": [], "pools": [], "gpus": 1}
 
 
 def _settings(*machines, apply_on=True, window="03:00-05:00", tz=""):
@@ -30,11 +32,19 @@ class Box(Machine):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.busy, self.boot, self.restart_error, self.down = {}, {}, None, set()
+        self.snap, self.kernel = {}, {}                  # host -> lanxang-apply snapshot (or an error), kernel
+
+    def snapshot(self, host):
+        snap = self.snap.get(host.name, SNAP)
+        return (None, snap) if isinstance(snap, str) else (snap, None)
 
     def __call__(self, host, verb, job_id=None, **kwargs):
         if verb == "busy":
             self.calls.append((host.name, verb, job_id))
             return {"busy": self.busy.get(host.name, [])}, None
+        if verb == "snapshot":
+            self.calls.append((host.name, verb, job_id))
+            return self.snapshot(host)
         if verb == "restart":
             self.calls.append((host.name, verb, job_id))
             return (None, self.restart_error) if self.restart_error else ({"state": "restarting"}, None)
@@ -43,7 +53,9 @@ class Box(Machine):
     def check(self, host):
         if host.name in self.down:
             return None, "No route to host"
-        return {**_row(())["payload"], "pending": 0, "boot_id": self.boot.get(host.name, "boot-1")}, None
+        running, newest = self.kernel.get(host.name, ("6.8.0-51", "6.8.0-51"))
+        return {**_row(())["payload"], "pending": 0, "boot_id": self.boot.get(host.name, "boot-1"),
+                "running_kernel": running, "newest_kernel": newest}, None
 
     def restarts(self):
         return [c[0] for c in self.calls if c[1] == "restart"]
@@ -104,8 +116,9 @@ def test_restart_in_the_window_when_idle_then_back(stores):
 
     _tick(_settings(), NIGHT, stores, box, sent)
     job = store.get(job_id)
-    assert box.calls == [("media", "busy", None), ("media", "restart", None)]
-    assert job["state"] == "restarting" and job["snapshot"] == {"boot_id": "boot-1"} and job["restart_at"] == NIGHT
+    assert box.calls == [("media", "busy", None), ("media", "snapshot", None), ("media", "restart", None)]
+    assert job["state"] == "restarting" and job["snapshot"] == {"boot_id": "boot-1", "before": SNAP}
+    assert job["restart_at"] == NIGHT
 
     _tick(_settings(), NIGHT + timedelta(minutes=1), stores, box, sent)      # still the old boot: not back yet
     assert store.get(job_id)["state"] == "restarting"
@@ -114,7 +127,8 @@ def test_restart_in_the_window_when_idle_then_back(stores):
     _tick(_settings(), NIGHT + timedelta(minutes=4), stores, box, sent)
     job = store.get(job_id)
     assert job["state"] == "done" and job["restart_needed"] is False and job["finished_at"]
-    assert sent == ["media: 1 update installed, restarted at 03:00 and it's back."]
+    assert sent == ["media: 1 update installed, restarted at 03:00 and it's back. Everything is as before "
+                    "(2 containers, 1 GPU; disks and services checked)."]
 
 
 def test_busy_waits_and_asks_again_every_five_minutes(stores):
@@ -370,3 +384,115 @@ def test_gpu_driver_installed_but_status_unreadable_waits_without_blocking(store
     current = store.get(job["id"])
     assert current["state"] == "waiting_window" and not current["in_window"] and current["restart_needed"]
     assert box.restarts() == []
+
+
+# --- part 4: everything that ran before the restart runs again
+
+
+def _restarted(stores, box, settings=None):
+    """A job restarted at NIGHT whose machine now answers with a new boot id."""
+
+    store, _ = stores
+    job_id = _waiting(store)
+    _tick(settings or _settings(), NIGHT, stores, box)
+    assert store.get(job_id)["state"] == "restarting"
+    box.boot["media"] = "boot-2"
+    return job_id
+
+
+def test_back_but_a_container_is_still_starting_then_it_runs(stores):
+
+    store, _ = stores
+    box = Box()
+    job_id = _restarted(stores, box)
+    box.snap["media"] = {**SNAP, "containers": ["jellyfin"]}
+
+    _tick(_settings(), NIGHT + timedelta(minutes=3), stores, box)
+    job = store.get(job_id)
+    assert job["state"] == "restarting" and job["message"] == "It's back - waiting for: containers not running: sonarr."
+
+    box.snap["media"] = SNAP
+    _tick(_settings(), NIGHT + timedelta(minutes=5), stores, box)
+    assert store.get(job_id)["state"] == "done"
+
+
+def test_still_not_all_back_after_ten_minutes_needs_attention_and_pauses(stores):
+
+    store, _ = stores
+    box, sent = Box(), []
+    settings = _settings(("media", "server"), ("nas", "server"))
+    job_id = _restarted(stores, box, settings)
+    other = _waiting(store, "nas", at=NOW + timedelta(minutes=1))
+    box.snap["media"] = {**SNAP, "containers": ["jellyfin"], "mounts": ["/"], "failed_units": ["zfs-mount.service"],
+                         "pools": ["tank DEGRADED"], "gpus": 0}
+
+    _tick(settings, NIGHT + timedelta(minutes=3), stores, box, sent)          # back at 03:03
+    _tick(settings, NIGHT + timedelta(minutes=12), stores, box, sent)
+    assert store.get(job_id)["state"] == "restarting"
+    _tick(settings, NIGHT + timedelta(minutes=13), stores, box, sent)
+
+    job = store.get(job_id)
+    assert job["state"] == "needs_attention" and job["restart_needed"] is False
+    assert sent[-1] == ("media: 1 update installed, restarted at 03:00; it's back, but after 10 minutes: containers "
+                        "not running: sonarr; not mounted: /srv; services failed: zfs-mount.service; ZFS pool not "
+                        "healthy: tank DEGRADED; GPUs: 0 of 1 found. Lanxang won't restart any other machine until "
+                        "you mark this resolved on Servers > Updates.")
+    assert store.get(other)["waiting"] == "paused: media needs attention"
+
+
+def test_the_new_kernel_and_uptime_checks_count(stores):
+
+    store, _ = stores
+    box = Box()
+    settings = _settings()
+    settings.uptime.checks = [UptimeCheck(name="web", target="http://192.0.2.10/")]
+    job_id = _restarted(stores, box, settings)
+    box.kernel["media"] = ("6.8.0-50", "6.8.0-51")
+    from lanxang.monitoring.uptime import UptimeStore
+    UptimeStore().save({"web": (False, None, "connection refused")}, NIGHT + timedelta(minutes=2))
+
+    _tick(settings, NIGHT + timedelta(minutes=3), stores, box)
+
+    assert store.get(job_id)["message"] == ("It's back - waiting for: still on kernel 6.8.0-50 (6.8.0-51 is "
+                                            "installed); uptime check web is down.")
+
+
+def test_an_older_install_script_is_checked_by_its_answer_only(stores):
+
+    store, _ = stores
+    box = Box()
+    box.snap["media"] = "refused the request (unknown-verb)"
+    job_id = _restarted(stores, box)
+    assert store.get(job_id)["snapshot"]["before"] is None
+
+    _tick(_settings(), NIGHT + timedelta(minutes=3), stores, box)
+
+    job = store.get(job_id)
+    assert job["state"] == "done" and "Only its answer was checked - set it up again" in job["message"]
+
+
+def test_back_then_silent_past_the_settle_time(stores):
+
+    store, _ = stores
+    box = Box()
+    job_id = _restarted(stores, box)
+    box.snap["media"] = {**SNAP, "containers": []}
+    _tick(_settings(), NIGHT + timedelta(minutes=3), stores, box)
+
+    box.down.add("media")
+    _tick(_settings(), NIGHT + timedelta(minutes=8), stores, box)
+    assert store.get(job_id)["state"] == "restarting"
+    _tick(_settings(), NIGHT + timedelta(minutes=14), stores, box)
+    assert "then stopped answering" in store.get(job_id)["message"]
+    assert store.get(job_id)["state"] == "needs_attention"
+
+
+def test_differences():
+
+    before = {**SNAP, "guests": ["vm 100", "ct 120"], "failed_units": ["old.service"], "gpus": 2}
+    assert jobs.differences(before, before) == []
+    assert jobs.differences(before, {**before, "failed_units": []}) == []            # fewer failures is fine
+    assert jobs.differences(before, {**before, "guests": ["ct 120"], "gpus": None}) == [
+        "guests not running: vm 100", "GPUs: 0 of 2 found"]
+    many = {"containers": [f"c{i}" for i in range(8)]}
+    assert jobs.differences(many, {}) == ["containers not running: c0, c1, c2, c3, c4 and 3 more"]

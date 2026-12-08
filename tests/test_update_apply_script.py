@@ -9,7 +9,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tools" / "lanxang-apply"
-TOOLS = ("cat", "tr", "sed", "awk", "tail", "mkdir", "chmod", "rm", "basename", "wc", "sort", "id", "printf", "head")
+TOOLS = ("cat", "tr", "sed", "awk", "tail", "mkdir", "chmod", "rm", "basename", "wc", "sort", "id", "printf", "head",
+         "grep")
 
 pytestmark = pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
 
@@ -27,6 +28,7 @@ exec "$@\""""
 def _stub(folder, name, body):
 
     path = folder / name
+    path.unlink(missing_ok=True)                # a tool linked in from the system: replace the link, not the tool
     path.write_text("#!/bin/sh\n" + body + "\n")
     path.chmod(0o755)
 
@@ -60,7 +62,7 @@ def _apply(tmp_path, request, stubs=None, as_root=False):
 
 
 @pytest.mark.parametrize("request_", ["", "id", "rm -rf /", "install", "install ../x", "install a;id", "install $(id)",
-                                      "install A", "install " + "a" * 41, "busy now", "job-status", "restart 1",
+                                      "install A", "install " + "a" * 41, "busy now", "job-status", "restart 1", "snapshot x",
                                       "install a b", "install *"])
 def test_refuses_anything_but_its_verbs_before_sudo(tmp_path, request_):
 
@@ -154,6 +156,42 @@ def test_busy_idle_and_each_reason(tmp_path):
     _, busy, _, _ = _apply(tmp_path, "busy", stubs)
     assert busy == {"busy": ["installing (dpkg)", "backup running (rsync)", "GPU busy (55%)",
                              "someone is signed in at the desktop"]}
+
+
+def test_snapshot_lists_what_should_come_back(tmp_path):
+
+    root = tmp_path / "root"
+    (root / "proc").mkdir(parents=True)
+    (root / "proc" / "mounts").write_text(
+        "/dev/sda2 / ext4 rw 0 0\nproc /proc proc rw 0 0\ntmpfs /run tmpfs rw 0 0\n"
+        "tank/media /srv/media zfs rw 0 0\n/dev/md0 /srv/pool xfs rw 0 0\n")
+    (root / "proc" / "mdstat").write_text(
+        "Personalities : [raid6]\nmd0 : active raid6 sdb[0] sdc[1] sdd[2]\n      1 blocks [3/2] [UU_]\n"
+        "md1 : active raid1 sde[0] sdf[1]\n      1 blocks [2/2] [UU]\n")
+    stubs = {
+        "docker": "printf 'jellyfin\\nsonarr\\n'",
+        "qm": 'case $1 in list) printf "  VMID NAME STATUS MEM\\n  100 watch running 4096\\n  101 old stopped 1\\n'
+              '  102 lab running 1\\n";; config) [ "$2" = 100 ] && echo "onboot: 1"; echo "name: x";; esac',
+        "pct": 'case $1 in list) printf "VMID Status Lock Name\\n120 running  ai\\n";; config) echo "onboot: 1";; esac',
+        "systemctl": "printf 'smartd.service loaded failed failed SMART\\n'",
+        "zpool": "printf 'tank\\tONLINE\\nbackup\\tDEGRADED\\n'",
+        "nvidia-smi": "printf 'GPU 0: RTX 4070 (UUID: a)\\nGPU 1: RTX 3060 Ti (UUID: b)\\n'",
+    }
+
+    result, snap, _, _ = _apply(tmp_path, "snapshot", stubs)
+
+    assert result.returncode == 0
+    assert snap == {"containers": ["jellyfin", "sonarr"], "guests": ["vm 100", "ct 120"],
+                    "failed_units": ["smartd.service"], "mounts": ["/", "/srv/media", "/srv/pool"],
+                    "degraded": ["md0"], "pools": ["backup DEGRADED"], "gpus": 2}
+
+    _, bare, _, _ = _apply(tmp_path, "snapshot", {name: None for name in stubs} | {"systemctl": "exit 0"})
+    assert bare["containers"] == [] and bare["guests"] == [] and bare["gpus"] is None
+
+    for bus in ("0000:01:00.0", "0000:02:00.0", "0000:03:00.0"):     # the module's view wins over nvidia-smi
+        (root / "proc" / "driver" / "nvidia" / "gpus" / bus).mkdir(parents=True)
+    _, module, _, _ = _apply(tmp_path, "snapshot", {**stubs, "nvidia-smi": "echo 'Failed: version mismatch'; exit 18"})
+    assert module["gpus"] == 3
 
 
 def test_busy_ignores_the_unattended_upgrades_shutdown_helper(tmp_path):
