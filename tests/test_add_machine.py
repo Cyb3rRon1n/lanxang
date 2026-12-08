@@ -196,8 +196,8 @@ def test_picker_lists_known_machines_and_network_finds():
 
     listed, found = _known_machines(settings, devices, ports)
 
-    assert listed == [{"name": "media", "host": "192.0.2.10", "port": 22, "role": "proxmox"},
-                      {"name": "nas", "host": "192.0.2.11", "port": 2222, "role": READ_ONLY}]
+    assert listed == [{"name": "media", "host": "192.0.2.10", "port": 22, "role": "proxmox", "suggest": "proxmox"},
+                      {"name": "nas", "host": "192.0.2.11", "port": 2222, "role": READ_ONLY, "suggest": "server"}]
     assert [(m["name"], m["role"]) for m in found] == [("app-vm", "server"), ("builder", "server"),
                                                        ("desk", "workstation")]
 
@@ -222,3 +222,46 @@ def test_picker_on_the_page(isolated_cwd, temp_db, monkeypatch):
     assert 'id="u-add-pick"' in html and "A new machine - type its details" in html
     assert 'data-name="media" data-host="192.0.2.10" data-port="22"' in html and "Found on your network" in html
     assert "root, or a user who can sudo" in html
+
+
+def test_suggested_role_for_a_machine_that_cant_install_yet():
+
+    from lanxang.config.models import LanxangConfig, UpdateHost
+    from lanxang.web.updates_page import _known_machines
+
+    settings = LanxangConfig()
+    settings.proxmox.host = "192.0.2.10"
+    settings.updates.hosts = [UpdateHost(name="pve", host="192.0.2.10"), UpdateHost(name="desk", host="192.0.2.20"),
+                              UpdateHost(name="nas", host="192.0.2.30")]
+    devices = [{"id": 1, "name": "desk", "ip": "192.0.2.20", "kind": "workstation"}]
+
+    listed, _ = _known_machines(settings, devices, {})
+
+    assert [(m["name"], m["role"], m["suggest"]) for m in listed] == [
+        ("pve", READ_ONLY, "proxmox"), ("desk", READ_ONLY, "workstation"), ("nas", READ_ONLY, "server")]
+
+
+def test_card_set_up_button_opens_the_form_for_that_machine(isolated_cwd, temp_db):
+
+    from datetime import datetime
+
+    from lanxang.config.models import ApplyHost, LanxangConfig, UpdateHost
+    from lanxang.updates import UpdateStore, overview
+    from lanxang.web.updates_page import render_updates_page
+
+    now = datetime(2026, 12, 8, 14, 0)
+    settings = LanxangConfig()
+    settings.updates.enabled = True
+    settings.updates.apply.enabled = True
+    settings.updates.hosts = [UpdateHost(name="nas", host="192.0.2.30"), UpdateHost(name="old", host="192.0.2.31", apply=ApplyHost(role="server"))]
+    UpdateStore().save("nas", "ssh", {"package_manager": "apt", "pending": 2, "security": 1, "boot_id": "b",
+                                      "packages": ["bash", "curl"]}, "", now)
+    UpdateStore().save("old", "ssh", {"package_manager": "apt", "pending": 2, "security": 1,
+                                      "packages": [], "reboot_required": True}, "", now)
+
+    html = render_updates_page(settings, overview(settings, now), [], now)
+
+    assert 'data-setup="nas">Set up installs</button>' in html
+    assert 'data-setup="old">Set it up again</button>' in html
+    assert 'data-name="nas" data-host="192.0.2.30" data-port="22" data-role="no - read only" data-suggest="server"' in html
+    assert "function setUp(name)" in html and 'href="/settings#updates">Set up installs' not in html

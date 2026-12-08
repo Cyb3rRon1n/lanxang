@@ -100,6 +100,7 @@ document.addEventListener("click", function (event) {
   if (b.dataset.copy) { var text = document.getElementById(b.dataset.copy).textContent;
                         navigator.clipboard.writeText(text).then(function () { b.textContent = "Copied"; }); return; }
   if (b.dataset.hide) { document.getElementById(b.dataset.hide).hidden = true; return; }
+  if (b.dataset.setup) { setUp(b.dataset.setup); return; }
   if (b.dataset.approve) { post("/api/updates/install", {host: b.dataset.approve}, b, "Starting..."); return; }
   if (b.dataset.cancel) { post("/api/updates/cancel", {id: b.dataset.cancel}, b, "Cancelling..."); return; }
   if (b.dataset.resolve) { post("/api/updates/resolve", {id: b.dataset.resolve}, b, "Saving..."); return; }
@@ -125,6 +126,22 @@ document.addEventListener("submit", function (event) {
   event.preventDefault();
   post("/api/updates/note", {host: f.dataset.host, note: f.note.value}, f.querySelector("[type=submit]"), "Saving...");
 });
+
+function setUp(name) {     // a card's "Set up installs": the form, filled in for that machine - only the sign-in is left
+  var box = document.getElementById("u-add"), form = document.getElementById("u-add-form"),
+      pick = document.getElementById("u-add-pick");
+  if (!box || !form) return;
+  box.hidden = false;
+  var o = pick && Array.prototype.find.call(pick.options, function (o) { return o.dataset.name === name; });
+  if (o) { pick.selectedIndex = o.index; pick.dispatchEvent(new Event("change")); }
+  var role = form.querySelector('[name=role][value="' + ((o && o.dataset.suggest) || "server") + '"]'),
+      password = form.querySelector("[name=method][value=password]");
+  if (role) role.checked = true;
+  if (password) password.checked = true;
+  form.dispatchEvent(new Event("change", {bubbles: true}));
+  box.scrollIntoView({block: "start"});
+  form.querySelector("[name=admin_user]").focus();
+}
 
 var form = document.getElementById("u-add-form");
 if (form) {
@@ -342,10 +359,12 @@ def _card(row, plan, job, now, number):
     else:
         blocked = plan["blocked"] or ""
         setup = "isn't set up" in blocked
+        again = blocked.startswith("Lanxang can't see enough")
         quiet = (blocked.startswith(("Nothing to install", "Installing updates is turned off"))   # said once, at the top
                  or (blocked.startswith("Home Assistant") and not names))
         actions = ("" if quiet else f'<span class="why">{_esc(blocked)}</span>'
-                   + (' <a class="btn sm" href="/settings#updates">Set up installs</a>' if setup else ""))
+                   + (f' <button class="secondary sm" type="button" data-setup="{_esc(row["host"])}">'
+                      f'{"Set up installs" if setup else "Set it up again"}</button>' if setup or again else ""))
         plan_html = ""
 
     actions += note_button
@@ -432,7 +451,8 @@ def _known_machines(settings, devices=None, open_ports=None):
     """(listed, found) for the Add a machine picker: the machines already on Updates, and machines on the network
     with SSH open (or known servers, VMs and containers) that aren't on it yet. Any source that fails is left out."""
 
-    listed = [{"name": h.name, "host": h.host, "port": h.port, "role": h.apply.role if h.apply else READ_ONLY}
+    listed = [{"name": h.name, "host": h.host, "port": h.port, "role": h.apply.role if h.apply else READ_ONLY,
+               "suggest": h.apply.role if h.apply else "proxmox" if settings.proxmox.host == h.host else "server"}
               for h in settings.updates.hosts]
     try:
         if devices is None:
@@ -444,6 +464,11 @@ def _known_machines(settings, devices=None, open_ports=None):
     except Exception:
         return listed, []
     from urllib.parse import urlparse
+
+    desktops = {d.get("ip") for d in devices if d.get("kind") == "workstation"}
+    for machine in listed:
+        if machine["suggest"] == "server" and machine["host"] in desktops:
+            machine["suggest"] = "workstation"
 
     taken = {h["host"] for h in listed} | {h["name"].lower() for h in listed}
     ha = urlparse(settings.homeassistant.url).hostname or ""   # Home Assistant has its own card
@@ -469,7 +494,8 @@ def _pick_html(settings):
 
     def options(machines):
         return "".join(f'<option data-name="{_esc(m["name"])}" data-host="{_esc(m["host"])}" data-port="{m["port"]}" '
-                       f'data-role="{_esc(m["role"])}">{_esc(m["name"])} - {_esc(m["host"])}</option>' for m in machines)
+                       f'data-role="{_esc(m["role"])}" data-suggest="{_esc(m.get("suggest") or m["role"])}">'
+                       f'{_esc(m["name"])} - {_esc(m["host"])}</option>' for m in machines)
 
     return ('<label class="f" style="margin-bottom:10px">Which machine?<select id="u-add-pick">'
             '<option value="">A new machine - type its details</option>'
