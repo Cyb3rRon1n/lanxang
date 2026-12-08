@@ -5,6 +5,12 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Fixed
+
+- Servers > Updates: after Home Assistant's updates install, its card shows what's left straight away instead of
+  offering the same updates again until the next check. An update Home Assistant already has (put in there since the
+  last check) no longer fails the install.
+
 ## 2.1.0 - 2026-12-08
 
 ### Added
