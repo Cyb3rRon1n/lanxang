@@ -6,6 +6,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 ## Unreleased
 
 ### Added
+- Servers → Updates: Home Assistant's own updates install from its card - **Allow installs from Lanxang** once
+  (`updates.apply.homeassistant`), then **Install updates**, tick the ones you want and Approve. Home Assistant
+  installs them one at a time (a backup first where it offers one, Home Assistant itself last) and Lanxang follows
+  each until it shows the new version.
 - Servers → Updates: a card's **Set up installs** / **Set it up again** opens Add a machine filled in for that machine (address, port and a suggested role), so only the admin user and password are left to type.
 - Servers → Updates: after a restart, Lanxang checks the machine came back **as it was** - the containers and Proxmox guests that ran, disks mounted, no new failed services, RAID and ZFS pools healthy, every GPU, the new kernel running and its uptime checks up. 10 minutes to settle, then *needs attention* with what's missing (which pauses other restarts). `lanxang-apply` gains a read-only `snapshot` request; run a machine's setup again to get it.
 - Servers → Updates → Add a machine: **Which machine?** fills in the name, address, port and role from a machine already on the page or one found on your network (SSH open, or a known server, VM or container), so only the admin user and password are left to type.

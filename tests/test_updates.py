@@ -304,8 +304,9 @@ def test_check_homeassistant_lists_each_update_by_name():
                                                                    **summarize(states, {}, c, NOW)})
 
     assert error is None and payload["os"] == "Home Assistant 2026.11.3" and payload["pending"] == 2
-    assert payload["updates"] == [{"title": "Home Assistant Core", "installed": "2026.11.3", "latest": "2026.11.4"},
-                                  {"title": "Example add-on", "installed": "1.2.0", "latest": "1.3.0"}]
+    assert [(u["title"], u["installed"], u["latest"], u["can_install"], u["backup"]) for u in payload["updates"]] == [
+        ("Home Assistant Core", "2026.11.3", "2026.11.4", True, True), ("Example add-on", "1.2.0", "1.3.0", True, False)]
+    assert payload["updates"][0]["entity_id"] == "update.home_assistant_core_update"
 
     def down(c):
         raise HomeAssistantError("No answer from http://192.0.2.30:8123: ConnectTimeout")

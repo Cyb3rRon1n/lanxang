@@ -612,7 +612,8 @@ updates:
 with apt (Debian, Ubuntu, Raspberry Pi OS, Proxmox VE) and dnf (Fedora, RHEL, Rocky, Alma); other systems show
 *not supported*. It reads the package manager's own caches and logs and never refreshes them, so the counts are as
 fresh as the machine's own daily refresh. When the `homeassistant:` card is on, Home Assistant is a row too, listing
-each available update by name (Core, OS, Supervisor, add-ons, HACS) - no extra setting. The machine Lanxang runs on
+each available update by name (Core, OS, Supervisor, add-ons, HACS) - no extra setting - and it can install them
+from here once you allow it (see *Home Assistant's updates* below). The machine Lanxang runs on
 is just another entry pointing at its own address (inside Docker Lanxang can't see the host's packages).
 
 **Setting up a machine.** Lanxang signs in with its own key, `inventory/updates_ed25519`, made on first use; the
@@ -735,10 +736,22 @@ updates:
 | `apply.install_timeout_minutes` | `60` | An install still running after this counts as failed |
 | `apply.come_back_minutes` | `15` | How long a restarted machine may take to answer again |
 | `apply.missed_nights_alert` | `3` | Tell you after this many windows passed without a safe moment to restart |
+| `apply.homeassistant` | `false` | Home Assistant's own updates may be installed from Servers → Updates (the card's **Allow installs from Lanxang** sets it) |
 | `hosts[].apply.role` | `server` | `server`: install, restart in the window. `proxmox`: the same (Proxmox VE's `full-upgrade`). `workstation`: install only, never restarted. `lanxang-host`: the machine Lanxang runs on, restarted last |
 | `hosts[].apply.window` | empty | This machine's own window |
 | `hosts[].apply.idle` | `[]` | Extra rules: `jellyfin_streams` (nobody watching), `uptime_green` (its uptime checks are up) |
 | `hosts[].note` | empty | Your own note on the machine, shown on its card and in the install plan |
+
+**Home Assistant's updates.** With the `homeassistant:` card on, Home Assistant's card can install its own updates
+too - add-ons, HACS, Supervisor, Core and the OS - once you press **Allow installs from Lanxang** on it (it sets
+`updates.apply.homeassistant`; **Stop installs from Lanxang** turns it off). **Install updates** lists each update
+with a tick box; Approve asks Home Assistant to install the ticked ones one at a time (`update.install`, through the
+same long-lived access token, which needs to belong to an administrator), with a backup first wherever Home
+Assistant offers one, add-ons first and Home Assistant itself last (Supervisor, Core, then the OS). Lanxang follows
+each one until Home Assistant shows the new version - Home Assistant restarts itself for Core and OS updates, so a
+few minutes without an answer are expected - and gives each 30 minutes. No restart window: Home Assistant restarts
+itself. Device firmware that Home Assistant only reports (a version, no install) stays on the list to update
+elsewhere.
 
 **Adding a machine** (once). The easiest way is **Servers → Updates → Add a machine**: give it a name and its
 address, pick what Lanxang may do there (show updates only, server, Proxmox host, workstation, or the machine Lanxang

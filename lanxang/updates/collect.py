@@ -252,7 +252,9 @@ def check_homeassistant(config, fetch=None):
     except Exception as error:                  # never raises: a broken answer is a failed check
         return None, f"{type(error).__name__}: {error}"[:300]
     updates = [{"title": _text(u.get("title")) or "update", "installed": _text(u.get("installed")),
-                "latest": _text(u.get("latest"))} for u in info.get("updates") or []]
+                "latest": _text(u.get("latest")), "entity_id": _text(u.get("entity_id")),
+                "can_install": bool(u.get("can_install")), "backup": bool(u.get("backup"))}
+               for u in info.get("updates") or []]
 
     return {"os": f"Home Assistant {info.get('version') or ''}".strip(), "package_manager": "homeassistant",
             "pending": len(updates), "updates": updates}, None

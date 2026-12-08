@@ -65,10 +65,51 @@ def window_start(window, tz, now):
     return begin.astimezone(timezone.utc).replace(tzinfo=None)
 
 
+HA_LAST = ("supervisor", "core", "operating_system")    # Home Assistant itself goes after its add-ons, the OS last
+HA_TIMEOUT = timedelta(minutes=30)                       # one Home Assistant update, its backup included
+
+
+def _ha_order(update):
+
+    for rank, part in enumerate(HA_LAST, 1):
+        if update.get("entity_id") == f"update.home_assistant_{part}_update":
+            return rank
+    return 0
+
+
+def _ha_plan(settings, row, open_job):
+    """Install on the Home Assistant row: its update entities that Home Assistant can install, in order."""
+
+    payload = row.get("payload") or {}
+    waiting = payload.get("updates") or []
+    items = sorted((u for u in waiting if u.get("entity_id") and u.get("can_install")), key=_ha_order)
+    notes = []
+    if len(items) < len(waiting) and any("entity_id" in u for u in waiting):
+        notes.append(f"{len(waiting) - len(items)} more can only be updated in Home Assistant itself (device "
+                     "firmware that only reports a version).")
+    blocked = None
+    if not settings.updates.apply.homeassistant:
+        blocked = "Installing Home Assistant's updates from here is off."
+    elif open_job:
+        blocked = "An install is already approved or running here."
+    elif not waiting:
+        blocked = "Nothing to install - it's up to date."
+    elif not any("entity_id" in u for u in waiting):
+        blocked = "Lanxang reads Home Assistant again at the next check - then it can install from here."
+    elif not items:
+        blocked = "These can only be updated in Home Assistant itself."
+    return {"host": row.get("host"), "role": "homeassistant", "packages": [u["title"] for u in items],
+            "items": items, "pending": len(items), "security": 0, "restart": False, "restart_why": [],
+            "gpu_driver": False, "in_window": False, "window": "", "notes": notes, "blocked": blocked,
+            "can_install": blocked is None, "note": "", "allowed": settings.updates.apply.homeassistant}
+
+
 def plan(settings, row, open_job=None):
     """What Install would do on this Updates row, in plain words: packages, whether a restart follows and why,
     notes, and either can_install or the one reason it can't (blocked)."""
 
+    if row.get("source") == "homeassistant":
+        return _ha_plan(settings, row, open_job)
     payload = row.get("payload") or {}
     packages = list(payload.get("packages") or [])
     host = next((h for h in settings.updates.hosts if h.name == row.get("host")), None)
@@ -96,9 +137,7 @@ def plan(settings, row, open_job=None):
         notes.append(f"Lanxang restarts it in the next restart window ({window}), once the machine is idle.")
 
     blocked = None
-    if row.get("source") == "homeassistant":
-        blocked = "Home Assistant updates are installed from Home Assistant for now."
-    elif not settings.updates.apply.enabled:
+    if not settings.updates.apply.enabled:
         blocked = "Installing updates is turned off - turn it on by giving a machine a role in Setup > Updates."
     elif role is None:
         blocked = "Installing here isn't set up yet."
@@ -134,12 +173,13 @@ class JobStore:
                 "checked_at": r.checked_at, "waiting": r.waiting, "snapshot": json.loads(r.snapshot or "{}"),
                 "restart_at": r.restart_at}
 
-    def create(self, host, packages, restart_expected, approved_by, now, in_window=False):
+    def create(self, host, packages, restart_expected, approved_by, now, in_window=False, kind="install",
+               snapshot=None):
 
         record = UpdateJobRecord(id=f"j-{now:%Y%m%d%H%M}-{secrets.token_hex(3)}", host=host, state="approved",
-                                 approved_by=str(approved_by or "")[:80], approved_at=now,
+                                 kind=kind, approved_by=str(approved_by or "")[:80], approved_at=now,
                                  packages=json.dumps(list(packages)[:300]), restart_expected=bool(restart_expected),
-                                 in_window=bool(in_window), updated_at=now)
+                                 in_window=bool(in_window), snapshot=json.dumps(snapshot or {}), updated_at=now)
         with Session(self.engine) as session:
             session.add(record)
             session.commit()
@@ -178,8 +218,9 @@ class JobStore:
             return result.rowcount == 1
 
 
-def approve(settings, host_name, approved_by, now, store=None, status_store=None):
-    """(job, None) or (None, why not): checks the plan again against the latest status, then records the job."""
+def approve(settings, host_name, approved_by, now, store=None, status_store=None, only=None):
+    """(job, None) or (None, why not): checks the plan again against the latest status, then records the job.
+    only: on the Home Assistant row, the update entities the owner ticked (None = all of them)."""
 
     from lanxang.updates import UpdateStore
 
@@ -190,6 +231,13 @@ def approve(settings, host_name, approved_by, now, store=None, status_store=None
     current = plan(settings, row, store.open_for(host_name))
     if not current["can_install"]:
         return None, current["blocked"]
+    if current["role"] == "homeassistant":
+        items = [u for u in current["items"] if only is None or u["entity_id"] in only]
+        if not items:
+            return None, "Tick at least one update to install."
+        queue = [{key: u[key] for key in ("entity_id", "title", "installed", "latest", "backup")} for u in items]
+        return store.create(host_name, [u["title"] for u in items], False, approved_by, now, kind="ha",
+                            snapshot={"queue": queue, "at": 0}), None
     return store.create(host_name, current["packages"], current["restart"], approved_by, now,
                         in_window=current["in_window"]), None
 
@@ -273,7 +321,7 @@ def _restart(settings, job, host, now, store, *, call, check, from_states):
     return True
 
 
-def advance(settings, job, now, store, status_store, *, call=None, check=None, send=None):
+def advance(settings, job, now, store, status_store, *, call=None, check=None, send=None, ha=None):
     """Move one job one step: start it, follow the install, or see the restarted machine come back. Jobs waiting
     for their window are moved by windows(). Returns the job as it is now."""
 
@@ -288,6 +336,9 @@ def advance(settings, job, now, store, status_store, *, call=None, check=None, s
         if store.move(job["id"], (job["state"],), now, state=state, message=message,
                       **({} if state == "needs_attention" else {"finished_at": now}), **fields):
             _tell(settings, f"{name}: install failed - {message}" if state == "failed" else f"{name}: {message}", send)
+
+    if job["kind"] == "ha":
+        return _advance_ha(settings, job, now, store, ha=ha, finish=finish)
 
     if job["state"] == "approved":
         if not settings.updates.apply.enabled or host is None or host.apply is None:
@@ -359,6 +410,80 @@ def advance(settings, job, now, store, status_store, *, call=None, check=None, s
         finish("failed", "it stopped without finishing (did the machine restart?) - check it there.", log=log)
     else:
         finish("failed", "the machine has no record of this job.", log=log)
+    return store.get(job["id"])
+
+
+def _advance_ha(settings, job, now, store, *, ha, finish):
+    """A Home Assistant job: ask HA to install each ticked update in turn (update.install, a backup first where HA
+    offers one) and follow the entity until it shows the new version. HA restarts itself for Core and OS updates -
+    no window, and it doesn't answer for a while; HA_TIMEOUT per update."""
+
+    from lanxang.monitoring import homeassistant
+
+    ha = ha or homeassistant
+    config, snap = settings.homeassistant, job["snapshot"]
+    queue, at = snap.get("queue") or [], snap.get("at") or 0
+    log = job["log"] or ""
+    done = [item["title"] for item in queue[:at]]
+
+    def send(index, log):
+        item = queue[index]
+        error = ha.install_update(config, item["entity_id"], item.get("backup"))
+        if error:
+            finish("failed", ((f"{_names(done)} installed; " if done else "")
+                              + f"{item['title']}: {error}" + ("" if done else " (nothing was installed).")), log=log)
+            return False
+        store.move(job["id"], (job["state"],), now, state="installing", snapshot=json.dumps(
+            {**snap, "at": index, "sent_at": now.isoformat()}),
+            message=f"Installing {item['title']} ({index + 1} of {len(queue)})...",
+            log=log + f"Installing {item['title']} {item.get('installed') or '?'} -> {item.get('latest') or '?'}"
+                      + (" (backup first)" if item.get("backup") else "") + "\n",
+            **({"started_at": now} if index == 0 else {}))
+        return True
+
+    if job["state"] == "approved":
+        if not (settings.updates.apply.homeassistant and config.enabled):
+            finish("failed", "installing Home Assistant's updates was turned off before it started (nothing was "
+                             "installed).")
+        elif queue:
+            send(0, log)
+        else:
+            finish("failed", "nothing was ticked.")
+        return store.get(job["id"])
+    if job["state"] != "installing" or at >= len(queue):
+        return job
+
+    item = queue[at]
+    sent = datetime.fromisoformat(snap["sent_at"]) if snap.get("sent_at") else now
+    state, error = ha.update_entity(config, item["entity_id"])
+    attributes = (state or {}).get("attributes") or {}
+    installed = attributes.get("installed_version")
+    if state and (installed == item.get("latest") or state.get("state") == "off"):
+        if installed == item.get("installed"):          # turned off without a new version: skipped in HA
+            log += f"  left as it was: {item['title']} (skipped in Home Assistant)\n"
+        else:
+            log += f"  done: {item['title']} {installed}\n"
+            done.append(item["title"])
+        if at + 1 < len(queue):
+            snap = {**snap, "at": at + 1}
+            send(at + 1, log)
+        else:
+            finish("done" if done else "failed", f"{len(done)} update{'s' if len(done) != 1 else ''} installed in "
+                   "Home Assistant." if done else "nothing was installed - skipped in Home Assistant.", log=log)
+        return store.get(job["id"])
+    if now - sent > HA_TIMEOUT:
+        minutes = int(HA_TIMEOUT.total_seconds() // 60)
+        finish("failed", (f"{_names(done)} installed; " if done else "")
+               + f"{item['title']} still shows {installed or 'the old version'} after {minutes} minutes"
+               + (f" ({error})" if error else " - look at it in Home Assistant (Settings > System > Repairs and the "
+                                               "logs)") + ".", log=log)
+    elif error:
+        store.move(job["id"], ("installing",), now, message=f"Installing {item['title']} ({at + 1} of {len(queue)}) - "
+                   f"Home Assistant isn't answering right now ({error}); it restarts itself for some updates...")
+    elif attributes.get("in_progress"):
+        percent = attributes.get("update_percentage")
+        store.move(job["id"], ("installing",), now, message=f"Installing {item['title']} ({at + 1} of {len(queue)})"
+                   + (f" - {percent}%" if isinstance(percent, (int, float)) else "") + "...")
     return store.get(job["id"])
 
 
