@@ -91,3 +91,10 @@ def test_window_route_and_card(isolated_cwd, temp_db):
     UpdateStore().save("nas", "ssh", {"package_manager": "apt", "pending": 0, "packages": []}, "", NOW)
     html = render_updates_page(settings, overview(settings, NOW), [], NOW)
     assert 'class="uwin" id="win-0" data-host="nas" hidden' in html and "Restarts 01:00-02:00 · change" in html
+
+
+def test_closed_forms_stay_closed():
+
+    from lanxang.web.updates_page import STYLE
+
+    assert "[hidden] { display:none !important; }" in STYLE       # .uwin is display:flex, which beat hidden
