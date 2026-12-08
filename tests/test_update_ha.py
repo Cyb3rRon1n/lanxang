@@ -66,7 +66,8 @@ def test_plan_says_why_it_cannot_install(settings, row, words):
 
 
 class FakeHA:
-    """Home Assistant as the job sees it: install_update records the call, update_entity answers from `states`."""
+    """Home Assistant as the job sees it: install_update records the call, update_entity answers from `states`,
+    fetch is the status check's read."""
 
     def __init__(self):
         self.sent, self.states, self.refuse, self.down = [], {}, None, False
@@ -79,6 +80,9 @@ class FakeHA:
         if self.down:
             return None, "no answer (ConnectionError)"
         return self.states.get(entity_id), None
+
+    def fetch(self, config):
+        return {"version": "2026.12.1", "updates": []}
 
     def show(self, update, version, state="on", **attributes):
         self.states[update["entity_id"]] = {"state": state, "attributes": {"installed_version": version, **attributes}}
@@ -124,6 +128,21 @@ def test_installs_each_ticked_update_in_turn(stores):
     job = _step(settings, store, status, job, ha, NOW + timedelta(minutes=6))
     assert job["state"] == "done" and job["message"] == "2 updates installed in Home Assistant."
     assert "done: Home Assistant Core 2026.12.1" in job["log"] and store.open() == []
+    assert status.rows()["Home Assistant"]["payload"]["pending"] == 0     # the card stops offering them
+
+
+def test_already_installed_another_way(stores):
+
+    store, status = stores
+    settings, ha = _settings(), FakeHA()
+    ha.refuse = 'Home Assistant said HTTP 500: {"message":"No update available for update.example_addon_update"}'
+    job, _ = jobs.approve(settings, "Home Assistant", "owner", NOW, store, status, only=[ADDON["entity_id"]])
+
+    job = _step(settings, store, status, job, ha, NOW)
+    assert job["state"] == "installing" and "Home Assistant already has it" in job["log"]
+
+    ha.show(ADDON, "1.3.0", state="off")
+    assert _step(settings, store, status, job, ha, NOW + timedelta(minutes=1))["state"] == "done"
 
 
 def test_only_the_ticked_ones(stores):
@@ -247,7 +266,7 @@ def test_routes_switch_and_approve_with_ticks(stores, monkeypatch):
     assert local.read_settings()["updates"]["apply"]["homeassistant"] is True
 
     monkeypatch.setattr(updates_page, "load_config", lambda: _settings())
-    monkeypatch.setattr(jobs, "_advance_ha", lambda settings, job, now, store, **kw: job)    # nothing sent
+    monkeypatch.setattr(jobs, "_advance_ha", lambda settings, job, now, store, *a, **kw: job)    # nothing sent
     status, data = api.handle("POST", "/api/updates/install", {"host": "Home Assistant", "only": [CORE["entity_id"]]})
     assert status == 200 and jobs.JobStore().get(data["id"])["packages"] == ["Home Assistant Core"]
 

@@ -338,7 +338,7 @@ def advance(settings, job, now, store, status_store, *, call=None, check=None, s
             _tell(settings, f"{name}: install failed - {message}" if state == "failed" else f"{name}: {message}", send)
 
     if job["kind"] == "ha":
-        return _advance_ha(settings, job, now, store, ha=ha, finish=finish)
+        return _advance_ha(settings, job, now, store, status_store, ha=ha, finish=finish)
 
     if job["state"] == "approved":
         if not settings.updates.apply.enabled or host is None or host.apply is None:
@@ -413,12 +413,13 @@ def advance(settings, job, now, store, status_store, *, call=None, check=None, s
     return store.get(job["id"])
 
 
-def _advance_ha(settings, job, now, store, *, ha, finish):
+def _advance_ha(settings, job, now, store, status_store, *, ha, finish):
     """A Home Assistant job: ask HA to install each ticked update in turn (update.install, a backup first where HA
     offers one) and follow the entity until it shows the new version. HA restarts itself for Core and OS updates -
     no window, and it doesn't answer for a while; HA_TIMEOUT per update."""
 
     from lanxang.monitoring import homeassistant
+    from lanxang.updates.collect import check_homeassistant
 
     ha = ha or homeassistant
     config, snap = settings.homeassistant, job["snapshot"]
@@ -429,6 +430,9 @@ def _advance_ha(settings, job, now, store, *, ha, finish):
     def send(index, log):
         item = queue[index]
         error = ha.install_update(config, item["entity_id"], item.get("backup"))
+        already = error and "No update available" in error     # put in some other way since the last check
+        if already:
+            error = None
         if error:
             finish("failed", ((f"{_names(done)} installed; " if done else "")
                               + f"{item['title']}: {error}" + ("" if done else " (nothing was installed).")), log=log)
@@ -437,7 +441,8 @@ def _advance_ha(settings, job, now, store, *, ha, finish):
             {**snap, "at": index, "sent_at": now.isoformat()}),
             message=f"Installing {item['title']} ({index + 1} of {len(queue)})...",
             log=log + f"Installing {item['title']} {item.get('installed') or '?'} -> {item.get('latest') or '?'}"
-                      + (" (backup first)" if item.get("backup") else "") + "\n",
+                      + (" (backup first)" if item.get("backup") and not already else "")
+                      + (" - Home Assistant already has it" if already else "") + "\n",
             **({"started_at": now} if index == 0 else {}))
         return True
 
@@ -470,6 +475,9 @@ def _advance_ha(settings, job, now, store, *, ha, finish):
         else:
             finish("done" if done else "failed", f"{len(done)} update{'s' if len(done) != 1 else ''} installed in "
                    "Home Assistant." if done else "nothing was installed - skipped in Home Assistant.", log=log)
+            payload, _ = check_homeassistant(config, fetch=ha.fetch)    # the card shows what's left straight away
+            if payload:
+                status_store.save(job["host"], "homeassistant", payload, None, now)
         return store.get(job["id"])
     if now - sent > HA_TIMEOUT:
         minutes = int(HA_TIMEOUT.total_seconds() // 60)
