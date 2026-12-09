@@ -5,6 +5,11 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Fixed
+
+- A container you stopped on purpose no longer shows as unhealthy: Docker keeps its last health check after a
+  clean stop, and that is now ignored.
+
 ## 2.1.1 - 2026-12-08
 
 ### Fixed

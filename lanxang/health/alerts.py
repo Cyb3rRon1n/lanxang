@@ -23,7 +23,8 @@ def container_state(container):
     """'ok', 'asleep' or 'problem' for one container dict (status, health, exit_code, on_demand)."""
 
     status = container.get("status")
-    if container.get("health") == "unhealthy" or status in ("restarting", "dead"):
+    # Docker keeps the last health check of a stopped container, so only a running one can be unhealthy
+    if (status == "running" and container.get("health") == "unhealthy") or status in ("restarting", "dead"):
         return "problem"
     if status == "running":
         return "ok"
