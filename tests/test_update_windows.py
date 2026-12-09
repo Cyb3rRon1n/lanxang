@@ -205,6 +205,21 @@ def test_the_lanxang_host_goes_last(stores):
     assert [j["host"] for j in store.open() if j["state"] == "restarting"] == ["media"]
 
 
+def test_the_lanxang_host_waits_while_another_machine_is_busy(stores):
+
+    store, _ = stores
+    settings = _settings(("lanxang", "lanxang-host"), ("media", "server"))
+    own, other, box = _waiting(store, "lanxang"), _waiting(store, "media"), Box()
+    box.busy["media"] = ["1 Jellyfin stream playing"]
+
+    _tick(settings, NIGHT, stores, box)
+    assert box.restarts() == [] and store.get(own)["waiting"] == "waiting for media to restart first"
+
+    box.busy["media"] = []
+    _tick(settings, NIGHT + timedelta(minutes=5), stores, box)
+    assert box.restarts() == ["media"] and store.get(other)["state"] == "restarting"
+
+
 def test_the_lanxang_host_picks_its_job_up_after_its_own_restart(stores):
 
     store, status = stores

@@ -663,28 +663,37 @@ def windows(settings, now, store, *, call, check, send=None, rules=None):
         if start:
             ready.append((host.apply.role == "lanxang-host", job["approved_at"], job, host))
 
-    for _, _, job, host in sorted(ready, key=lambda item: item[:2]):
+    left = []           # machines still waiting in an open window: the Lanxang host restarts after all of them
+    for lanxang_host, _, job, host in sorted(ready, key=lambda item: item[:2]):
         if paused or running:
             other = paused or running
             store.move(job["id"], ("waiting_window",), now, waiting=(
                 f"paused: {other['host']} needs attention" if paused else f"{other['host']} is restarting first"))
             continue
+        if lanxang_host and left:
+            store.move(job["id"], ("waiting_window",), now, waiting=f"waiting for {', '.join(left)} to restart first")
+            continue
         if job["checked_at"] and now - job["checked_at"] < CHECK_EVERY:
+            left.append(job["host"])
             continue
         reasons = idle_reasons(settings, host, call=call, rules=rules)
         store.move(job["id"], ("waiting_window",), now, checked_at=now, waiting="; ".join(reasons))
         if reasons:
+            left.append(job["host"])
             continue
         if job["in_window"]:
             _, error = call(host, "install", job["id"])
             if error:
                 store.move(job["id"], ("waiting_window",), now, waiting=f"couldn't start the install: {error}")
+                left.append(job["host"])
                 continue
             store.move(job["id"], ("waiting_window",), now, state="installing", started_at=now,
                        message="Installing (in the restart window)...")
             running = job
         elif _restart(settings, job, host, now, store, call=call, check=check, from_states=("waiting_window",)):
             running = job
+        else:
+            left.append(job["host"])
 
 
 def tick(settings, now, store=None, status_store=None, *, call=None, check=None, send=None, rules=None):

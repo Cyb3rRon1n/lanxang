@@ -205,7 +205,7 @@ Markdown is searched section by section; scripts whole (they document themselves
 | Field | Default | Description |
 |---|---|---|
 | `enabled` | `false` | Offer `get_jellyfin_sessions` / `get_jellyfin_activity` / `get_jellyfin_plugins` to chat. |
-| `url` | `http://jellyfin:8096` | Jellyfin base URL as reachable from Lanxang. |
+| `url` | `http://jellyfin:8096` | Jellyfin base URL as reachable from Lanxang. A container name works from `lanxang-scan` too (host network): Lanxang then uses the port that container publishes on the host. |
 | `api_key` | `""` | A Jellyfin API key (Dashboard > API Keys) created for Lanxang. |
 
 ## `health`
@@ -684,7 +684,8 @@ waiting), the job waits for the machine's restart window (`apply.window`, or its
 Inside the window Lanxang asks the machine every 5 minutes whether it is busy - an install or backup running, the GPU
 working, someone signed in at its screen - and checks the machine's own `idle` rules (`jellyfin_streams`: nobody is
 watching; `uptime_green`: the uptime checks pointing at this machine's address are up). When nothing holds it, it
-restarts it: one machine at a time, the `lanxang-host` machine last. Right before the restart Lanxang notes the
+restarts it: one machine at a time, the `lanxang-host` machine last (it waits while any other machine in the
+window isn't idle yet). Right before the restart Lanxang notes the
 machine's boot id and what runs on it: running containers (Docker, Podman), running Proxmox guests set to start at
 boot, mounted disks, failed services, RAID and ZFS pool health and how many GPUs the driver sees. The machine is back
 when it answers with a new boot id, and the restart is done when all of that matches again - every container and
