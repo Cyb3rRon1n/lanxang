@@ -32,6 +32,7 @@ def test_clean_exit_and_on_demand_are_asleep_crashes_are_problems():
     assert container_problem(c("app", "restarting")) == "app keeps restarting"
     assert container_problem(c("db", health="unhealthy")) == "db unhealthy"
     assert container_problem(c("game-room", "exited")) is None
+    assert container_problem(c("retired", "exited", health="unhealthy")) is None   # stale check after a clean stop
 
 
 def test_quiet_host_has_no_issues():
