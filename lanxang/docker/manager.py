@@ -1,4 +1,6 @@
 import json
+import socket
+import urllib.parse
 
 import docker
 
@@ -25,6 +27,35 @@ def get_client(node=None):
     except Exception:
         return None
 
+
+
+def reachable_url(url, client=None, resolve=socket.getaddrinfo):
+    """url as this process can reach it. lanxang-scan runs on the host network, where a compose service name
+    (http://jellyfin:8096) doesn't resolve: then use the port that container (or compose service) publishes on
+    the host. Anything else, or no Docker, leaves the url as it is."""
+
+    parts = urllib.parse.urlsplit(url)
+    try:
+        resolve(parts.hostname, None)
+        return url
+    except OSError:
+        pass
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        client = client or get_client()
+        try:
+            container = client.containers.get(parts.hostname)
+        except Exception:
+            found = client.containers.list(filters={"label": f"com.docker.compose.service={parts.hostname}"})
+            container = found[0] if found else None
+        bound = (container.ports.get(f"{port}/tcp") if container else None) or []
+    except Exception:
+        return url
+    for binding in bound:
+        ip = binding.get("HostIp") or "0.0.0.0"
+        if ":" not in ip and binding.get("HostPort"):
+            return parts._replace(netloc=f"{'127.0.0.1' if ip == '0.0.0.0' else ip}:{binding['HostPort']}").geturl()
+    return url
 
 
 def collect_containers():

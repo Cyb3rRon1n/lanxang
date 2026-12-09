@@ -5,7 +5,9 @@ import urllib.request
 
 def _get(config, path, params=None):
 
-    url = config.url.rstrip("/") + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    from lanxang.docker.manager import reachable_url
+
+    url = reachable_url(config.url).rstrip("/") + path + ("?" + urllib.parse.urlencode(params) if params else "")
 
     request = urllib.request.Request(url, headers={
         "Authorization": f'MediaBrowser Token="{config.api_key}"'

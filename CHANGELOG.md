@@ -9,6 +9,11 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 - A container you stopped on purpose no longer shows as unhealthy: Docker keeps its last health check after a
   clean stop, and that is now ignored.
+- Servers > Updates: the machine Lanxang runs on really restarts last. It used to go first when another machine in
+  the window wasn't idle yet; now it waits for them (and says which).
+- The `jellyfin_streams` restart rule and Jellyfin sign-ins work with a container-name URL such as
+  `http://jellyfin:8096`. `lanxang-scan` uses the host network, where that name doesn't resolve, so the rule always
+  said "Jellyfin didn't answer"; Lanxang now uses the port the container publishes on the host.
 
 ## 2.1.1 - 2026-12-08
 

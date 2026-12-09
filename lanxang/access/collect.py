@@ -11,6 +11,7 @@ from pathlib import Path
 import requests
 
 from lanxang.access import geo
+from lanxang.docker.manager import reachable_url
 from lanxang.access.parse import is_private, parse_line, read_new
 from lanxang.posture.collectors.asn import load_table
 
@@ -193,7 +194,8 @@ class AccessCollector:
 
         if s.jellyfin_url and s.jellyfin_api_key:
             try:
-                r = self.get(s.jellyfin_url.rstrip("/") + "/System/ActivityLog/Entries?limit=200",
+                base = reachable_url(s.jellyfin_url, self.docker).rstrip("/")
+                r = self.get(base + "/System/ActivityLog/Entries?limit=200",
                              headers={"Authorization": f'MediaBrowser Token="{s.jellyfin_api_key}"'}, timeout=30)
                 r.raise_for_status()
                 logins = [l for l in jellyfin_logins(r.json().get("Items", [])) if l["ip"]]

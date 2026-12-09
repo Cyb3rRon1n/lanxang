@@ -561,3 +561,37 @@ def test_restart_container_passes_node_to_get_client():
         restart_container("plex", node=node)
 
     mock_get_client.assert_called_once_with(node)
+
+
+def test_reachable_url_uses_the_published_port_when_the_name_does_not_resolve():
+    """lanxang-scan runs on the host network: a compose service name doesn't resolve there."""
+
+    from types import SimpleNamespace
+
+    from lanxang.docker.manager import reachable_url
+
+    def no_dns(name, port):
+        raise OSError("Name or service not known")
+
+    jellyfin = SimpleNamespace(ports={"8096/tcp": [{"HostIp": "0.0.0.0", "HostPort": "18096"},
+                                                   {"HostIp": "::", "HostPort": "18096"}]})
+    lan_only = SimpleNamespace(ports={"80/tcp": [{"HostIp": "192.0.2.5", "HostPort": "8080"}]})
+    unpublished = SimpleNamespace(ports={"8096/tcp": None})
+
+    class Containers:
+        def get(self, name):
+            if name not in ("jellyfin", "web", "hidden"):
+                raise LookupError(name)
+            return {"jellyfin": jellyfin, "web": lan_only, "hidden": unpublished}[name]
+
+        def list(self, filters):
+            return [jellyfin] if filters == {"label": "com.docker.compose.service=media"} else []
+
+    client = SimpleNamespace(containers=Containers())
+    assert reachable_url("http://jellyfin:8096", client, no_dns) == "http://127.0.0.1:18096"
+    assert reachable_url("http://media:8096/base", client, no_dns) == "http://127.0.0.1:18096/base"   # service name
+    assert reachable_url("http://web", client, no_dns) == "http://192.0.2.5:8080"
+    for url in ("http://hidden:8096", "http://nowhere:8096"):                     # nothing better: left as it is
+        assert reachable_url(url, client, no_dns) == url
+    assert reachable_url("http://jellyfin:8096", None, lambda name, port: []) == "http://jellyfin:8096"   # resolves
+    assert reachable_url("http://jellyfin:8096", SimpleNamespace(), no_dns) == "http://jellyfin:8096"     # no Docker
