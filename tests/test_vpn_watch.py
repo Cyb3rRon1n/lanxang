@@ -75,3 +75,29 @@ def test_a_recovery_while_muted_is_not_sent_later(temp_db, monkeypatch):
     check([CLIENT], store, send, FakeSession())                     # mute over
 
     assert len(sent) == 1                                           # no stale "working again"
+
+
+def test_firewalled_counts_only_after_the_grace(temp_db):
+    from datetime import datetime, timedelta
+    from lanxang.alerts import AlertStore
+    store, sent = AccessStore(temp_db), []
+    send = lambda text: (sent.append(text) or True, "")
+    t0 = datetime(2026, 1, 1, 12, 0)
+
+    def open_alerts():
+        listing = AlertStore(temp_db).listing(t0 + timedelta(hours=2))
+        return listing["open"] + listing["watch"]
+
+    # a port forward renewing onto a new port: firewalled for one pass, then fine
+    check([CLIENT], store, send, FakeSession("firewalled", active=3), now=t0)
+    check([CLIENT], store, send, FakeSession("firewalled", active=3), now=t0 + timedelta(minutes=15))
+    check([CLIENT], store, send, FakeSession(), now=t0 + timedelta(minutes=20))
+    assert sent == [] and open_alerts() == []
+
+    # still firewalled after the grace: listed, then one message on the next pass
+    start = t0 + timedelta(hours=1)
+    check([CLIENT], store, send, FakeSession("firewalled", active=3), now=start)
+    check([CLIENT], store, send, FakeSession("firewalled", active=3), now=start + timedelta(minutes=31))
+    assert sent == [] and len(open_alerts()) == 1
+    check([CLIENT], store, send, FakeSession("firewalled", active=3), now=start + timedelta(minutes=46))
+    assert len(sent) == 1 and "port forward" in sent[0]

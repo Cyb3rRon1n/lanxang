@@ -5,6 +5,12 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Fixed
+
+- Torrent VPN watch: a firewalled torrent client only counts once it has stayed firewalled for 30 minutes. A VPN
+  port forward that renews onto a new port leaves qBittorrent firewalled for a moment, which used to add an alert
+  every time it happened.
+
 ## 2.1.2 - 2026-12-09
 
 ### Fixed
