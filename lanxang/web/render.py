@@ -10,6 +10,7 @@ and server.py.
 
 import json
 from html import escape
+from urllib.parse import quote, urlsplit
 
 from lanxang import __version__
 from lanxang.health.alerts import container_state
@@ -485,6 +486,7 @@ AI_ON = True        # set per request by the server: no chat panel or "ask" chip
 AI_STARTERS = []     # starter questions the chat offers on an empty conversation (set per request, from the tools on offer)
 AI_PROVIDER, AI_MODEL = "none", ""   # set per request next to AI_ON: who answers chat (shown under each reply)
 DISPLAY = None      # set per request by the server: the display: settings (clock, time zone, date format); None = defaults
+INVESTIGATE = None  # set per request by the server: the investigate: settings; None or no url = no button
 
 def _hosts_tabs(current):
 
@@ -694,6 +696,21 @@ def ask_item(question, name):
         return ""
     return (f'<button type="button" class="ask-item" data-ask="{_esc(question)}" '
             f'aria-label="Ask Lanxang about {_esc(name)}" title="Ask Lanxang about this">Ask</button>')
+
+
+def investigate_link(facts, name):
+    """
+    "Investigate in <your tool>": opens the investigate.url address with these facts in place of {text}. A plain link in
+    a new tab, so Lanxang sends nothing itself. Nothing when no address is set. Place it outside any link.
+    """
+
+    if not (INVESTIGATE and INVESTIGATE.url):
+        return ""
+    text = "\n".join(fact for fact in facts if fact)[:1500]        # browsers and servers cut very long addresses
+    tool = INVESTIGATE.name.strip() or urlsplit(INVESTIGATE.url).hostname or "your tool"
+    return (f'<a class="btn sm" href="{_esc(INVESTIGATE.url.replace("{text}", quote(text, safe="")))}" target="_blank" '
+            f'rel="noopener noreferrer" title="Opens {_esc(tool)} with the facts about {_esc(name)}">'
+            f'Investigate in {_esc(tool)}</a>')
 
 
 def _kv_table(data):

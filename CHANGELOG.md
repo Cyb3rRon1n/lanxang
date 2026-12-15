@@ -5,6 +5,11 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Added
+
+- Setup → Investigate elsewhere: give Lanxang the address of your own tool (a ticket system, a notes page, an assistant)
+  and every open alert and device page gets a button that opens it with the facts filled in. Off until you set it.
+
 ### Fixed
 
 - Torrent VPN watch: a firewalled torrent client only counts once it has stayed firewalled for 30 minutes. A VPN

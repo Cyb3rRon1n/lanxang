@@ -345,6 +345,27 @@ visit ends after 30 minutes away; without the cookie Home shows the last 24 hour
 Home reads **No recent scan** when the newest scan is older than three scan intervals (`LANXANG_SCAN_MINUTES`,
 see [`scan`](#scan)); set it in `.env` so the web container sees the same value as `lanxang-scan`.
 
+## `investigate`
+
+A button on every open alert and on each device page that opens your own tool with the facts filled in: a ticket
+system, a notes page, an assistant. Also on the Setup page (*Investigate elsewhere*). Off while `url` is empty.
+
+| Field | Default | Description |
+|---|---|---|
+| `url` | `""` | An `http://` or `https://` address with `{text}` where the facts go |
+| `name` | `""` | Shown on the button (*Investigate in Tickets*); the address's host name when empty |
+
+```yaml
+investigate:
+  url: "https://tickets.example.org/new?text={text}"
+  name: Tickets
+```
+
+For an alert the facts are its title, detail, source and start time; for a device its name, kind, IP, MAC and status
+(at most 1500 characters). It is a plain link: your browser opens it and Lanxang sends nothing. The facts are part of
+the address, so the tool's server may log them; if the tool can read it, put `{text}` after a `#`, which browsers
+never send. Device names come from the network, so a tool that acts on the text should treat it as data.
+
 ## Prometheus metrics
 
 `/metrics` serves what lanxang already knows in Prometheus format, for Grafana or any Prometheus-compatible

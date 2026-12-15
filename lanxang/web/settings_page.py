@@ -167,6 +167,12 @@ CARDS = {
                  "which reads that IP.", [
                      Field("expected_ports", "Ports you expect to be open (comma separated)", "list",
                            ("posture", "expected_ports"), hint="80, 443")]),
+    "investigate": ("Investigate elsewhere", "Adds a button to every open alert and device page that opens your own tool "
+                    "(a ticket system, a notes page, an assistant) with the facts filled in. Put {text} in the address "
+                    "where they go. Your browser opens it; Lanxang itself sends nothing.", [
+                        Field("url", "Address", "text", ("investigate", "url"),
+                              hint="https://tickets.example.org/new?text={text}"),
+                        Field("name", "Name on the button (optional)", "text", ("investigate", "name"), hint="Tickets")]),
 }
 # "What's on your network?" - each tick shows the Setup cards that gear uses. Alert and AI cards always show.
 GEAR = [
@@ -636,6 +642,10 @@ def _test(card, body):
             return True, f"Shodan knows nothing about {ip}."
         return True, f"Shodan sees {plural(len(found['ports']), 'open port')} on {ip}" + (
             f": {', '.join(map(str, found['ports']))}." if found["ports"] else ".")
+    if card == "investigate":
+        if not config.investigate.url:
+            return False, "Enter the address."
+        return True, "Looks right. Save it, then try the button on an alert or a device."
     alerts = config.notify
     if card == "summary":
         if not alerts.daily_summary:
@@ -833,7 +843,7 @@ def _on(card, config):
             "dnsfilter": config.dns_filter.enabled, "nas": config.nas.enabled,
             "homeassistant": config.homeassistant.enabled, "router": config.router.enabled,
             "internet": config.posture.internet_view, "speedtest": config.internet.speed_test,
-            "updates": config.updates.enabled}[card]
+            "updates": config.updates.enabled, "investigate": bool(config.investigate.url)}[card]
 
 
 def _host(url):
@@ -855,11 +865,12 @@ def _status(card, config):
             "dnsfilter": _host(config.dns_filter.url), "nas": _host(config.nas.url),
             "homeassistant": _host(config.homeassistant.url), "router": _host(config.router.url),
             "internet": "checked daily", "speedtest": "daily at 04:00",
-            "updates": plural(len(config.updates.hosts), "machine")}[card]
+            "updates": plural(len(config.updates.hosts), "machine"),
+            "investigate": config.investigate.name or _host(config.investigate.url)}[card]
 
 
 GROUPS = (("Alerts", ("signal", "ntfy", "webhooks", "email", "summary")), ("Your network gear", HARDWARE_CARDS),
-          ("Extras", ("ai", "speedtest", "updates", "internet")))
+          ("Extras", ("ai", "speedtest", "updates", "internet", "investigate")))
 
 
 SCRIPT = """
