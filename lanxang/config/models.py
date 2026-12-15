@@ -455,6 +455,23 @@ def zone_problem(value):
     return None
 
 
+class InvestigateConfig(BaseModel):
+    # Your own tool to look into an alert or a device with (a ticket system, a notes page, an assistant). With a url,
+    # Alerts and device pages get a link to it, with the facts in place of {text}. Lanxang never calls it itself.
+    url: str = ""                   # https://tickets.example.org/new?text={text}
+    name: str = ""                  # shown on the button; the address's host name when empty
+
+    @field_validator("url")
+    @classmethod
+    def _check_url(cls, value):
+        value = value.strip()
+        if value and not re.match(r"https?://[^/\s{}]", value):      # also keeps javascript: links off the pages
+            raise ValueError("the address must start with http:// or https://")
+        if value and "{text}" not in value:
+            raise ValueError("the address needs {text} where the description goes")
+        return value
+
+
 class LanxangConfig(BaseModel):
     name: str = "lanxang-node"
     discovery: DiscoveryConfig = DiscoveryConfig()
@@ -484,3 +501,4 @@ class LanxangConfig(BaseModel):
     ups: UpsConfig = UpsConfig()
     updates: UpdatesConfig = UpdatesConfig()
     display: DisplayConfig = DisplayConfig()
+    investigate: InvestigateConfig = InvestigateConfig()

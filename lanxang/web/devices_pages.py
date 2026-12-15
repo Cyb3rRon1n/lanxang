@@ -13,7 +13,7 @@ from lanxang.devices.store import CONNECTIONS, KIND_NAMES, KINDS, STATES
 from lanxang.web.device_types import colour, kind_chip
 from lanxang.web.icons import icon
 from lanxang.wiring import wiring_node
-from lanxang.web.render import section_tabs, ask_chips, ask_item, _esc, empty_state, plural, render_page, when
+from lanxang.web.render import section_tabs, ask_chips, ask_item, _esc, empty_state, investigate_link, plural, render_page, when
 
 
 ACTIONS_SCRIPT = """
@@ -432,6 +432,15 @@ MERGE_SCRIPT = """
 """
 
 
+def _facts(device, mac, status):
+    """What the Investigate link carries about a device: what it is, its addresses and whether it is online."""
+
+    return (f"Device seen by Lanxang: {device['name'] or device['ip']}",
+            f"Kind: {KIND_NAMES.get(device['kind'], device['kind'])}",
+            device["ip"] and f"IP: {device['ip']}", mac and f"MAC: {mac}",
+            f"Status: {status}" + (", not named or confirmed yet" if device["state"] == "new" else ""))
+
+
 def _status_header(device, wired):
 
     tone, word = STATUS_NAMES.get(device["status"], ("muted", device["status"]))
@@ -448,7 +457,8 @@ def _status_header(device, wired):
         model = f'<div class="model">{_esc(wired[0])}</div>' if wired[0] else ""
         button = f'<a class="btn secondary" href="{_esc(wired[1])}">{_esc(wired[2])}</a>'
 
-    return f'<div class="card dhead"><div class="facts">{"".join(facts)}{model}</div>{button}{_ask_device(device)}</div>'
+    return (f'<div class="card dhead"><div class="facts">{"".join(facts)}{model}</div>{button}{_ask_device(device)}'
+            + investigate_link(_facts(device, mac, word), device["name"]) + "</div>")
 
 
 def _choice(other, selected=False):

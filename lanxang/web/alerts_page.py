@@ -9,7 +9,7 @@ from datetime import timedelta
 from lanxang.alerts import expected_day
 from lanxang.config.local import config_name
 from lanxang.web.icons import icon
-from lanxang.web.render import _esc, ask_item, empty_state, render_page, when
+from lanxang.web.render import _esc, ask_item, empty_state, investigate_link, render_page, when
 from lanxang.clock import utcnow
 
 SOURCES = {"lan": "LAN watch", "host": "Host health", "certs": "Certificates", "wiring": "Cabling",
@@ -46,6 +46,7 @@ STYLE = """<style>
 .alerts .mute { display:inline-flex; align-items:center; gap:6px; } .alerts .mute .for { color:var(--muted); font-size:.8125rem; }
 .alerts .expected { color:var(--muted); font-size:.8125rem; margin-top:2px; overflow-wrap:anywhere; }
 .alerts .soon { color:var(--warn-text); font-weight:600; }
+@media (min-width: 641px) { .alerts li { flex-wrap:wrap; } .alerts li .body { flex-basis:20rem; } .alerts .acts { margin-left:auto; } }
 @media (max-width: 640px) { .alerts li { flex-wrap:wrap; } .alerts .acts { width:100%; justify-content:flex-start; } }
 </style>"""
 
@@ -112,7 +113,8 @@ def _row(alert, now, kind, tz=None):
                   f'<select class="sm" id="{pick}" name="days" aria-label="Mute {what} for"><option value="1">1 day</option>'
                   f'<option value="7">7 days</option><option value="0">always</option></select></span>'
                 + ("" if alert.get("expected") else _expect_form(alert, what))
-                + ask_item(f"Why am I getting this alert: {alert['title']}? What should I do?", alert["title"]) + "</div>")
+                + ask_item(f"Why am I getting this alert: {alert['title']}? What should I do?", alert["title"])
+                + investigate_link(_facts(alert), alert["title"]) + "</div>")
     acked = '<span class="acked">acknowledged</span>' if alert["acked_at"] and kind != "resolved" else ""
     rule = alert.get("expected") if kind != "resolved" else None
     expected = (f'<div class="expected">expected: {_esc(rule["reason"])} '
@@ -123,6 +125,16 @@ def _row(alert, now, kind, tz=None):
             + (f'<div class="detail">{_esc(alert["detail"])}</div>' if alert["detail"] else "") + expected
             + f'<div class="meta">{_esc(SOURCES.get(alert["source"], alert["source"]))} · <span{_opened(alert)}>{said}</span></div>'
             f'</div>{link}</li>')
+
+
+def _facts(alert):
+    """What the Investigate link carries about an alert: the alert as shown here, its source and since when."""
+
+    from lanxang.clock import parse
+
+    return (f"Alert from Lanxang: {alert['title']}", alert["detail"],
+            f"Source: {SOURCES.get(alert['source'], alert['source'])}",
+            f"Open since {parse(alert['opened_at']):%Y-%m-%d %H:%M} UTC")
 
 
 def _expect_form(alert, what):

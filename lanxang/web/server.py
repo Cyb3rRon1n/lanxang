@@ -453,10 +453,11 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             settings = load_config()
             web_render.AI_ON, web_render.DISPLAY = settings.intelligence.provider != "none", settings.display
             web_render.AI_PROVIDER, web_render.AI_MODEL = settings.intelligence.provider, settings.intelligence.model
+            web_render.INVESTIGATE = settings.investigate
             web_render.AI_STARTERS = starters_for(build_tools(settings)) if web_render.AI_ON else []
         except Exception:
             web_render.AI_STARTERS = []
-            web_render.AI_ON, web_render.DISPLAY = True, None
+            web_render.AI_ON, web_render.DISPLAY, web_render.INVESTIGATE = True, None, None
             web_render.AI_PROVIDER, web_render.AI_MODEL = "none", ""
 
         query = KnowledgeQueries()
