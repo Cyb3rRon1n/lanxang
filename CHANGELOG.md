@@ -9,6 +9,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 - Setup → Investigate elsewhere: give Lanxang the address of your own tool (a ticket system, a notes page, an assistant)
   and every open alert and device page gets a button that opens it with the facts filled in. Off until you set it.
+- Servers → Updates: a **Restarts** box shows the restart window (open now, or when it opens) and each machine
+  waiting for a restart. **Check if they're ready** asks them; when all are idle, **Restart all now** restarts them
+  without waiting for the night - one at a time, the Lanxang host last, with the same checks afterwards.
 
 ### Fixed
 

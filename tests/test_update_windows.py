@@ -511,3 +511,121 @@ def test_differences():
         "guests not running: vm 100", "GPUs: 0 of 2 found"]
     many = {"containers": [f"c{i}" for i in range(8)]}
     assert jobs.differences(many, {}) == ["containers not running: c0, c1, c2, c3, c4 and 3 more"]
+
+
+# --- Restart all now: the window opens early for the machines already waiting, the same rules apply
+
+
+def test_restart_now_opens_the_window_early_one_at_a_time(stores):
+
+    store, _ = stores
+    settings = _settings(("lanxang", "lanxang-host"), ("media", "server"))
+    host_job, media = _waiting(store, "lanxang"), _waiting(store, "media", at=NOW + timedelta(minutes=1))
+    box = Box()
+
+    _tick(settings, NOW, stores, box)                                   # afternoon: nothing happens by itself
+    assert box.restarts() == []
+
+    assert jobs.restart_now(settings, store, NOW, "alex") == (2, None)
+    assert "Restart now asked by alex at 14:00." in store.get(media)["message"]
+    _tick(settings, NOW + timedelta(minutes=1), stores, box)
+    assert box.restarts() == ["media"]                                  # the Lanxang host still goes last
+
+    box.boot["media"] = "boot-2"
+    _tick(settings, NOW + timedelta(minutes=3), stores, box)
+    assert store.get(media)["state"] == "done" and box.restarts() == ["media", "lanxang"]
+    assert store.get(host_job)["state"] == "restarting"
+
+
+def test_restart_now_still_waits_for_idle_and_runs_out_without_a_missed_night(stores):
+
+    store, _ = stores
+    job_id, box = _waiting(store), Box()
+    box.busy["media"] = ["GPU busy (87 %)"]
+
+    jobs.restart_now(_settings(), store, NOW, "alex")
+    _tick(_settings(), NOW, stores, box)
+    assert box.restarts() == [] and store.get(job_id)["waiting"] == "GPU busy (87 %)"
+
+    _tick(_settings(), NOW + timedelta(hours=2), stores, box)          # ran out: back to the night window
+    job = store.get(job_id)
+    assert job["state"] == "waiting_window" and job["missed_nights"] == 0 and job["window_start"] is None
+
+    box.busy["media"] = []
+    _tick(_settings(), NIGHT, stores, box)
+    assert box.restarts() == ["media"]
+
+
+def test_restart_now_refused_while_paused_restarting_or_nothing_waits(stores):
+
+    store, _ = stores
+    settings = _settings(("media", "server"), ("nas", "server"))
+    assert jobs.restart_now(settings, store, NOW) == (0, "No machine is waiting for a restart.")
+    waiting = _waiting(store, "media")
+    broken = store.create("nas", [], True, "admin", NOW)["id"]
+    store.move(broken, ("approved",), NOW, state="needs_attention")
+    count, error = jobs.restart_now(settings, store, NOW)
+    assert count == 0 and "nas needs attention" in error and store.get(waiting)["restart_now_at"] is None
+    store.move(broken, ("needs_attention",), NOW, state="restarting")
+    assert "nas is restarting right now" in jobs.restart_now(settings, store, NOW)[1]
+    assert jobs.restart_now(_settings(apply_on=False), store, NOW)[1] == "Installing updates from here is off."
+
+
+def test_readiness_asks_each_waiting_machine_and_changes_nothing(stores):
+
+    store, _ = stores
+    settings = _settings(("media", "server"), ("nas", "server"))
+    media, nas = _waiting(store, "media"), _waiting(store, "nas")
+    box = Box()
+    box.busy["nas"] = ["backup running (borg)"]
+
+    held, machines = jobs.readiness(settings, store, call=box)
+    assert held == "" and machines == [{"host": "media", "reasons": []},
+                                       {"host": "nas", "reasons": ["backup running (borg)"]}]
+    assert box.restarts() == [] and store.get(media)["checked_at"] is None and store.get(nas)["waiting"] == ""
+
+
+def test_page_restarts_box_and_routes(stores, monkeypatch):
+
+    from lanxang.updates import overview
+    from lanxang.web import api, updates_page
+    from lanxang.web.updates_page import render_updates_page
+
+    store, status = stores
+    settings = _settings(("media", "server"), tz="America/Detroit")
+    status.save("media", "ssh", _row()["payload"], "", NOW)
+    html = render_updates_page(settings, overview(settings, NOW), store.recent(), NOW)
+    assert "Restart window 03:00-05:00 (America/Detroit): <b>closed, opens in 18 h 0 min</b>" in html
+    assert "No machine is waiting for a restart." in html and 'id="u-ready"' not in html
+
+    job_id = _waiting(store, "media")
+    html = render_updates_page(settings, overview(settings, NOW), store.recent(), NOW)
+    assert 'data-host="media"' in html and 'id="u-ready"' in html and "Restart all 1 now" in html
+
+    monkeypatch.setattr(updates_page, "load_config", lambda: settings)
+    monkeypatch.setattr(jobs, "idle_reasons", lambda *a, **k: [])
+    assert api.handle("POST", "/api/updates/ready", {}) == (200, {"held": "", "ready": True,
+                                                                  "machines": [{"host": "media", "reasons": []}]})
+    assert api.handle("POST", "/api/updates/restart-now", {}, user="alex") == (200, {"ok": True, "count": 1})
+    assert store.get(job_id)["restart_now_at"] is not None
+    html = render_updates_page(settings, overview(settings, NOW), store.recent(), NOW + timedelta(minutes=1))
+    assert "Restart now is on until" in html and 'id="u-ready"' not in html
+
+
+def test_window_now_open():
+
+    from lanxang.web.updates_page import _window_now
+
+    assert _window_now("03:00-05:00", "", NIGHT) == "open now, until 05:00"
+    assert _window_now("03:00-05:00", "", NIGHT - timedelta(minutes=5)) == "closed, opens in 5 min"
+
+
+def test_restart_now_inside_the_night_window_is_not_a_missed_night(stores):
+
+    store, _ = stores
+    job_id, box = _waiting(store), Box()
+    box.busy["media"] = ["backup running (borg)"]
+    _tick(_settings(), NIGHT, stores, box)
+    jobs.restart_now(_settings(), store, NIGHT + timedelta(minutes=10))
+    _tick(_settings(), NIGHT + timedelta(minutes=11), stores, box)
+    assert store.get(job_id)["missed_nights"] == 0

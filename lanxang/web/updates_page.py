@@ -5,7 +5,7 @@ Approve button. Below: recent installs with their live log, Cancel while nothing
 machine that didn't come back. Nothing installs or restarts without Approve; see lanxang.updates.jobs.
 """
 
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from urllib.parse import parse_qs
 
 from lanxang.clock import utcnow
@@ -64,6 +64,10 @@ STYLE = """<style>
 .uwin-times { display:flex; gap:12px; flex-wrap:wrap; } .uwin input[type=time] { padding:4px 6px; }
 .unote textarea { width:100%; font-size:.8125rem; } .unote .u-actions { margin-top:6px; }
 button.link { background:none; border:0; color:var(--accent); padding:2px 4px; cursor:pointer; text-decoration:underline; }
+.urest { border:1px solid var(--line); border-radius:10px; padding:14px 18px; background:var(--surface); margin:0 0 18px; max-width:900px; }
+.urest h2 { margin:0 0 4px; font-size:1.1rem; } .urest .why { font-size:.875rem; color:var(--muted); margin:4px 0; }
+.urest .why.bad { color:var(--red); } .urest .uwait .why { margin:0; font-size:.8125rem; } .urest .u-actions { margin-top:8px; }
+.urest .u-ready { display:block; font-size:.8125rem; } .u-ready.ok { color:var(--green); } .u-ready.warn { color:var(--orange); } .urest .uplan { margin-top:10px; }
 .uadd .why { font-size:.8125rem; color:var(--muted); margin:0; }
 .uadd h2 { margin:0 0 4px; font-size:1.1rem; } .uadd > p { margin:0 0 10px; color:var(--muted); font-size:.875rem; }
 .uadd .row { display:grid; grid-template-columns:2fr 2fr 1fr; gap:10px; }
@@ -118,7 +122,26 @@ document.addEventListener("click", function (event) {
   if (b.dataset.cancel) { post("/api/updates/cancel", {id: b.dataset.cancel}, b, "Cancelling..."); return; }
   if (b.dataset.resolve) { post("/api/updates/resolve", {id: b.dataset.resolve}, b, "Saving..."); return; }
   if (b.id === "u-refresh") { post("/api/updates/refresh", {}, b, "Checking every machine..."); }
+  if (b.id === "u-now-yes") { post("/api/updates/restart-now", {}, b, "Starting..."); }
+  if (b.id === "u-ready") { ready(b); }
 });
+function ready(b) {     // "Check if they're ready": ask each waiting machine; all idle -> offer Restart all now
+  var note = document.getElementById("u-ready-msg"), now = document.getElementById("u-now");
+  b.disabled = true; b.textContent = "Asking each machine..."; note.textContent = ""; now.hidden = true;
+  fetch("/api/updates/ready", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"},
+                               body: "{}"})
+    .then(function (r) { return r.json(); }).then(function (d) {
+      (d.machines || []).forEach(function (m) {
+        var li = document.querySelector('#u-restarts li[data-host="' + CSS.escape(m.host) + '"] .u-ready');
+        if (!li) return;
+        li.textContent = m.reasons.length ? "Not yet: " + m.reasons.join("; ") : "Ready";
+        li.className = "u-ready " + (m.reasons.length ? "warn" : "ok");
+      });
+      note.textContent = d.held || (d.ready ? "All idle - they can restart now." : "Not all idle yet - try again later, or leave them for the night window.");
+      now.hidden = !d.ready;
+    }).catch(function (e) { note.textContent = "Failed: " + e; })
+    .then(function () { b.disabled = false; b.textContent = "Check again"; });
+}
 var open = Array.prototype.slice.call(document.querySelectorAll("[data-follow]"));
 function follow() {
   if (!open.length) return;
@@ -537,6 +560,68 @@ def _jobs_html(jobs, now):
             '<th>Result</th><th>Updates</th><th>Approved</th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>")
 
 
+def _window_now(window, tz, now):
+    """'open now, until 05:00' or 'closed, opens in 9 h 12 min' for a window like 03:00-05:00 in tz."""
+
+    from lanxang.alerts.quiet import local
+    from lanxang.updates.jobs import window_start
+
+    first, end = window.split("-")
+    if window_start(window, tz, now):
+        return f"open now, until {end}"
+    here = local(now, tz)
+    opens = datetime.combine(here.date(), time.fromisoformat(first), here.tzinfo)
+    opens += timedelta(days=1) if opens <= here else timedelta()
+    hours, minutes = divmod(int((opens - here).total_seconds()) // 60, 60)
+    return f"closed, opens in {f'{hours} h ' if hours else ''}{minutes} min"
+
+
+def _restarts_html(settings, jobs, now):
+    """The restart window right now, the machines waiting for it, "Check if they're ready" and - when every one
+    is idle - "Restart all now", which opens their window early (jobs.restart_now)."""
+
+    from lanxang.updates.jobs import NOW_LASTS, OPEN, _held, _host, _when, window_of
+
+    if not settings.updates.apply.enabled:
+        return ""
+    tz, open_jobs = settings.notify.timezone, [j for j in jobs if j["state"] in OPEN]
+    default = settings.updates.apply.window
+    head = (f'<p class="why">Restart window {_esc(default)} ({_esc(tz or "UTC")}): '
+            f'<b>{_esc(_window_now(default, tz, now))}</b>.</p>')
+    held = _held(open_jobs)
+    waiting = [j for j in open_jobs if j["state"] == "waiting_window"]
+    if not waiting:
+        return (f'<section class="urest" id="u-restarts"><h2>Restarts</h2>{head}'
+                f'<p class="why">{_esc(held) or "No machine is waiting for a restart."}</p></section>')
+    early = [j["restart_now_at"] for j in waiting if j["restart_now_at"] and now - j["restart_now_at"] < NOW_LASTS]
+    rows = []
+    for job in waiting:
+        host = _host(settings, job["host"])
+        own = window_of(settings, host) if host else default
+        last = (f' · last check {when(job["checked_at"], now)}: {_esc(job["waiting"] or "idle")}'
+                if job["checked_at"] else "")
+        rows.append(f'<li data-host="{_esc(job["host"])}"><span class="nm">{_esc(job["host"])}</span>'
+                    f'<span class="why">{"" if own == default else f" · own window {_esc(own)}"}{last}</span>'
+                    '<span class="u-ready"></span></li>')
+    count = len(waiting)
+    now_note = (f'<p class="why">Restart now is on until {_esc(_when(max(early) + NOW_LASTS, settings))}: each '
+                "machine restarts once it's idle, one at a time.</p>" if early else "")
+    buttons = ("" if held or early else
+               '<div class="u-actions"><button class="secondary" type="button" id="u-ready">Check if they\'re ready'
+               f'</button><button class="primary" type="button" id="u-now" data-show="u-now-ok" hidden>Restart all '
+               f'{count} now</button></div><div class="uplan" id="u-now-ok" hidden><p>This restarts '
+               f'{plural(count, "machine")} now instead of in the night window: one at a time, the Lanxang machine '
+               "last, each only while it's idle. If one doesn't come back as it was, the rest wait until you "
+               'Mark resolved.</p><div class="u-actions"><button class="primary" type="button" id="u-now-yes">'
+               'Yes, restart them now</button><button class="secondary" type="button" data-hide="u-now-ok">Not now'
+               "</button></div></div>")
+    return (f'<section class="urest" id="u-restarts"><h2>Restarts</h2>{head}'
+            f'<p class="why">Waiting for a restart: {plural(count, "machine")}.</p>'
+            f'<ul class="uwait">{"".join(rows)}</ul>'
+            + (f'<p class="why bad">{_esc(held)}</p>' if held else "") + now_note
+            + f'<p class="why" id="u-ready-msg" role="status"></p>{buttons}</section>')
+
+
 ROLE_CHOICES = (
     (READ_ONLY, "Show its updates only", "Lanxang reads what's waiting. It can't change anything there."),
     ("server", "Server", "Installs when you approve; restarts in the restart window, when it's idle."),
@@ -689,6 +774,9 @@ def render_updates_page(settings, rows, jobs, now=None):
            f"(default {_esc(settings.updates.apply.window)}) and restarts it only when it's idle: nothing installing, "
            "no backup running, the GPU not busy, nobody signed in at its screen - and any rule you added, like no "
            "Jellyfin streams. One machine at a time; the Lanxang machine last.</li>"
+           "<li>Don't want to wait for the night? Under <b>Restarts</b>, <b>Check if they're ready</b> asks each "
+           "waiting machine; when all are idle, <b>Restart all now</b> opens their window early (for 2 hours) - the "
+           "same rules apply.</li>"
            "<li>Afterwards it checks the machine came back with everything that ran before: its containers and "
            "guests, disks, services, RAID and pools, GPUs, the new kernel and its uptime checks. If something is "
            "missing 10 minutes after it answers (or it doesn't answer), it tells you what and restarts nothing else "
@@ -711,7 +799,7 @@ def render_updates_page(settings, rows, jobs, now=None):
                          "come back as it was after its restart - Mark resolved on it once you've looked.</span>"
                          for job in jobs[:50] if job["state"] == "needs_attention")[:2000] + "</div>")
             + _add_html(settings)
-            + '<p id="u-msg" role="status"></p>' + how
+            + '<p id="u-msg" role="status"></p>' + _restarts_html(settings, jobs, now) + how
             + (ask_chips(CHIPS) if rows else "")
             + (f'<div class="u-grid">{cards}</div>' if cards else "")
             + _jobs_html(jobs, now) + SCRIPT)
@@ -807,7 +895,7 @@ def allow_homeassistant(on):
 def handle_post(path, body, user=""):
 
     from lanxang.updates import UpdateStore
-    from lanxang.updates.jobs import JobStore, advance, approve, cancel, resolve
+    from lanxang.updates.jobs import JobStore, advance, approve, cancel, readiness, resolve, restart_now
 
     body = body if isinstance(body, dict) else {}
     if path == "/api/updates/add":
@@ -829,6 +917,13 @@ def handle_post(path, body, user=""):
         job_id = str(body.get("id") or "")
         ok, error = cancel(store, job_id, now) if path.endswith("cancel") else resolve(store, job_id, user or "web", now)
         return (200, {"ok": True}) if ok else (400, {"error": error})
+    if path == "/api/updates/ready":
+        held, machines = readiness(load_config(), store)
+        return 200, {"held": held, "machines": machines,
+                     "ready": bool(machines) and not held and not any(m["reasons"] for m in machines)}
+    if path == "/api/updates/restart-now":
+        count, error = restart_now(load_config(), store, now, user or "web")
+        return (400, {"error": error}) if error else (200, {"ok": True, "count": count})
 
     settings, status = load_config(), UpdateStore()
     if not settings.updates.enabled:
