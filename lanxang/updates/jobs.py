@@ -5,9 +5,9 @@ then lanxang-scan's one-minute loop (`lanxang updates jobs`) and the page itself
     approved -> installing -> done | waiting_window -> restarting -> done | needs_attention
     approved -> waiting_window -> installing -> restarting ...     (a GPU driver: it installs right before the restart)
 
-plus failed, and cancelled before anything is sent. A restart happens only inside the machine's window, when it is
-idle (its own `busy` list and the Lanxang-side rules), one machine at a time, the Lanxang host last, and never while
-a job needs attention (the pause rule). Each move is a conditional update, so two movers never both act.
+plus failed, and cancelled before anything is sent. A restart happens only inside the machine's window (or for
+two hours after "Restart all now" on the page), when it is idle (its own `busy` list and the Lanxang-side rules),
+one machine at a time, the Lanxang host last, and never while a job needs attention (the pause rule). Each move is a conditional update, so two movers never both act.
 """
 
 import json
@@ -26,6 +26,7 @@ OPEN = ("approved", "installing", "waiting_window", "restarting", "needs_attenti
 CANCELLABLE = ("approved", "waiting_window")             # nothing is running on the machine for these
 CHECK_EVERY = timedelta(minutes=5)                       # "is it idle?" asks the machine this often in a window
 RESTART_DELAY = timedelta(minutes=1)                     # lanxang-apply restart: shutdown -r +1
+NOW_LASTS = timedelta(hours=2)      # "Restart all now" opens each waiting machine's window early for this long
 SETTLE = timedelta(minutes=10)      # once it answers, its containers and guests get this long to be running again
 # A GPU driver changes its libraries while the old kernel module stays loaded: nothing new starts on the GPU until
 # a restart. So it installs only right before one (in the restart window) - or on a workstation, by hand.
@@ -171,7 +172,7 @@ class JobStore:
                 "restart_needed": r.restart_needed, "message": r.message, "log": r.log, "updated_at": r.updated_at,
                 "in_window": r.in_window, "window_start": r.window_start, "missed_nights": r.missed_nights,
                 "checked_at": r.checked_at, "waiting": r.waiting, "snapshot": json.loads(r.snapshot or "{}"),
-                "restart_at": r.restart_at}
+                "restart_at": r.restart_at, "restart_now_at": r.restart_now_at}
 
     def create(self, host, packages, restart_expected, approved_by, now, in_window=False, kind="install",
                snapshot=None):
@@ -630,15 +631,60 @@ def idle_reasons(settings, host, *, call, rules=None):
     return reasons
 
 
+def _holding(jobs):
+    """(a job that needs attention, a job restarting or installing in its window) - each holds every other restart."""
+
+    return (next((j for j in jobs if j["state"] == "needs_attention"), None),
+            next((j for j in jobs if j["state"] == "restarting" or (j["state"] == "installing" and j["in_window"])),
+                 None))
+
+
+def _held(jobs):
+    """Why no restart may start now, or ""."""
+
+    paused, running = _holding(jobs)
+    return (f"Restarts are paused: {paused['host']} needs attention - Mark resolved on it first." if paused
+            else f"{running['host']} is restarting right now - wait for it to finish." if running else "")
+
+
+def readiness(settings, store, *, call=None, rules=None):
+    """"Could they restart now?" for the page: (why none may start, or "", [{host, reasons}] for each machine
+    waiting for its restart - reasons [] = idle). Asks each machine; changes nothing."""
+
+    from lanxang.updates import apply
+
+    call, jobs, machines = call or apply.call, store.open(), []
+    for job in jobs:
+        host = _host(settings, job["host"]) if job["state"] == "waiting_window" else None
+        if host is not None and host.apply is not None:
+            machines.append({"host": job["host"], "reasons": idle_reasons(settings, host, call=call, rules=rules)})
+    return _held(jobs), machines
+
+
+def restart_now(settings, store, now, user=""):
+    """"Restart all now": open the window early (NOW_LASTS) for every job waiting for its restart. windows() still
+    restarts only idle machines, one at a time, the Lanxang host last. (count, error)."""
+
+    jobs = store.open()
+    waiting = [j for j in jobs if j["state"] == "waiting_window"]
+    error = ("Installing updates from here is off." if not settings.updates.apply.enabled else _held(jobs)
+             or ("" if waiting else "No machine is waiting for a restart."))
+    if error:
+        return 0, error
+    note = f" Restart now asked by {user or 'someone'} at {_when(now, settings)}."
+    count = sum(store.move(j["id"], ("waiting_window",), now, restart_now_at=now, checked_at=None,
+                           message=(j["message"].split(" Restart now asked by ")[0] + note).strip())
+                for j in waiting)
+    return count, None
+
+
 def windows(settings, now, store, *, call, check, send=None, rules=None):
     """The jobs waiting for a restart window: count the windows they miss, and in an open window send the one
     restart (or window install) that may go now - one machine at a time, the Lanxang host last, none while a job
     needs attention."""
 
     jobs = store.open()
-    paused = next((j for j in jobs if j["state"] == "needs_attention"), None)
-    running = next((j for j in jobs if j["state"] == "restarting" or (j["state"] == "installing" and j["in_window"])),
-                   None)
+    paused, running = _holding(jobs)
     ready = []
     for job in [j for j in jobs if j["state"] == "waiting_window"]:
         host = _host(settings, job["host"])
@@ -650,8 +696,12 @@ def windows(settings, now, store, *, call, check, send=None, rules=None):
                                      else " - the updates are installed; restart it when it suits you.")):
                 _tell(settings, f"{job['host']}: {store.get(job['id'])['message']}", send)
             continue
-        start = window_start(window_of(settings, host), settings.notify.timezone, now)
-        if job["window_start"] and job["window_start"] != start:          # a window ended without a restart
+        early = job["restart_now_at"] if job["restart_now_at"] and now - job["restart_now_at"] < NOW_LASTS else None
+        start = early or window_start(window_of(settings, host), settings.notify.timezone, now)
+        if job["window_start"] and job["window_start"] != start and (
+                early or job["window_start"] == job["restart_now_at"]):   # "Restart all now" began or ran out
+            store.move(job["id"], ("waiting_window",), now, window_start=start)      # - not a missed night
+        elif job["window_start"] and job["window_start"] != start:          # a window ended without a restart
             missed = job["missed_nights"] + 1
             store.move(job["id"], ("waiting_window",), now, missed_nights=missed, window_start=start)
             if missed == settings.updates.apply.missed_nights_alert:

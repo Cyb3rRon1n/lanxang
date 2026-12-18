@@ -720,6 +720,12 @@ that passes without a safe moment counts as missed; after `missed_nights_alert` 
 it busy, and it keeps waiting. **Cancel the restart** stops a waiting restart (the updates stay installed). A
 `workstation` is never restarted: its install ends "restart needed".
 
+The **Restarts** box on the page shows whether the window is open (or when it opens) and the machines waiting for it.
+**Check if they're ready** asks each of them the same "is it idle?" question, changing nothing; when every one is
+idle, **Restart all now** opens their window early, for two hours. The same rules hold: one machine at a time, the
+Lanxang host last, only while idle, and nothing while a job needs attention. A machine that stays busy goes back to
+waiting for its night window, and those two hours don't count as a missed window.
+
 A GPU driver update (NVIDIA) changes the driver's libraries while the old kernel module stays loaded, so nothing new
 starts on the GPU until a restart. On servers it therefore installs in the window too, once the machine is idle, and
 the restart follows straight away. On a `workstation` it installs at once, with a note to restart soon.

@@ -429,6 +429,7 @@ class UpdateJobRecord(Base):
     waiting: Mapped[str] = mapped_column(default="")        # why it wasn't idle at that check
     snapshot: Mapped[str] = mapped_column(default="{}")     # JSON: the machine just before the restart (boot_id)
     restart_at: Mapped[datetime | None] = mapped_column(default=None)
+    restart_now_at: Mapped[datetime | None] = mapped_column(default=None)  # "Restart all now": its window opened early
 
 
 class NotifyOutboxRecord(Base):

@@ -27,6 +27,7 @@ UPDATE_JOB_COLUMN_MIGRATIONS = {
     "waiting": "VARCHAR NOT NULL DEFAULT ''",
     "snapshot": "VARCHAR NOT NULL DEFAULT '{}'",
     "restart_at": "DATETIME",
+    "restart_now_at": "DATETIME",
 }
 ALERT_QUIET_COLUMN_MIGRATIONS = {
     "reason": "VARCHAR NOT NULL DEFAULT ''",
