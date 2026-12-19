@@ -122,7 +122,8 @@ document.addEventListener("click", function (event) {
   if (b.dataset.cancel) { post("/api/updates/cancel", {id: b.dataset.cancel}, b, "Cancelling..."); return; }
   if (b.dataset.resolve) { post("/api/updates/resolve", {id: b.dataset.resolve}, b, "Saving..."); return; }
   if (b.id === "u-refresh") { post("/api/updates/refresh", {}, b, "Checking every machine..."); }
-  if (b.id === "u-now-yes") { post("/api/updates/restart-now", {}, b, "Starting..."); }
+  if (b.id === "u-now-yes") { post("/api/updates/restart-now", {hosts: JSON.parse(document.getElementById("u-now").dataset.hosts || "null")},
+                                   b, "Starting..."); }
   if (b.id === "u-ready") { ready(b); }
 });
 function ready(b) {     // "Check if they're ready": ask each waiting machine; all idle -> offer Restart all now
@@ -137,8 +138,16 @@ function ready(b) {     // "Check if they're ready": ask each waiting machine; a
         li.textContent = m.reasons.length ? "Not yet: " + m.reasons.join("; ") : "Ready";
         li.className = "u-ready " + (m.reasons.length ? "warn" : "ok");
       });
-      note.textContent = d.held || (d.ready ? "All idle - they can restart now." : "Not all idle yet - try again later, or leave them for the night window.");
-      now.hidden = !d.ready;
+      var all = d.machines || [], go = all.filter(function (m) { return !m.reasons.length; }).map(function (m) { return m.host; }),
+          busy = all.filter(function (m) { return m.reasons.length; }).map(function (m) { return m.host; });
+      note.textContent = d.held || (d.ready ? "All idle - they can restart now."
+        : go.length ? "Some are idle: you can restart those now; the rest keep waiting for the night window."
+        : "None idle yet - try again later, or leave them for the night window.");
+      now.hidden = !!d.held || !go.length;
+      now.dataset.hosts = JSON.stringify(go);
+      now.textContent = d.ready ? "Restart all " + go.length + " now" : "Restart " + (go.length === 1 ? go[0] : "the " + go.length + " ready ones") + " now";
+      document.getElementById("u-now-what").textContent = "This restarts " + go.join(", ") + " now instead of in the night window"
+        + (busy.length ? " (" + busy.join(", ") + " keep" + (busy.length === 1 ? "s" : "") + " waiting for the night)" : "") + ".";
     }).catch(function (e) { note.textContent = "Failed: " + e; })
     .then(function () { b.disabled = false; b.textContent = "Check again"; });
 }
@@ -594,7 +603,7 @@ def _restarts_html(settings, jobs, now):
         return (f'<section class="urest" id="u-restarts"><h2>Restarts</h2>{head}'
                 f'<p class="why">{_esc(held) or "No machine is waiting for a restart."}</p></section>')
     early = [j["restart_now_at"] for j in waiting if j["restart_now_at"] and now - j["restart_now_at"] < NOW_LASTS]
-    rows = []
+    count, rows = len(waiting), []
     for job in waiting:
         host = _host(settings, job["host"])
         own = window_of(settings, host) if host else default
@@ -603,15 +612,14 @@ def _restarts_html(settings, jobs, now):
         rows.append(f'<li data-host="{_esc(job["host"])}"><span class="nm">{_esc(job["host"])}</span>'
                     f'<span class="why">{"" if own == default else f" · own window {_esc(own)}"}{last}</span>'
                     '<span class="u-ready"></span></li>')
-    count = len(waiting)
     now_note = (f'<p class="why">Restart now is on until {_esc(_when(max(early) + NOW_LASTS, settings))}: each '
                 "machine restarts once it's idle, one at a time.</p>" if early else "")
-    buttons = ("" if held or early else
+    buttons = ("" if held or len(early) == count else
                '<div class="u-actions"><button class="secondary" type="button" id="u-ready">Check if they\'re ready'
                f'</button><button class="primary" type="button" id="u-now" data-show="u-now-ok" hidden>Restart all '
-               f'{count} now</button></div><div class="uplan" id="u-now-ok" hidden><p>This restarts '
-               f'{plural(count, "machine")} now instead of in the night window: one at a time, the Lanxang machine '
-               "last, each only while it's idle. If one doesn't come back as it was, the rest wait until you "
+               f'{count} now</button></div><div class="uplan" id="u-now-ok" hidden><p><span id="u-now-what">This restarts '
+               f'{plural(count, "machine")} now instead of in the night window.</span> One at a time, the Lanxang '
+               "machine last, each only while it's idle. If one doesn't come back as it was, the rest wait until you "
                'Mark resolved.</p><div class="u-actions"><button class="primary" type="button" id="u-now-yes">'
                'Yes, restart them now</button><button class="secondary" type="button" data-hide="u-now-ok">Not now'
                "</button></div></div>")
@@ -922,7 +930,9 @@ def handle_post(path, body, user=""):
         return 200, {"held": held, "machines": machines,
                      "ready": bool(machines) and not held and not any(m["reasons"] for m in machines)}
     if path == "/api/updates/restart-now":
-        count, error = restart_now(load_config(), store, now, user or "web")
+        hosts = body.get("hosts")
+        hosts = [str(h) for h in hosts] if isinstance(hosts, list) else None
+        count, error = restart_now(load_config(), store, now, user or "web", hosts=hosts)
         return (400, {"error": error}) if error else (200, {"ok": True, "count": count})
 
     settings, status = load_config(), UpdateStore()

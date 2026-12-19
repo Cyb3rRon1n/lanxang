@@ -80,23 +80,28 @@ services:
       - sh
       - -c
       - |
+        quiet() {   # a job's output stays out of the log - unless it exits non-zero: then its name, exit code and last line
+          out=$$("$$@" 2>&1); rc=$$?
+          [ "$$rc" = 0 ] || echo "$$(date -u +%FT%TZ) $$*: exit $$rc - $$(printf '%s\n' "$$out" | tail -n 1)"
+          return "$$rc"
+        }
         while :; do lanxang posture watch; sleep 30; done &
-        while :; do lanxang uptime check >/dev/null 2>&1; lanxang ups check >/dev/null 2>&1; lanxang updates jobs; sleep 60; done &   # no-ops until set up
+        while :; do quiet lanxang uptime check; quiet lanxang ups check; lanxang updates jobs; sleep 60; done &   # no-ops until set up
         export LANXANG_NOTIFY_BATCH=1   # from here on: alerts wait for notify flush (only while intelligence.analyst is on)
         while :; do
           lanxang scan
-          lanxang lan check >/dev/null 2>&1        # rogue DHCP / gateway ARP spoofing (Posture page)
-          lanxang ports check >/dev/null 2>&1      # new open ports: LAN devices, this host, router forwards/UPnP
-          lanxang certs check >/dev/null 2>&1      # daily: TLS expiry of public hostnames (Posture page)
-          lanxang internet check >/dev/null 2>&1      # daily, opt-in: what Shodan sees on your public IP
-          lanxang internet speed >/dev/null 2>&1      # daily after 04:00, opt-in: download/upload/ping
-          lanxang discover >/dev/null 2>&1
-          lanxang proxmox scan >/dev/null 2>&1
-          lanxang map >/dev/null 2>&1 && echo "$$(date -u +%FT%TZ) map refreshed"
-          lanxang wiring scan >/dev/null 2>&1     # no-op unless wiring.enabled; cable health compares scans
-          lanxang access collect >/dev/null 2>&1   # no-op unless access.enabled
-          lanxang sample >/dev/null 2>&1           # host history for the Trends charts
-          lanxang vpn check >/dev/null 2>&1        # no-op unless vpn.clients is set
+          quiet lanxang lan check        # rogue DHCP / gateway ARP spoofing (Posture page)
+          quiet lanxang ports check      # new open ports: LAN devices, this host, router forwards/UPnP
+          quiet lanxang certs check      # daily: TLS expiry of public hostnames (Posture page)
+          quiet lanxang internet check      # daily, opt-in: what Shodan sees on your public IP
+          quiet lanxang internet speed      # daily after 04:00, opt-in: download/upload/ping
+          quiet lanxang discover
+          quiet lanxang proxmox scan
+          quiet lanxang map && echo "$$(date -u +%FT%TZ) map refreshed"
+          quiet lanxang wiring scan     # no-op unless wiring.enabled; cable health compares scans
+          quiet lanxang access collect   # no-op unless access.enabled
+          quiet lanxang sample           # host history for the Trends charts
+          quiet lanxang vpn check        # no-op unless vpn.clients is set
           lanxang notify flush                     # this pass's alerts: one analyst brief, or as they were
           # Daily AI check-up for the home page (skipped quietly while the model is unreachable).
           day=$$(date -u +%F)
