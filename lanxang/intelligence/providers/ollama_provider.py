@@ -1,10 +1,15 @@
 import json
 import logging
+import re
 import time
 
 import requests
 
 from lanxang.intelligence.providers.base import (
+    ACTION_INSTRUCTIONS,
+    ACTION_SCHEMA,
+    PLAN_INSTRUCTIONS,
+    PLAN_SCHEMA,
     ANALYSIS_SCHEMA,
     CHAT_SCHEMA,
     CHAT_SYSTEM_PROMPT,
@@ -24,8 +29,25 @@ MAX_TOOL_ITERATIONS = 6
 # Longest reply Lanxang asks for, in tokens: a model stuck in a loop (or writing its reasoning into the answer) stops
 # here - about 2 minutes on a small iGPU - instead of running on until the request times out.
 MAX_REPLY_TOKENS = 2048
+# Every action Lanxang can propose is a restart, a stop or a resize: a chat answer that mentions none of them carries
+# no action, so it needs no second request to fill one in.
+MENTIONS_ACTION = re.compile(r"\b(restart|reboot|stop|resiz|more (cpu|memory|ram)|(cpu|memory) limit)", re.I)
 
 logger = logging.getLogger(__name__)
+
+PICK_ACTION_PROMPT = (
+    "Below is a reply Lanxang wrote to the operator. Fill in the structured "
+    "action suggestion it makes, if any: only when the reply itself "
+    "recommends one of the actions below on a target it names. Otherwise "
+    "action and plan are null - most replies need neither.\n\n"
+    + ACTION_INSTRUCTIONS + "\n\n" + PLAN_INSTRUCTIONS
+)
+PICK_ACTION_SCHEMA = {
+    "type": "object",
+    "properties": {"action": ACTION_SCHEMA, "plan": PLAN_SCHEMA},
+    "required": ["action", "plan"],
+    "additionalProperties": False
+}
 
 
 class OllamaProvider(AIProvider):
@@ -85,7 +107,7 @@ class OllamaProvider(AIProvider):
             *messages
         ]
 
-        data = self._run_loop(full_messages, tools, CHAT_SCHEMA, fallback=True)
+        data = self._run_loop(full_messages, tools, CHAT_SCHEMA, fallback=True, keep_draft=True)
 
         messages.append({
             "role": "assistant",
@@ -103,7 +125,7 @@ class OllamaProvider(AIProvider):
 
         return self._parse(self._request(messages, schema, None, timeout=timeout))
 
-    def _run_loop(self, messages, tools, schema, fallback=False):
+    def _run_loop(self, messages, tools, schema, fallback=False, keep_draft=False):
         """
         Unlike AnthropicProvider, tools and the schema-constrained
         format are never sent in the same request - verified against
@@ -121,6 +143,13 @@ class OllamaProvider(AIProvider):
         is still produced when the tool budget runs out, instead of
         raising: a chat turn should never dead-end. analyze keeps the
         strict raise, where a clear failure beats a guess.
+
+        keep_draft (chat): the answer the model writes in its last tools
+        round is kept as the reply, not thrown away and written again by the
+        format request - that request also re-read the whole conversation,
+        because dropping the tools changes the start of the prompt (Ollama
+        0.40 refuses tools and format together). Measured on a small iGPU:
+        the two cost 35-80 s of a chat turn. See _from_draft.
         """
 
         if not tools:
@@ -145,6 +174,8 @@ class OllamaProvider(AIProvider):
             tool_calls = message.get("tool_calls")
 
             if not tool_calls:
+                if keep_draft and (message.get("content") or "").strip():
+                    return self._from_draft(message["content"].strip())
                 break
 
             messages.append(message)
@@ -173,6 +204,28 @@ class OllamaProvider(AIProvider):
                 )
 
         return self._parse(self._request(messages, schema, None))
+
+    def _from_draft(self, draft):
+        """A chat reply from the answer the model already wrote. A model that wrote the JSON shape anyway is taken as
+        is. Otherwise the answer is the text, and action/plan stay null unless it mentions an action Lanxang can
+        propose: then one short request - that answer only, not the conversation - fills them in. The agent still
+        grounds any action against live state before showing it."""
+
+        try:
+            data = json.loads(draft)
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("text"), str):
+            return {"text": data["text"], "action": data.get("action"), "plan": data.get("plan")}
+
+        if not MENTIONS_ACTION.search(draft):
+            return {"text": draft, "action": None, "plan": None}
+
+        picked = self._parse(self._request([
+            {"role": "system", "content": PICK_ACTION_PROMPT},
+            {"role": "user", "content": draft}
+        ], PICK_ACTION_SCHEMA, None))
+        return {"text": draft, "action": picked.get("action"), "plan": picked.get("plan")}
 
     def _request(self, messages, schema, ollama_tools, timeout=None):
 

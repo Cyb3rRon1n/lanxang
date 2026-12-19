@@ -67,24 +67,23 @@ def get_activity(config, limit=50, search=""):
     }
 
 
-def get_plugins(config):
-    """Installed plugins with version, status and their live configuration."""
+def get_plugins(config, name=""):
+    """Installed plugins with version and status; the ones whose name contains `name` also carry their live
+    configuration. All configurations at once ran to ~17k tokens on a real server with 35 plugins - more than a small
+    local model's whole context - so they are fetched only for the plugin asked about."""
 
     plugins = []
 
     for plugin in _get(config, "/Plugins"):
 
-        try:
-            settings = _get(config, f"/Plugins/{plugin['Id']}/Configuration")
+        item = {"name": plugin.get("Name"), "version": plugin.get("Version"), "status": plugin.get("Status")}
 
-        except Exception:
-            settings = None
+        if name and name.lower() in (plugin.get("Name") or "").lower():
+            try:
+                item["configuration"] = _get(config, f"/Plugins/{plugin['Id']}/Configuration")
+            except Exception:
+                item["configuration"] = None
 
-        plugins.append({
-            "name": plugin.get("Name"),
-            "version": plugin.get("Version"),
-            "status": plugin.get("Status"),
-            "configuration": settings
-        })
+        plugins.append(item)
 
     return {"plugins": plugins}

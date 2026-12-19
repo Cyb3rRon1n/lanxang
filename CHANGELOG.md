@@ -14,6 +14,14 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   without waiting for the night - one at a time, the Lanxang host last, with the same checks afterwards.
   When only some are idle, it offers to restart just those; the busy ones keep waiting for the night.
 
+### Changed
+
+- AI chat on a local Ollama model is faster: the answer the model writes is kept instead of being written a second
+  time, and a short follow-up runs only when the answer suggests a restart, stop or resize. On a small iGPU, the
+  15-question `lanxang chat-test` went from 406 s to 231 s, with the same score.
+- The chat's Jellyfin plugins lookup lists name, version and status, and gives one plugin's settings when asked by
+  name. Every plugin's settings at once was ~17k tokens on a real server, more than a small model's whole context.
+
 ### Fixed
 
 - AI chat with Ollama: each reply is capped at 2048 tokens, so a model stuck in a loop stops instead of running until

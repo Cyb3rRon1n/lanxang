@@ -78,9 +78,11 @@ def test_jellyfin_activity_search_and_plugins_with_config(fake_server):
     tools = _jellyfin_tools(fake_server)
 
     activity = execute_tool(tools, "get_jellyfin_activity", {"search": "furious"})
-    plugins = execute_tool(tools, "get_jellyfin_plugins", {})
+    listed = execute_tool(tools, "get_jellyfin_plugins", {})
+    plugins = execute_tool(tools, "get_jellyfin_plugins", {"name": "transcode"})
 
     assert [e["name"] for e in activity["entries"]] == ["carol is playing The Furious on Garage TV"]
+    assert listed["plugins"] == [{"name": "Transcode Killer", "version": "5.0.0.0", "status": "Active"}]  # no settings
     assert plugins["plugins"][0]["configuration"] == {"MaxWidth": 1920, "MaxHeight": 1080}
 
 
