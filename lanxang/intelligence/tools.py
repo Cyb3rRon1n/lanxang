@@ -117,7 +117,7 @@ def _jellyfin_handler(config: LanxangConfig, what):
                 search=arguments.get("search") or ""
             )
 
-        return jellyfin.get_plugins(config.jellyfin)
+        return jellyfin.get_plugins(config.jellyfin, name=str(arguments.get("name") or ""))
 
     return handler
 
@@ -583,11 +583,16 @@ def build_tools(config: LanxangConfig) -> dict[str, ToolDefinition]:
         tools["get_jellyfin_plugins"] = ToolDefinition(
             name="get_jellyfin_plugins",
             description=(
-                "Installed Jellyfin plugins with version, status and live "
-                "settings - plugins can silently change playback "
-                "behavior (e.g. one that kills high-resolution transcodes)."
+                "Installed Jellyfin plugins with version and status - plugins "
+                "can silently change playback behavior (e.g. one that kills "
+                "high-resolution transcodes). Pass name (part of a plugin's "
+                "name) to also get that plugin's live settings."
             ),
-            input_schema=EMPTY_SCHEMA,
+            input_schema={
+                "type": "object",
+                "properties": {"name": {"type": "string", "description": "Part of a plugin's name, for its settings"}},
+                "additionalProperties": False
+            },
             handler=_jellyfin_handler(config, "plugins")
         )
 

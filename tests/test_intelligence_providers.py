@@ -618,3 +618,56 @@ class TestGetProvider:
         provider = get_provider(config)
 
         assert provider.think is False
+
+
+
+# --- chat keeps the answer it already wrote (Ollama, keep_draft)
+
+
+def _replies(*messages):
+    responses = []
+    for message in messages:
+        response = MagicMock()
+        response.json.return_value = {"message": message}
+        responses.append(response)
+    return responses
+
+
+TOOL_CALL = {"tool_calls": [{"function": {"name": "get_containers", "arguments": {}}}]}
+
+
+def test_chat_keeps_the_written_answer_without_a_second_request():
+
+    with patch("requests.post") as mock_post:
+        mock_post.side_effect = _replies(TOOL_CALL, {"content": "All 12 containers are running."})
+
+        reply = OllamaProvider(model="m").converse([{"role": "user", "content": "containers ok?"}], tools=FAKE_TOOLS)
+
+    assert mock_post.call_count == 2 and "format" not in mock_post.call_args.kwargs["json"]
+    assert reply.text == "All 12 containers are running." and reply.action is None and reply.plan is None
+
+
+def test_chat_answer_naming_an_action_gets_one_short_request_for_it():
+
+    action = {"type": "restart_container", "target": "jellyfin", "cpus": None, "memory": None}
+    with patch("requests.post") as mock_post:
+        mock_post.side_effect = _replies(
+            TOOL_CALL, {"content": "jellyfin keeps exiting. I suggest restarting jellyfin; approve it to run it."},
+            {"content": json.dumps({"action": action, "plan": None})})
+
+        reply = OllamaProvider(model="m").converse([{"role": "user", "content": "why is tv broken?"}], tools=FAKE_TOOLS)
+
+    pick = mock_post.call_args.kwargs["json"]
+    assert mock_post.call_count == 3 and "tools" not in pick and pick["format"] == ollama_provider.PICK_ACTION_SCHEMA
+    assert [m["role"] for m in pick["messages"]] == ["system", "user"]          # the answer only, not the conversation
+    assert reply.text.startswith("jellyfin keeps exiting") and reply.action.target == "jellyfin"
+
+
+def test_chat_answer_already_in_the_json_shape_is_taken_as_is():
+
+    with patch("requests.post") as mock_post:
+        mock_post.side_effect = _replies(TOOL_CALL, {"content": SAMPLE_CHAT_RESPONSE_JSON})
+
+        reply = OllamaProvider(model="m").converse([{"role": "user", "content": "hi"}], tools=FAKE_TOOLS)
+
+    assert mock_post.call_count == 2 and reply.text == "Everything looks fine right now."
