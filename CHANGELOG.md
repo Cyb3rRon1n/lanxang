@@ -5,6 +5,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.2.0 - 2026-12-19
+
 ### Added
 
 - Setup → Investigate elsewhere: give Lanxang the address of your own tool (a ticket system, a notes page, an assistant)
@@ -31,7 +33,6 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 - lanxang-scan logs a scan job that exits non-zero (its name, exit code and last line) instead of discarding it, so a
   broken check shows in `docker logs lanxang-scan`.
 - The database's `-wal` file shrinks back to 16 MB after a checkpoint instead of staying at its largest size.
-
 - Torrent VPN watch: a firewalled torrent client only counts once it has stayed firewalled for 30 minutes. A VPN
   port forward that renews onto a new port leaves qBittorrent firewalled for a moment, which used to add an alert
   every time it happened.
