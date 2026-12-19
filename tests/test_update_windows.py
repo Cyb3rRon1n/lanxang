@@ -629,3 +629,30 @@ def test_restart_now_inside_the_night_window_is_not_a_missed_night(stores):
     jobs.restart_now(_settings(), store, NIGHT + timedelta(minutes=10))
     _tick(_settings(), NIGHT + timedelta(minutes=11), stores, box)
     assert store.get(job_id)["missed_nights"] == 0
+
+
+def test_restart_now_only_the_ready_ones(stores):
+
+    store, _ = stores
+    settings = _settings(("media", "server"), ("nas", "server"))
+    media, nas = _waiting(store, "media"), _waiting(store, "nas")
+    assert jobs.restart_now(settings, store, NOW, "alex", hosts=["nas"]) == (1, None)
+    assert store.get(nas)["restart_now_at"] == NOW and store.get(media)["restart_now_at"] is None
+    assert jobs.restart_now(settings, store, NOW, hosts=["ghost"]) == (0, "None of those machines is waiting for a restart.")
+
+    box = Box()
+    _tick(settings, NOW + timedelta(minutes=1), stores, box)
+    assert box.restarts() == ["nas"]                                    # media keeps waiting for the night
+
+
+def test_page_keeps_the_buttons_while_some_still_wait(stores):
+
+    from lanxang.updates import overview
+    from lanxang.web.updates_page import render_updates_page
+
+    store, _ = stores
+    settings = _settings(("media", "server"), ("nas", "server"))
+    _waiting(store, "media"), _waiting(store, "nas")
+    jobs.restart_now(settings, store, NOW, hosts=["nas"])
+    html = render_updates_page(settings, overview(settings, NOW), store.recent(), NOW + timedelta(minutes=1))
+    assert "Restart now is on until" in html and 'id="u-ready"' in html and 'id="u-now-what"' in html

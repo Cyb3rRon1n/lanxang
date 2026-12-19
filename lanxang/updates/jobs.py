@@ -661,14 +661,16 @@ def readiness(settings, store, *, call=None, rules=None):
     return _held(jobs), machines
 
 
-def restart_now(settings, store, now, user=""):
-    """"Restart all now": open the window early (NOW_LASTS) for every job waiting for its restart. windows() still
-    restarts only idle machines, one at a time, the Lanxang host last. (count, error)."""
+def restart_now(settings, store, now, user="", hosts=None):
+    """"Restart all now": open the window early (NOW_LASTS) for every job waiting for its restart - or only for
+    `hosts` (the ready ones, when some are busy). windows() still restarts only idle machines, one at a time, the
+    Lanxang host last. (count, error)."""
 
     jobs = store.open()
-    waiting = [j for j in jobs if j["state"] == "waiting_window"]
+    waiting = [j for j in jobs if j["state"] == "waiting_window" and (hosts is None or j["host"] in hosts)]
     error = ("Installing updates from here is off." if not settings.updates.apply.enabled else _held(jobs)
-             or ("" if waiting else "No machine is waiting for a restart."))
+             or ("" if waiting else "No machine is waiting for a restart." if hosts is None
+                 else "None of those machines is waiting for a restart."))
     if error:
         return 0, error
     note = f" Restart now asked by {user or 'someone'} at {_when(now, settings)}."
