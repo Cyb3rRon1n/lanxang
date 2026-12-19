@@ -21,6 +21,9 @@ from lanxang.intelligence.tools import execute_tool
 
 
 MAX_TOOL_ITERATIONS = 6
+# Longest reply Lanxang asks for, in tokens: a model stuck in a loop (or writing its reasoning into the answer) stops
+# here - about 2 minutes on a small iGPU - instead of running on until the request times out.
+MAX_REPLY_TOKENS = 2048
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +181,8 @@ class OllamaProvider(AIProvider):
         payload = {
             "model": self.model,
             "stream": False,
-            "messages": messages
+            "messages": messages,
+            "options": {"num_predict": MAX_REPLY_TOKENS}
         }
 
         if schema:
@@ -214,8 +218,11 @@ class OllamaProvider(AIProvider):
             ) from error
 
         logger.debug("Ollama request to %s took %.2fs", self.host, time.monotonic() - started)
+        data = response.json()
+        if data.get("done_reason") == "length":
+            logger.warning("Ollama reply from %s hit the %d-token limit and was cut off", self.model, MAX_REPLY_TOKENS)
 
-        return response.json().get("message", {})
+        return data.get("message", {})
 
     def _parse(self, message):
 
