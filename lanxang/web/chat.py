@@ -5,6 +5,7 @@ suggested step after re-grounding it against live state. Pure of HTTP:
 callers pass factories, so tests never touch an LLM or Docker.
 """
 
+import logging
 import math
 import secrets
 import threading
@@ -16,6 +17,8 @@ from lanxang.actions import ACTIONS, PLAN_STEP_EVENT_TYPES, execute_action, is_a
 from lanxang.core.application import application
 from lanxang.events import LanxangEvent
 from lanxang.intelligence.providers.base import AIProviderError, SuggestedAction
+
+logger = logging.getLogger(__name__)
 
 
 RESIZE_TYPES = {action_type for action_type in ACTIONS if action_type.startswith("resize_")}
@@ -115,6 +118,7 @@ def chat_turn(sessions, session_id, message, agent_factory, now=None, tools=True
         reply = agent_factory().converse(list(messages), tools=tools)
 
     except AIProviderError as error:
+        logger.warning("chat turn failed: %s", error)      # the browser shows it; the log keeps it
         return 502, {"error": str(error)}
 
     data = reply_to_dict(reply)

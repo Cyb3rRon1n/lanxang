@@ -567,6 +567,23 @@ class TestOllamaProvider:
             _, kwargs = mock_post.call_args
             assert kwargs["json"]["think"] is False
 
+    def test_every_request_caps_the_reply_length(self, caplog):
+        """A model stuck in a loop stops at MAX_REPLY_TOKENS instead of running until the request times out."""
+
+        from lanxang.intelligence.providers.ollama_provider import MAX_REPLY_TOKENS
+
+        with patch("requests.post") as mock_post:
+
+            mock_response = MagicMock()
+            mock_response.json.return_value = {"message": {"content": SAMPLE_RESPONSE_JSON}, "done_reason": "length"}
+            mock_post.return_value = mock_response
+
+            OllamaProvider(model="llama3.1").analyze(SAMPLE_CONTEXT)
+
+            _, kwargs = mock_post.call_args
+            assert kwargs["json"]["options"] == {"num_predict": MAX_REPLY_TOKENS}
+            assert "hit the 2048-token limit" in caplog.text
+
     def test_think_none_omits_the_key_entirely(self):
 
         with patch("requests.post") as mock_post:

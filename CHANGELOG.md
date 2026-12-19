@@ -16,6 +16,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ### Fixed
 
+- AI chat with Ollama: each reply is capped at 2048 tokens, so a model stuck in a loop stops instead of running until
+  the 4-minute request timeout, and a failed chat turn is now logged as well as shown in the browser. Some Ollama
+  versions ignore `think: false` for Qwen3 and put the reasoning in the answer; a non-thinking model such as
+  `qwen3:4b-instruct-2507-q4_K_M` avoids it.
 - lanxang-scan logs a scan job that exits non-zero (its name, exit code and last line) instead of discarding it, so a
   broken check shows in `docker logs lanxang-scan`.
 - The database's `-wal` file shrinks back to 16 MB after a checkpoint instead of staying at its largest size.
