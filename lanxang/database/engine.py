@@ -57,6 +57,7 @@ def enable_wal(target_engine):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.execute("PRAGMA journal_size_limit=16777216")   # a checkpoint shrinks the -wal file back to 16 MB
         cursor.close()
 
 

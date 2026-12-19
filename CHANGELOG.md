@@ -12,6 +12,7 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 - Servers → Updates: a **Restarts** box shows the restart window (open now, or when it opens) and each machine
   waiting for a restart. **Check if they're ready** asks them; when all are idle, **Restart all now** restarts them
   without waiting for the night - one at a time, the Lanxang host last, with the same checks afterwards.
+  When only some are idle, it offers to restart just those; the busy ones keep waiting for the night.
 
 ### Fixed
 
@@ -19,6 +20,9 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   the 4-minute request timeout, and a failed chat turn is now logged as well as shown in the browser. Some Ollama
   versions ignore `think: false` for Qwen3 and put the reasoning in the answer; a non-thinking model such as
   `qwen3:4b-instruct-2507-q4_K_M` avoids it.
+- lanxang-scan logs a scan job that exits non-zero (its name, exit code and last line) instead of discarding it, so a
+  broken check shows in `docker logs lanxang-scan`.
+- The database's `-wal` file shrinks back to 16 MB after a checkpoint instead of staying at its largest size.
 
 - Torrent VPN watch: a firewalled torrent client only counts once it has stayed firewalled for 30 minutes. A VPN
   port forward that renews onto a new port leaves qBittorrent firewalled for a moment, which used to add an alert
