@@ -13,6 +13,10 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
   Old links to `/triage` open it.
 - A page that can't be built says so in plain words, with what to do. Several pages used to drop the connection.
 - Devices and Alerts name their sources in words ("LAN scan, UniFi", "Home Assistant").
+- Home opens faster: the week strips for internet and services no longer convert every single check's time, status feeds
+  come from the last scan (a feed that is down used to hold the page for 3 seconds), and saved states are read once.
+- Removed settings that did nothing: `discovery` and `inventory`. A `lanxang.yaml` that still has them loads as before.
+- The README and docs say what update installs do: off until you turn them on for a machine, approved each time.
 
 ### Fixed
 

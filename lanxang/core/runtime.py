@@ -28,8 +28,3 @@ class LanxangRuntime:
     def get_context(self):
 
         return self.context
-
-
-    def get_environment(self):
-
-        return self.environment

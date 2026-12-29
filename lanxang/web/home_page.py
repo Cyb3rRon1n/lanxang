@@ -7,7 +7,8 @@ renderers; server.py gathers the data and passes None for any source that failed
 """
 
 import re
-from datetime import date, timedelta
+from bisect import bisect_right
+from datetime import date, datetime, time, timedelta, timezone
 
 from lanxang import clock
 from lanxang.health.alerts import container_problem, container_state
@@ -533,13 +534,17 @@ def day_states(histories, fail_after, now, days=7, display=None):
     when every check has results that day and none had an outage; otherwise none (a silent check is no data).
     """
 
-    first = clock.local(now, display)[0].date() - timedelta(days=days - 1)
+    here = clock.local(now, display)[0]
+    # When each day began, in UTC, from two days before the first one shown. A check's day is found by comparing with
+    # these: converting every check's own time made this the slowest part of Home.
+    starts = [datetime.combine(here.date() - timedelta(days=back), time(), here.tzinfo).astimezone(timezone.utc)
+              .replace(tzinfo=None) for back in range(days + 1, -1, -1)]
     reported, bad = [0] * days, [False] * days
 
     for rows in histories:
         seen, run = set(), []                  # run: day indexes of the failures in a row so far, across midnight
         for at, ok in sorted(rows, key=lambda row: row[0]):
-            index = (clock.local(at, display)[0].date() - first).days
+            index = bisect_right(starts, at) - 3
             seen.add(index)
             run = [] if ok else (run if run and index - run[-1] <= 1 else []) + [index]   # next day at most
             if len(run) >= max(1, fail_after):

@@ -125,6 +125,6 @@ def run(settings, store, health, containers, now, send=None):
                 send(text)
             elif notify.configured(settings.notify):
                 notify.send(settings.notify, text)
-    store.set_status("host", not issues, {**state, "issues": issues}, now)
+    store.set_status("host", not issues, {**state, "issues": issues, "feeds": health.get("status_feeds") or {}}, now)
 
     return issues

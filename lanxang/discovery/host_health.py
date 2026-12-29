@@ -2,8 +2,40 @@ import json
 import os
 import time
 import urllib.request
+from datetime import timedelta
 
 import psutil
+
+
+FEEDS_FRESH = timedelta(hours=1)
+
+
+def read_feeds(status_urls):
+    """{name: its JSON, or {"error": why}} for each configured status feed."""
+
+    feeds = {}
+
+    for name, url in (status_urls or {}).items():
+
+        try:
+            with urllib.request.urlopen(url, timeout=3) as response:
+                feeds[name] = json.load(response)
+
+        except Exception as error:
+            feeds[name] = {"error": str(error)}
+
+    return feeds
+
+
+def saved_feeds(host_status, status_urls, now):
+    """What the last scan read from the feeds, so a page never waits for one that is down (3 s each). Read here only
+    when there is no recent scan, or it didn't know a feed yet."""
+
+    saved = ((host_status or {}).get("detail") or {}).get("feeds") or {}
+    if set(status_urls) <= set(saved) and now - host_status["updated_at"] < FEEDS_FRESH:
+        return {name: saved[name] for name in status_urls}
+
+    return read_feeds(status_urls)
 
 
 def get_host_health(status_urls=None):
@@ -33,17 +65,6 @@ def get_host_health(status_urls=None):
     except (AttributeError, OSError):
         pass
 
-    feeds = {}
-
-    for name, url in (status_urls or {}).items():
-
-        try:
-            with urllib.request.urlopen(url, timeout=3) as response:
-                feeds[name] = json.load(response)
-
-        except Exception as error:
-            feeds[name] = {"error": str(error)}
-
     return {
         "booted_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(boot)),
         "uptime_hours": round((time.time() - boot) / 3600, 2),
@@ -54,5 +75,5 @@ def get_host_health(status_urls=None):
         "root_disk_percent": disk.percent,
         "max_temperature_c_by_sensor": temperatures,
         "temperature_high_c_by_sensor": limits,
-        "status_feeds": feeds
+        "status_feeds": read_feeds(status_urls)
     }
