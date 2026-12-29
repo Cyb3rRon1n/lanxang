@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from lanxang.config.models import UptimeCheck
 from lanxang.web.access_page import render_access_page
 from lanxang.web.cabling_page import render_cabling_page
-from lanxang.web.devices_pages import render_device_page, render_triage_page
+from lanxang.web.devices_pages import render_device_page
 from lanxang.web.render import PAGE_STYLE, render_overview_page
 from lanxang.web.uptime_page import render_uptime_page
 from tests.test_updates import NOW, _rows, _settings
@@ -43,12 +43,6 @@ def stacked_tables(html):
 def test_the_card_layout_is_phone_only():
     assert "@media (max-width: 600px)" in PAGE_STYLE and "table.stack td[data-label]::before" in PAGE_STYLE
     assert "content:attr(data-label)" in PAGE_STYLE
-
-
-def test_triage_tables():
-    html = render_triage_page({"new": [device(2, "printer", suggested_merge_id=1, suggested_merge_name="fileserver")],
-                               "quiet": [device(3, "pixel", state="known", status="quiet")]})
-    assert stacked_tables(html) == 2 and 'data-label="Last seen"' in html
 
 
 def test_device_sightings_table():

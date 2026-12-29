@@ -13,7 +13,15 @@ from lanxang.web.render import _esc, ask_item, empty_state, investigate_link, re
 from lanxang.clock import utcnow
 
 SOURCES = {"lan": "LAN watch", "host": "Host health", "certs": "Certificates", "wiring": "Cabling",
-           "ports": "Open ports", "devices": "Devices", "vpn": "VPN", "ai": "AI assistant"}
+           "ports": "Open ports", "devices": "Devices", "vpn": "VPN", "ai": "AI assistant",
+           "homeassistant": "Home Assistant", "nas": "NAS", "ups": "Battery backup", "dns": "Ad blocking",
+           "heartbeats": "Check-ins"}
+
+
+def _source(alert):
+    """Which check found it, in words."""
+
+    return SOURCES.get(alert["source"]) or alert["source"].replace("-", " ").capitalize()
 
 STYLE = """<style>
 .alerts h2 { margin-top:1.4rem; }
@@ -37,11 +45,12 @@ STYLE = """<style>
 .alerts .quiet li { display:list-item; border:0; padding:2px 0; }
 .alerts .quiet-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:.8125rem; }
 .alerts .quiet-form label { display:inline-flex; gap:3px; align-items:center; }
-.alerts .expect summary { display:inline-block; list-style:none; cursor:pointer; text-align:left; }
-.alerts .expect summary::-webkit-details-marker { display:none; }
-.alerts li:has(.expect[open]) { flex-wrap:wrap; } .alerts li:has(.expect[open]) .acts { width:100%; }
-.alerts .expect[open] { flex-basis:100%; text-align:right; }
-.alerts .expect form { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px; width:100%; }
+.alerts .opts { flex-basis:100%; display:grid; gap:10px; padding-top:10px; border-top:1px solid var(--line2); }
+.alerts .opts[hidden] { display:none; }
+.alerts .opts > div { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.alerts form.expect { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.alerts form.expect .hint, .alerts .opts .hint { flex-basis:100%; margin:0; font-size:.8125rem; color:var(--muted); }
+.alerts .tools { margin-top:2rem; } .alerts .tools > details { margin:.6rem 0; }
 .alerts .expect input[name=reason] { flex:1; min-width:12rem; }
 .alerts .mute { display:inline-flex; align-items:center; gap:6px; } .alerts .mute .for { color:var(--muted); font-size:.8125rem; }
 .alerts .expected { color:var(--muted); font-size:.8125rem; margin-top:2px; overflow-wrap:anywhere; }
@@ -51,6 +60,13 @@ STYLE = """<style>
 </style>"""
 
 SCRIPT = """<script>
+document.addEventListener("click", (event) => {
+  const more = event.target.closest("[aria-controls^=more-]");
+  if (!more) return;
+  const box = document.getElementById(more.getAttribute("aria-controls"));
+  box.hidden = !box.hidden;
+  more.setAttribute("aria-expanded", String(!box.hidden));
+});
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-post]");
   if (!button) return;
@@ -104,17 +120,23 @@ def _row(alert, now, kind, tz=None):
     if kind != "resolved":
         pick = f"mute-{alert['id']}"
         what = "this device" if alert["device_id"] is not None else "this alert"
+        others = (ask_item(f"Why am I getting this alert: {alert['title']}? What should I do?", alert["title"])
+                  + investigate_link(_facts(alert), alert["title"]))
         link = (f'<div class="acts">{link}'
                 + ("" if alert["acked_at"] else
-                   f'<button class="sm" data-post="/api/alerts/{alert["id"]}/ack">Acknowledge</button>')
-                + f'<span class="mute"><button class="sm" data-post="/api/alerts/{alert["id"]}/mute" data-pick="{pick}" '
+                   f'<button class="sm" title="You have seen it; it moves down the list" '
+                   f'data-post="/api/alerts/{alert["id"]}/ack">Acknowledge</button>')
+                + f'<button type="button" class="sm" aria-expanded="false" aria-controls="more-{alert["id"]}" '
+                  f'aria-label="More for {_esc(alert["title"])}">More</button></div>'
+                  f'<div class="opts" id="more-{alert["id"]}" hidden>'
+                + (f"<div>{others}</div>" if others else "")
+                + f'<div><span class="mute"><button class="sm" data-post="/api/alerts/{alert["id"]}/mute" data-pick="{pick}" '
                   f'title="No messages about {what}; it still shows here">Mute {what}</button>'
                   f'<label class="for" for="{pick}">for</label>'
                   f'<select class="sm" id="{pick}" name="days" aria-label="Mute {what} for"><option value="1">1 day</option>'
                   f'<option value="7">7 days</option><option value="0">always</option></select></span>'
-                + ("" if alert.get("expected") else _expect_form(alert, what))
-                + ask_item(f"Why am I getting this alert: {alert['title']}? What should I do?", alert["title"])
-                + investigate_link(_facts(alert), alert["title"]) + "</div>")
+                  '<p class="hint">No messages about it; it stays listed here.</p></div>'
+                + ("" if alert.get("expected") else _expect_form(alert, what)) + "</div>")
     acked = '<span class="acked">acknowledged</span>' if alert["acked_at"] and kind != "resolved" else ""
     rule = alert.get("expected") if kind != "resolved" else None
     expected = (f'<div class="expected">expected: {_esc(rule["reason"])} '
@@ -123,7 +145,7 @@ def _row(alert, now, kind, tz=None):
     mark, word = SEVERITY[kind]
     return (f'<li class="{kind}"><span class="sev">{icon(mark)}{word}</span><div class="body"><b>{_esc(alert["title"])}</b>{acked}'
             + (f'<div class="detail">{_esc(alert["detail"])}</div>' if alert["detail"] else "") + expected
-            + f'<div class="meta">{_esc(SOURCES.get(alert["source"], alert["source"]))} · <span{_opened(alert)}>{said}</span></div>'
+            + f'<div class="meta">{_esc(_source(alert))} · <span{_opened(alert)}>{said}</span></div>'
             f'</div>{link}</li>')
 
 
@@ -133,20 +155,20 @@ def _facts(alert):
     from lanxang.clock import parse
 
     return (f"Alert from Lanxang: {alert['title']}", alert["detail"],
-            f"Source: {SOURCES.get(alert['source'], alert['source'])}",
+            f"Source: {_source(alert)}",
             f"Open since {parse(alert['opened_at']):%Y-%m-%d %H:%M} UTC")
 
 
 def _expect_form(alert, what):
     """"This is expected": a one-line reason and how long; same scope as Mute."""
 
-    return (f'<details class="expect"><summary class="btn sm" title="Normal for {what}: no messages, and the AI is '
-            f'told your reason">This is expected</summary><form data-expect="/api/alerts/{alert["id"]}/expect">'
+    return (f'<form class="expect" data-expect="/api/alerts/{alert["id"]}/expect">'
             f'<input name="reason" maxlength="120" required aria-label="Why is this expected?" '
             f'placeholder="Why? e.g. it powers off at night">'
             f'<select class="sm" name="days" aria-label="Expected for"><option value="7">7 days</option>'
             f'<option value="30" selected>30 days</option><option value="90">90 days</option></select>'
-            f'<button class="sm primary" type="submit">Save</button></form></details>')
+            f'<button class="sm" type="submit">This is expected</button>'
+            f'<p class="hint">Normal for {what}: no messages until then, and the AI assistant knows your reason.</p></form>')
 
 
 # Status is never colour alone: each row's mark is an icon plus a word.
@@ -227,14 +249,20 @@ def _quiet_hours(notify, now):
             + (f"<ul>{items}</ul>" if items else "") + form + "</details>")
 
 
-def _controls(listing, now, notify=None):
+def _paused(listing, now):
+    """The bar on top while alerts are paused, else ""."""
 
     paused = listing.get("paused_until")
-    if paused:
-        bar = (f'<div class="bar paused">⏸ Alerts are paused until {_esc(_clock(paused, now))}. Problems still '
+    return "" if not paused else (
+        f'<div class="bar paused">⏸ Alerts are paused until {_esc(_clock(paused, now))}. Problems still '
                'show here; nothing is sent. <button data-post="/api/alerts/resume">Resume now</button></div>')
-    else:
-        bar = ('<div class="bar">Doing maintenance? <select id="pause-hours" name="hours" aria-label="Pause for">'
+
+
+def _tools(listing, now, notify=None):
+    """Under the list: pausing, quiet hours, what is muted, and how it all works."""
+
+    bar = "" if listing.get("paused_until") else (
+               '<div class="bar">Doing maintenance? <select id="pause-hours" name="hours" aria-label="Pause for">'
                '<option value="1">1 hour</option><option value="4">4 hours</option><option value="24">24 hours</option>'
                '</select><button data-post="/api/alerts/pause" data-pick="pause-hours">Pause alerts</button></div>')
     rules = listing.get("muted") or []
@@ -246,8 +274,10 @@ def _controls(listing, now, notify=None):
         f'{"Remove" if rule.get("reason") else "Unmute"}</button></div></li>'
         for rule in rules)
 
-    return bar + _quiet_hours(notify, now) + '<p id="alert-error" class="bad" role="status"></p>' + (
-        f'<details><summary>Muted ({len(rules)})</summary><ul>{muted}</ul></details>' if rules else "")
+    return ('<section class="tools"><h2>Pause and mute</h2>' + bar + _quiet_hours(notify, now)
+            + (f'<details><summary>Muted ({len(rules)})</summary><ul>{muted}</ul></details>' if rules else "")
+            + '<details><summary>How alerts work</summary><p class="muted">Problems are also sent to your alert channels; '
+              'watched items only show here. An item resolves by itself when the check stops seeing it.</p></details></section>')
 
 
 def _expected_meta(rule, now):
@@ -303,12 +333,8 @@ def handle_post(path, body):
 
 def render_alerts_page(listing, now, notify=None):
 
-    body = (STYLE + '<div class="alerts"><p class="muted">Everything Lanxang\'s checks found, in one place. Problems '
-            'also send an alert to your channels; watched items only show here. An item resolves by itself when '
-            'the check stops seeing it. <b>Acknowledge</b> says you\'ve seen it; <b>Mute</b> stops messages about '
-            'it (or its device) but keeps it listed; <b>This is expected</b> does the same for 7 to 90 days with '
-            'your reason, which the AI assistant also sees.</p>' + _controls(listing, now, notify)
-            + _sections(listing, now, notify.timezone if notify else None)
+    body = (STYLE + '<div class="alerts">' + _paused(listing, now) + '<p id="alert-error" class="bad" role="status"></p>'
+            + _sections(listing, now, notify.timezone if notify else None) + _tools(listing, now, notify)
             + "</div>" + SCRIPT)
 
     return render_page("Alerts", body, active="alerts")

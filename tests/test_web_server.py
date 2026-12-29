@@ -322,7 +322,7 @@ def test_device_pages_render(running_server):
 
     _, device_id = _seed_device()
 
-    for path in ("/triage", "/devices", f"/devices/{device_id}"):
+    for path in ("/devices", f"/devices/{device_id}"):
         status, body = _get(running_server + path)
         assert status == 200 and "router" in body, path
 
@@ -333,7 +333,7 @@ def test_device_pages_render(running_server):
     assert status == 200 and "The one device comes from one source (LAN scan)" in body
 
 
-def test_get_500s_are_plain_text_for_pages_and_json_for_api(running_server, monkeypatch):
+def test_a_failing_page_says_so_and_the_api_answers_json(running_server, monkeypatch):
 
     from lanxang.devices.store import InventoryStore
 
@@ -343,7 +343,11 @@ def test_get_500s_are_plain_text_for_pages_and_json_for_api(running_server, monk
     monkeypatch.setattr(InventoryStore, "devices", boom)
 
     status, body = _get_allow_error(running_server + "/devices")
-    assert status == 500 and body == "Internal error"
+    assert status == 500 and "couldn't build this page" in body.replace("&#x27;", "'") and "boom" not in body
+
+    from lanxang.alerts import AlertStore
+    monkeypatch.setattr(AlertStore, "listing", boom)                 # a page that had no error answer before
+    assert _get_allow_error(running_server + "/alerts")[0] == 500
 
     status, body = _get_allow_error(running_server + "/api/devices")
     assert status == 500 and json.loads(body) == {"error": "internal error"}
@@ -523,3 +527,10 @@ def test_device_page_shows_the_identify_hints_the_list_uses(running_server, monk
         raise RuntimeError("no maker table")
     monkeypatch.setattr(identify, "gather", boom)                        # optional data never fails the page
     assert _get(running_server + f"/devices/{device_id}")[0] == 200
+
+
+def test_the_old_triage_address_opens_the_same_list_on_devices(running_server):
+
+    _seed_device()
+    status, body = _get(running_server + "/triage")                  # urllib follows the redirect
+    assert status == 200 and 'id="attention"' in body and "<title>Lanxang — Devices" in body

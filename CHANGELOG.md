@@ -5,6 +5,15 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Changed
+
+- Alerts: what needs you comes first. Each alert shows **Investigate** and **Acknowledge**; muting, "This is expected",
+  Ask and your own tool are under **More**. Pausing, quiet hours and the muted list moved below the alerts.
+- Triage is gone as a separate page: Devices → *Needs attention* has the same list, now with **Merge into** as well.
+  Old links to `/triage` open it.
+- A page that can't be built says so in plain words, with what to do. Several pages used to drop the connection.
+- Devices and Alerts name their sources in words ("LAN scan, UniFi", "Home Assistant").
+
 ### Fixed
 
 - Home Assistant: a TV or speaker that is switched off no longer raises "offline in Home Assistant". Integrations such

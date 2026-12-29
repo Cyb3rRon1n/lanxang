@@ -1,8 +1,7 @@
 import json
 from html import unescape
 
-from lanxang.web.devices_pages import (ACTIONS_SCRIPT, render_coverage_page, render_device_page, render_devices_page,
-                                     render_triage_page)
+from lanxang.web.devices_pages import (ACTIONS_SCRIPT, render_coverage_page, render_device_page, render_devices_page)
 
 
 def device(id, name, state="new", status="seen", sightings=None, **extra):
@@ -16,23 +15,24 @@ def device(id, name, state="new", status="seen", sightings=None, **extra):
                                         "last_seen": "2026-09-30T12:00:00"}], **extra}
 
 
-def test_triage_page_has_keep_merge_ignore_and_escapes():
+def test_attention_list_has_keep_merge_ignore_and_escapes():
 
-    html = render_triage_page({
-        "new": [device(2, "<script>x</script>", suggested_merge_id=1, suggested_merge_name="fileserver")],
-        "quiet": [device(3, "pixel", state="known", status="quiet")],
-    })
+    html = render_devices_page([device(1, "fileserver", state="known"),
+                                device(2, "<script>x</script>", suggested_merge_id=1),
+                                device(3, "pixel", state="known", status="quiet"),
+                                device(4, "gone", suggested_merge_id=99)])       # its match was removed: no button
 
     assert "<script>x</script>" not in html and "&lt;script&gt;" in html
     assert 'data-post="/api/devices/2"' in html and 'data-name-from="name-2"' in html
     assert 'data-post="/api/devices/2/merge"' in html and "Merge into fileserver" in html
+    assert 'data-post="/api/devices/4/merge"' not in html
     assert "&quot;ignored&quot;" in html
-    assert 'href="/devices/3"' in html
+    assert 'href="/devices/3"' in html and "LAN scan" in html
 
 
-def test_empty_triage_says_so():
+def test_nothing_needing_attention_says_so():
 
-    assert "Nothing to triage" in render_triage_page({"new": [], "quiet": []})
+    assert "Every device is named or ignored" in render_devices_page([])
 
 
 def test_devices_page_lists_with_filter_box():
@@ -143,7 +143,7 @@ def test_coverage_page_shows_source_failures():
     html = render_coverage_page(data)
 
     assert "could not connect to Proxmox" in html and "1 known device has never been seen" in html
-    assert 'href="/triage"' in html and "garage-tv" not in html      # Triage is the one place that lists them
+    assert 'href="/devices"' in html and "garage-tv" not in html      # Devices is the one place that lists them
 
 
 def test_devices_page_attention_groups_and_ignored():
@@ -330,7 +330,7 @@ def test_done_rows_and_quiet_link():
 
     html = render_coverage_page(coverage_data(quiet=[device(9, "garden-camera", state="known", status="quiet")]))
 
-    assert "1 device has gone quiet" in html and 'href="/triage"' in html and "garden-camera" not in html
+    assert "1 device has gone quiet" in html and 'href="/devices#attention"' in html and "garden-camera" not in html
 
 
 def test_failed_run_note_kept():

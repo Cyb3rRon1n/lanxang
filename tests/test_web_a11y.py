@@ -200,7 +200,7 @@ def test_alerts_page_hides_empty_section_headings():
     assert "Needs action" in page and "Watching <span" not in page and "Resolved in the last 7 days" not in page
     assert "Nothing watched · nothing resolved this week." in page
     clear = render_alerts_page({"open": [], "watch": [], "resolved": []}, NOW)
-    assert "All clear" in clear and "<h2>" not in clear[clear.index('class="alerts"'):clear.index("</main>")]
+    assert "All clear" in clear and "<h2>" not in clear[clear.index('class="alerts"'):clear.index('class="tools"')]
 
 
 def test_alert_times_use_the_shared_friendly_time():

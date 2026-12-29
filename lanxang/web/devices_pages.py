@@ -129,6 +129,12 @@ def _sources(device):
     return ", ".join(sorted({sighting["source"] for sighting in device["sightings"]}))
 
 
+def _source_names(device):
+    """The same in words, for people: "LAN scan, UniFi"."""
+
+    return ", ".join(SOURCE_NAMES.get(s, s.capitalize()) for s in _sources(device).split(", ") if s)
+
+
 def device_tabs(current):
     return section_tabs(current)
 
@@ -136,49 +142,6 @@ def device_tabs(current):
 def _page(title, body, tabs=None):
 
     return render_page(title, f'<p id="msg"></p>{body}{ACTIONS_SCRIPT}', active="devices", tabs=tabs)
-
-
-def render_triage_page(triage, hints=None):
-
-    if not triage["new"] and not triage["quiet"]:
-        return _page("Triage", '<p class="muted">Nothing to triage — every device is known or ignored.</p>',
-                      device_tabs("triage"))
-
-    hints = hints or {}
-    new_rows = "".join(
-        f"<tr><td data-label=\"Name and clues\"><div class=\"attn-row\">{_name_and_kind(device, hints.get(device['id']))}"
-        f"{_clues(device, hints.get(device['id']))}</div></td>"
-        f"<td data-label=\"Seen by\">{_esc(_sources(device))}</td>"
-        f"<td data-label=\"Last seen\">{_when(device['last_seen'])}</td><td><div class=\"actions\">"
-        + _button("Keep", f"/api/devices/{device['id']}", {"state": "known"}, "primary", name_from=f"name-{device['id']}",
-                  kind_from=f"kind-{device['id']}")
-        + (_button(f"Merge into {device['suggested_merge_name']}", f"/api/devices/{device['id']}/merge",
-                   {"into": device["suggested_merge_id"]}) if device.get("suggested_merge_name") else "")
-        + _button("Ignore", f"/api/devices/{device['id']}", {"state": "ignored"})
-        + f"<a href=\"/devices/{device['id']}\">details</a>" + _ask_device(device, hints.get(device['id'])) + "</div></td></tr>"
-        for device in triage["new"]
-    )
-
-    quiet_rows = "".join(
-        f"<tr><td data-label=\"Name\"><a href=\"/devices/{device['id']}\">{_esc(device['name'])}</a></td>"
-        f"<td data-label=\"IP\">{_esc(device['ip'] or '-')}</td><td data-label=\"Last seen\">{_when(device['last_seen'])}</td><td>"
-        + _button("Ignore", f"/api/devices/{device['id']}", {"state": "ignored"}) + _ask_device(device) + "</td></tr>"
-        for device in triage["quiet"]
-    )
-
-    body = ""
-
-    if new_rows:
-        body += ("<div class=\"card\"><h2>New devices</h2><p class=\"muted\">Name it and Keep, merge it into "
-                 "the device it duplicates, or Ignore it.</p><div class=\"table-wrap\"><table class=\"stack\"><thead><tr><th>name and clues</th>"
-                 f"<th>seen by</th><th>last seen</th><th></th></tr></thead><tbody>{new_rows}</tbody></table></div></div>")
-
-    if quiet_rows:
-        body += ("<div class=\"card\"><h2>Gone quiet</h2><p class=\"muted\">Known devices no source has seen in "
-                 "its last two runs.</p><div class=\"table-wrap\"><table class=\"stack\"><thead><tr><th>name</th><th>ip</th><th>last seen</th><th></th>"
-                 f"</tr></thead><tbody>{quiet_rows}</tbody></table></div></div>")
-
-    return _page("Triage", body, device_tabs("triage"))
 
 
 DEVICES_CHIPS = ("Which devices are new or unknown on my network?", "Is anything on the LAN acting suspicious?",
@@ -217,7 +180,7 @@ DEVICES_STYLE = """
 
 def _tile(device):
 
-    sub = " \u00b7 ".join(x for x in (device["ip"], _sources(device)) if x)
+    sub = " \u00b7 ".join(x for x in (device["ip"], _source_names(device)) if x)
     return (f'<a class="tile" data-row style="--c:{colour(KIND_GROUPS.get(device["kind"], "other"))}" '
             f'href="/devices/{device["id"]}"><span class="ddot {_esc(device["status"])}"></span>'
             f'<span class="t"><div>{_esc(device["name"])}</div><div class="sub">{_esc(sub or "-")}</div></span></a>')
@@ -307,11 +270,14 @@ def render_devices_page(devices, hints=None):
     known = [d for d in devices if d["state"] == "known"]
 
     hints = hints or {}
+    names = {d["id"]: d["name"] for d in devices}
     rows = "".join(
         f'<div class="attn-row" data-row data-label="{_esc(d["ip"] or d["name"])}"><span class="ddot {_esc(d["status"])}"></span>'
         + _name_and_kind(d, hints.get(d["id"]))
         + _button("Keep", f"/api/devices/{d['id']}", {"state": "known"}, "primary", name_from=f"name-{d['id']}",
                   kind_from=f"kind-{d['id']}")
+        + (_button(f"Merge into {names[d['suggested_merge_id']]}", f"/api/devices/{d['id']}/merge",
+                   {"into": d["suggested_merge_id"]}) if d.get("suggested_merge_id") in names else "")
         + _button("Ignore", f"/api/devices/{d['id']}", {"state": "ignored"})
         + f' <a href="/devices/{d["id"]}">details</a>' + _ask_device(d, hints.get(d["id"])) + _clues(d, hints.get(d["id"])) + '</div>' for d in new)
     rows += "".join(
@@ -324,9 +290,9 @@ def render_devices_page(devices, hints=None):
     if len(row_list) > shown:
         rows += (f'<details><summary class="muted">Show {len(row_list) - shown} more</summary>'
                  + "".join('<div class="attn-row"' + r for r in row_list[shown:]) + "</details>")
-    attention = (f'<section class="dcard attn"><h2>Needs attention ({len(new) + len(quiet)})</h2>'
-                 f'<p class="muted">New: give it a name and Keep, or Ignore it. Quiet: known but not seen lately.</p>{rows}</section>'
-                 if rows else '<p class="muted">\u2713 Nothing to triage — every device is named or ignored.</p>')
+    attention = (f'<section class="dcard attn" id="attention"><h2>Needs attention ({len(new) + len(quiet)})</h2>'
+                 f'<p class="muted">New: give it a name and Keep, or Ignore it. If it is a device you already have, merge it. Quiet: known but not seen lately.</p>{rows}</section>'
+                 if rows else '<p class="muted">\u2713 Every device is named or ignored.</p>')
 
     groups = {}
     for d in known:
@@ -342,7 +308,7 @@ def render_devices_page(devices, hints=None):
             + f'<p class="dsum"><b>{len(devices)}</b> devices \u00b7 <b>{len(new)}</b> new \u00b7 <b>{len(quiet)}</b> quiet'
               f' \u00b7 <b>{len(ignored)}</b> ignored</p>'
             + attention
-            + '<p><input id="filter" type="search" class="wide" placeholder="Filter by name, ip, source..." aria-label="Filter devices"></p>'
+            + '<p><input id="filter" type="search" class="wide" placeholder="Filter by name, address or source" aria-label="Filter devices"></p>'
             + grouped + hidden)
 
     return _page(f"Devices ({len(devices)})", body, device_tabs("devices"))
@@ -573,7 +539,8 @@ def _login_hint(suggestion):
             f'<a href="/settings?{query}#switches">Add it on the Setup tab \u2192</a></p></div>')
 
 
-SOURCE_NAMES = {"lan": "LAN scan", "unifi": "UniFi", "proxmox": "Proxmox", "snmp": "Switches (SNMP)"}
+SOURCE_NAMES = {"lan": "LAN scan", "unifi": "UniFi", "proxmox": "Proxmox", "snmp": "Switches (SNMP)", "router": "Router",
+                "manual": "Added by you"}
 SETUP_CARDS = {"unifi": "unifi", "proxmox": "proxmox", "snmp": "switches"}     # source -> its card on /settings
 
 COVERAGE_STYLE = """
@@ -693,10 +660,10 @@ def _coverage_rows(coverage, setup):
     invisible, quiet = len(coverage["invisible"]), len(coverage["quiet"])
     rows.append(check_row("check", "Every known device has been seen", state="done") if not invisible else
                 check_row("help", f"{plural(invisible, 'known device')} {'has' if invisible == 1 else 'have'} never been seen",
-                          "in your config, but no scan has found it", ("Triage", "/triage")))
+                          "in your config, but no scan has found it", ("Review", "/devices")))
     rows.append(check_row("check", "No device has gone quiet", state="done") if not quiet else
                 check_row("alert", f"{plural(quiet, 'device')} {'has' if quiet == 1 else 'have'} gone quiet",
-                          "seen before, not by the latest scans", ("Triage", "/triage")))
+                          "seen before, not by the latest scans", ("Review", "/devices#attention")))
 
     return f'<section class="card"><h2>Ways to see more</h2>{"".join(rows)}</section>'
 
