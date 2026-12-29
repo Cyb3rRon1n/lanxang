@@ -385,6 +385,12 @@ class ApplyHost(BaseModel):
         return _window(value, allow_empty=True)
 
 
+def ssh_word(value):
+    """True when ssh can only read this user or address as one: no leading dash (an option), no spaces."""
+
+    return not str(value).startswith("-") and not any(c.isspace() for c in str(value))
+
+
 class UpdateHost(BaseModel):
     # A Linux machine whose updates Lanxang reads over SSH (tools/lanxang-update-status, pinned to the key).
     name: str
@@ -394,6 +400,13 @@ class UpdateHost(BaseModel):
     identity_file: str = ""         # empty = Lanxang's own key, inventory/updates_ed25519 (made on first use)
     apply: ApplyHost | None = None  # None = read-only (no install button)
     note: str = ""                  # your own words, shown on its card and in the install plan
+
+    @field_validator("host", "user")
+    @classmethod
+    def _check_ssh(cls, value):
+        if not ssh_word(value):
+            raise ValueError("can't start with a dash or contain spaces")
+        return value
 
 
 class ApplyConfig(BaseModel):

@@ -5,6 +5,7 @@ writes its own messages, tagged with the problem they are about (Text); before s
 whether that problem or its device is muted, or alerts are paused. The page always shows everything.
 """
 
+import logging
 import unicodedata
 from datetime import timedelta
 
@@ -15,6 +16,8 @@ from lanxang.database import initialize_database
 from lanxang.database.engine import engine
 from lanxang.database.models import AlertQuietRecord, AlertRecord
 from lanxang.clock import utcnow
+
+log = logging.getLogger(__name__)
 
 EVENT_DAYS = 7          # a one-off finding stays under "Needs action" this long
 KEEP_DAYS = 30          # resolved alerts are kept this long
@@ -264,8 +267,8 @@ def report(source, issues, now, owner):
         store = _store(owner)
         if store:
             store.sync(source, issues, now)
-    except Exception:
-        pass
+    except Exception as error:
+        log.warning("the Alerts page wasn't updated for %s: %s", source, error)
 
 
 def report_event(source, title, now, owner, detail="", href="", device_id=None, key=""):
@@ -274,5 +277,5 @@ def report_event(source, title, now, owner, detail="", href="", device_id=None, 
         store = _store(owner)
         if store:
             store.event(source, title, detail, href, device_id, now, key=key)
-    except Exception:
-        pass
+    except Exception as error:
+        log.warning("an event wasn't added to the Alerts page for %s: %s", source, error)

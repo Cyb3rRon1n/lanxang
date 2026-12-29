@@ -892,7 +892,7 @@ def vpn_check():
         console.print(f"[yellow]vpn.clients is empty in {config_name()} — nothing to do.[/yellow]")
         return
 
-    send = (lambda text: notify.send(settings.notify, text)) if notify.configured(settings.notify) else None
+    send = (lambda text: notify.send(settings.notify, text, keep=False)) if notify.configured(settings.notify) else None
 
     for name, problem in check(settings.vpn.clients, AccessStore(), send).items():
         console.print(f"{name}: {problem or 'ok'}")

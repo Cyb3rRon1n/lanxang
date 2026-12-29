@@ -21,7 +21,7 @@ def test_enable_wal_sets_journal_mode_and_busy_timeout(tmp_path):
 
     with engine.connect() as connection:
         assert connection.execute(text("PRAGMA journal_mode")).scalar() == "wal"
-        assert connection.execute(text("PRAGMA busy_timeout")).scalar() == 5000
+        assert connection.execute(text("PRAGMA busy_timeout")).scalar() == 30000
 
 
 def test_scan_and_notify_config_defaults():

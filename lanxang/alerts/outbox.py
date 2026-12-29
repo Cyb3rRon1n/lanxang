@@ -3,6 +3,7 @@ The scan loop's outbox. docker-compose.yml runs the scan loop with LANXANG_NOTIF
 analyst is on, notify.send() queues messages here instead of sending, and `lanxang notify flush` (the loop's last
 step) sends them: one message as it is, two or more as one analyst brief, or one by one when the analyst can't
 write one. Everything else - the fast loops, cron, systemd, a manual command, Setup's Send test - sends at once.
+A message that no channel took waits here too, whoever sent it, and goes out with the next flush.
 """
 
 import logging
@@ -21,6 +22,8 @@ log = logging.getLogger(__name__)
 BATCH_ENV = "LANXANG_NOTIFY_BATCH"
 STALE = timedelta(minutes=30)        # older than this, a flush never ran: sent raw on the next queued send
 ANALYST_MAX = 30                     # a bigger batch goes out raw: too much for one brief
+GIVE_UP = timedelta(days=3)          # an alert nobody could be told about for this long is old news: dropped, logged
+FAILS_IN_A_ROW = 3                   # then the channels are down: the rest waits for the next flush
 
 
 def batching(environ=None):
@@ -89,9 +92,15 @@ def flush(settings, box=None, send=None, brief=None):
     once it was delivered, so a failed delivery is retried on the next flush."""
 
     from lanxang.alerts import Text
+    from lanxang.clock import stamp, utcnow
 
-    box = box or Outbox()
+    box, now = box or Outbox(), utcnow()
     messages = box.pending()
+    expired = [m for m in messages if now - m["created_at"] > GIVE_UP]
+    if expired:
+        log.warning("%s alerts dropped: not delivered for %s days", len(expired), GIVE_UP.days)
+        box.delete([m["id"] for m in expired])
+        messages = messages[len(expired):]
     if not messages:
         return 0, []
     if send is None:
@@ -114,9 +123,20 @@ def flush(settings, box=None, send=None, brief=None):
     if 1 < len(messages) <= ANALYST_MAX:
         grouped = (brief or (lambda queued: _analyst_text(settings, queued)))(messages)
     if grouped:
-        if deliver(Text(grouped, "analyst:batch")):
-            box.delete([m["id"] for m in messages])
+        if not deliver(Text(grouped, "analyst:batch")):
+            return 0, errors
+        box.delete([m["id"] for m in messages])
         return 1, errors
-    box.delete([m["id"] for m in messages
-                if deliver(Text(m["text"], m["key"], m["device_id"]))])
-    return len(messages), errors
+    sent, failed = [], 0
+    for m in messages:
+        late = (f"\n• sent late: this is from {stamp(m['created_at'], getattr(settings, 'display', None))}"
+                if now - m["created_at"] > STALE else "")
+        if deliver(Text(m["text"] + late, m["key"], m["device_id"])):
+            sent.append(m["id"])
+            failed = 0
+        else:
+            failed += 1
+            if failed == FAILS_IN_A_ROW:
+                break
+    box.delete(sent)
+    return len(sent), errors

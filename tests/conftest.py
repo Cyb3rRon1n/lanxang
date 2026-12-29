@@ -27,7 +27,7 @@ def isolated_cwd(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def temp_db(tmp_path, monkeypatch):
+def temp_db(tmp_path, monkeypatch, own_outbox):
     """
     Point KnowledgeStore/KnowledgeQueries at a throwaway SQLite file
     instead of the committed inventory/lanxang.db.
@@ -59,6 +59,13 @@ def temp_db(tmp_path, monkeypatch):
     yield engine
 
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def own_outbox(tmp_path, monkeypatch):
+    """An alert that can't be delivered is kept in the outbox; a test's never lands in the real database."""
+
+    monkeypatch.setattr(outbox_module, "engine", create_engine(f"sqlite:///{tmp_path / 'outbox.db'}"))
 
 
 @pytest.fixture(autouse=True)

@@ -101,3 +101,32 @@ def test_apply_secrets_never_touches_a_real_variable(env):
     local.save_secrets({"LANXANG_NTFY_TOKEN": None, "LANXANG_UNIFI_PASS": None})
     local.apply_secrets()
     assert env["LANXANG_NTFY_TOKEN"] == "real"
+
+
+@pytest.mark.parametrize("text", ["notify: [unclosed", "just words"])
+def test_a_damaged_settings_file_is_never_saved_over(isolated_cwd, text):
+
+    local.SETTINGS_FILE.parent.mkdir(exist_ok=True)
+    local.SETTINGS_FILE.write_text(text)
+
+    assert local.read_settings() == {}
+    for save in (lambda: local.save_settings({"notify": {"a": 1}}), lambda: local.write_settings({"a": 1})):
+        with pytest.raises(local.Unreadable):
+            save()
+    assert local.SETTINGS_FILE.read_text() == text
+
+
+def test_damaged_secrets_are_never_saved_over_and_the_page_says_so(isolated_cwd, monkeypatch):
+
+    from lanxang.web import api
+
+    local.SECRETS_FILE.parent.mkdir(exist_ok=True)
+    local.SECRETS_FILE.write_text("{oops")
+
+    with pytest.raises(local.Unreadable):
+        local.save_secrets({"LANXANG_X": "1"})
+    assert local.SECRETS_FILE.read_text() == "{oops"
+
+    monkeypatch.setattr(api, "_handle", lambda *args: local.save_secrets({"LANXANG_X": "1"}))
+    status, answer = api.handle("POST", "/api/settings/x/save", {})
+    assert status == 409 and "Repair the file" in answer["error"]

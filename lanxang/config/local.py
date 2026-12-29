@@ -9,8 +9,10 @@ settings.yaml can reference them as ${NAME} and secret values never appear in a 
 """
 
 import json
+import logging
 import os
 import re
+import threading
 from pathlib import Path
 
 import yaml
@@ -20,6 +22,9 @@ SETTINGS_FILE = Path("inventory/settings.yaml")
 SECRETS_FILE = Path("inventory/secrets.json")
 NEW_CONFIG = Path("lanxang.yaml")
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+log = logging.getLogger(__name__)
+_SAVING = threading.RLock()     # the web server answers each request in a thread: two saves never overlap
 
 _APPLIED = set()     # environment keys this process set from secrets.json (so a later change can replace them)
 
@@ -41,15 +46,27 @@ def config_problem():
     return "lanxang.yaml is a folder, not your config file" if NEW_CONFIG.exists() and not NEW_CONFIG.is_file() else ""
 
 
-def _read_yaml(path):
+class Unreadable(ValueError):
+    """A saved settings file that exists but can't be read. Saving over it would erase what it holds."""
+
+
+def _unreadable(path, strict):
+
+    message = f"{path} exists but can't be read, so nothing was saved. Repair the file, or move it away to start over."
+    if strict:
+        raise Unreadable(message)
+    log.warning("%s can't be read: what it sets is ignored until it is repaired", path)
+    return {}
+
+
+def _read_yaml(path, strict=False):
 
     try:
-        text = path.read_text() if path.exists() else ""
-        data = yaml.safe_load(text) or {}
-    except (OSError, yaml.YAMLError):
-        return {}
+        data = yaml.safe_load(path.read_text() if path.exists() else "") or {}
+    except (OSError, ValueError, yaml.YAMLError):
+        return _unreadable(path, strict)
 
-    return data if isinstance(data, dict) else {}
+    return data if isinstance(data, dict) else _unreadable(path, strict)
 
 
 def _write(path, text, mode):
@@ -96,13 +113,17 @@ def read_settings():
 
 def save_settings(patch):
 
-    write_settings(_merge(read_settings(), patch))
+    with _SAVING:
+        write_settings(_merge(read_settings(), patch))
 
 
 def write_settings(data):
-    """Replace the whole settings file in one atomic write (no merge)."""
+    """Replace the whole settings file in one atomic write (no merge). Raises Unreadable when the file there now
+    can't be read: data was built from an empty one then."""
 
-    _write(SETTINGS_FILE, yaml.safe_dump(data, sort_keys=False), 0o644)
+    with _SAVING:
+        _read_yaml(SETTINGS_FILE, strict=True)
+        _write(SETTINGS_FILE, yaml.safe_dump(data, sort_keys=False), 0o644)
 
 
 def locked(path):
@@ -117,15 +138,15 @@ def locked(path):
     return True
 
 
-def _read_secrets():
+def _read_secrets(strict=False):
 
     try:
         data = json.loads(SECRETS_FILE.read_text()) if SECRETS_FILE.exists() else {}
     except (OSError, ValueError):
-        return {}
+        data = None
 
     if not isinstance(data, dict):
-        return {}
+        return _unreadable(SECRETS_FILE, strict)
     return {k: v for k, v in data.items() if isinstance(v, str)}
 
 
@@ -141,13 +162,14 @@ def save_secrets(values):
     for name in values:
         if not ENV_NAME.match(name):
             raise ValueError(f"not an environment variable name: {name!r}")
-    current = _read_secrets()
-    for name, value in values.items():
-        if value:
-            current[name] = value
-        else:
-            current.pop(name, None)
-    _write(SECRETS_FILE, json.dumps(current, indent=1), 0o600)
+    with _SAVING:
+        current = _read_secrets(strict=True)
+        for name, value in values.items():
+            if value:
+                current[name] = value
+            else:
+                current.pop(name, None)
+        _write(SECRETS_FILE, json.dumps(current, indent=1), 0o600)
 
 
 def apply_secrets(environ=None):

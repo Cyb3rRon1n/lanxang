@@ -146,7 +146,7 @@ def deliver(store, config, now=None, snaps=None, display=None):
             if not rows:
                 continue
 
-        ok, error = notify.send(config, format_message(kind, [row[0] for row in rows], display))
+        ok, error = notify.send(config, format_message(kind, [row[0] for row in rows], display), keep=False)
 
         if ok:
             store.mark_sent([note for row in rows for note in row[1]], now)

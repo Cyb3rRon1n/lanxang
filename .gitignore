@@ -78,19 +78,9 @@ logs/
 
 # ==========================
 
-# Local discoveries
+# Everything Lanxang keeps at run time: the database, saved settings, passwords and its ssh keys. Never commit it.
 
-inventory/local/
-inventory/generated/
-
-# Operational database - grows a new row on every command run,
-# self-heals its schema on first use (see lanxang.database.initialize_database)
-inventory/lanxang.db
-inventory/lanxang.db-wal
-inventory/lanxang.db-shm
-inventory/settings.yaml
-inventory/secrets.json
-inventory/*.tmp
+inventory/
 
 # Local reports
 

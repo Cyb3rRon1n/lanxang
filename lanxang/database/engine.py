@@ -46,7 +46,7 @@ engine = create_engine(
 
 def enable_wal(target_engine):
     """
-    WAL + a 5s busy timeout on every new connection: the lanxang web container
+    WAL + a 30s busy timeout on every new connection: the lanxang web container
     and the lanxang-scan container write the same SQLite file, and the default
     rollback journal would make one of them fail with "database is locked".
     """
@@ -56,7 +56,7 @@ def enable_wal(target_engine):
 
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.execute("PRAGMA busy_timeout=30000")   # a nightly clean-up on a slow disk held it over 5 s
         cursor.execute("PRAGMA journal_size_limit=16777216")   # a checkpoint shrinks the -wal file back to 16 MB
         cursor.close()
 
