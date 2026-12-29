@@ -58,7 +58,7 @@ def test_setup_command_carries_both_keys_quoted():
 
     command = apply.setup_command(READ, WRITE)
 
-    assert command.startswith("curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/main/tools/"
+    assert command.startswith("curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.2.0/tools/"
                               "lanxang-updates-setup.sh | sudo sh -s -- ")
     assert f"--read-key '{READ}'" in command and f"--apply-key '{WRITE}'" in command
     assert "--apply-key" not in apply.setup_command(READ)
@@ -317,3 +317,24 @@ def test_new_actions_belong_to_the_updates_card_only(setup_env):
 
     assert handle_post("/api/settings/ups/install", {})[0] == 404
     assert handle_post("/api/settings/ups/revoke", {})[0] == 404
+
+
+def test_the_setup_script_downloads_its_own_release():
+    """Both the pasted command and what that script fetches come from this version's tag, never from main."""
+
+    from pathlib import Path
+
+    from lanxang import __version__
+
+    script = (Path(__file__).parents[1] / "tools" / "lanxang-updates-setup.sh").read_text()
+    assert f"\nREF=v{__version__} " in script and "/main/tools" not in script
+
+
+@pytest.mark.parametrize("field, value", [("host", "-oProxyCommand=x"), ("user", "-oProxyCommand=x"), ("host", "a b")])
+def test_ssh_never_gets_an_address_it_would_read_as_an_option(field, value):
+
+    with pytest.raises(ValueError):
+        UpdateHost(**{"name": "m", "host": "192.0.2.10", field: value})
+    address, user = (value, "admin") if field == "host" else ("192.0.2.10", value)
+    ok, message = apply.install_with_password(address, 22, user, "pw", "k", None, run=None)
+    assert not ok and "looks wrong" in message

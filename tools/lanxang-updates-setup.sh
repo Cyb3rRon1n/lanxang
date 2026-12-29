@@ -11,11 +11,12 @@
 #   --from <folder>                                    take the scripts from this folder instead of downloading them
 #
 # Lanxang's Setup tab shows this command with its keys filled in:
-#   curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/main/tools/lanxang-updates-setup.sh \
+#   curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v<your version>/tools/lanxang-updates-setup.sh \
 #     | sudo sh -s -- --read-key '...' --apply-key '...'
 set -eu
 [ -z "${LANXANG_TEST_BIN:-}" ] || PATH=$LANXANG_TEST_BIN
-BASE=https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/main/tools
+REF=v2.2.0                               # this release (a test keeps it equal to lanxang.__version__)
+BASE=https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/$REF/tools
 read_key='' apply_key='' remove='' from=''
 
 die() {

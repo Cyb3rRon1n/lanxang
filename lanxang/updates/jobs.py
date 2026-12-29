@@ -11,6 +11,7 @@ one machine at a time, the Lanxang host last, and never while a job needs attent
 """
 
 import json
+import re
 import secrets
 from datetime import datetime, time, timedelta, timezone
 from urllib.parse import urlsplit
@@ -25,6 +26,9 @@ from lanxang.database.models import UpdateJobRecord
 OPEN = ("approved", "installing", "waiting_window", "restarting", "needs_attention")
 CANCELLABLE = ("approved", "waiting_window")             # nothing is running on the machine for these
 CHECK_EVERY = timedelta(minutes=5)                       # "is it idle?" asks the machine this often in a window
+STARTING = timedelta(minutes=2)     # after sending an install, "no such job" may only mean it hasn't got there yet
+# Answers after which the install may be running all the same: job-status tells, so they are never "failed" yet.
+MAYBE_STARTED = re.compile(r"job-exists|no answer within|closed|reset by|broken pipe|not responding", re.I)
 RESTART_DELAY = timedelta(minutes=1)                     # lanxang-apply restart: shutdown -r +1
 NOW_LASTS = timedelta(hours=2)      # "Restart all now" opens each waiting machine's window early for this long
 SETTLE = timedelta(minutes=10)      # once it answers, its containers and guests get this long to be running again
@@ -322,6 +326,19 @@ def _restart(settings, job, host, now, store, *, call, check, from_states):
     return True
 
 
+def _install(job, host, now, store, *, call, message):
+    """Send one install: (True when this call took the job, why it surely didn't start or None). The job is moved to
+    `installing` first, so the page and lanxang-scan can't both send it."""
+
+    if not store.move(job["id"], (job["state"],), now, state="installing", started_at=now, message=message):
+        return False, None
+    _, error = call(host, "install", job["id"])
+    if error and MAYBE_STARTED.search(error):
+        store.move(job["id"], ("installing",), now, message=f"Installing... (the request answered: {error})")
+        return True, None
+    return True, error
+
+
 def advance(settings, job, now, store, status_store, *, call=None, check=None, send=None, ha=None):
     """Move one job one step: start it, follow the install, or see the restarted machine come back. Jobs waiting
     for their window are moved by windows(). Returns the job as it is now."""
@@ -349,12 +366,10 @@ def advance(settings, job, now, store, status_store, *, call=None, check=None, s
                        message=f"Waiting for the restart window ({window_of(settings, host)}) - it installs and restarts "
                                "then, once the machine is idle.")
         else:
-            _, error = call(host, "install", job["id"])
+            _, error = _install(job, host, now, store, call=call, message="Installing...")
             if error:
+                job = {**job, "state": "installing"}
                 finish("failed", f"couldn't start: {error} (nothing was installed).")
-            else:
-                store.move(job["id"], ("approved",), now, state="installing", started_at=now,
-                           message="Installing...")
         return store.get(job["id"])
 
     if job["state"] == "restarting":
@@ -380,6 +395,8 @@ def advance(settings, job, now, store, status_store, *, call=None, check=None, s
 
     log = status.get("log") or ""
     state = status.get("state")
+    if state in ("unknown", "lost") and now - (job["started_at"] or now) < STARTING:
+        return job                                  # the other mover is still sending it
     count = len(job["packages"])
     installed = f"{count} update{'s' if count != 1 else ''} installed"
     if state == "done" and job["in_window"]:        # the GPU driver: restart straight away, the window was checked
@@ -734,13 +751,13 @@ def windows(settings, now, store, *, call, check, send=None, rules=None):
             left.append(job["host"])
             continue
         if job["in_window"]:
-            _, error = call(host, "install", job["id"])
+            took, error = _install(job, host, now, store, call=call, message="Installing (in the restart window)...")
             if error:
-                store.move(job["id"], ("waiting_window",), now, waiting=f"couldn't start the install: {error}")
+                store.move(job["id"], ("installing",), now, state="waiting_window", started_at=None,
+                           message=job["message"], waiting=f"couldn't start the install: {error}")
+            if error or not took:
                 left.append(job["host"])
                 continue
-            store.move(job["id"], ("waiting_window",), now, state="installing", started_at=now,
-                       message="Installing (in the restart window)...")
             running = job
         elif _restart(settings, job, host, now, store, call=call, check=check, from_states=("waiting_window",)):
             running = job

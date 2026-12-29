@@ -13,10 +13,12 @@ Alerts, once when each starts and once when it clears (auto-updates off: once):
   a restart needed for longer than reboot_days (counted from when Lanxang first saw it)           watch
   auto-updates off                                                                                 watch
   couldn't check a machine two runs in a row                                                       watch
-Nothing here installs, restarts or changes a machine.
+Nothing in this module installs, restarts or changes a machine: that is lanxang.updates.jobs, off until it is set up
+per machine, and each install is approved on the page.
 """
 
 import json
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
@@ -27,6 +29,8 @@ from lanxang.alerts import Text
 from lanxang.database import initialize_database
 from lanxang.database.engine import engine
 from lanxang.database.models import AlertRecord, UpdateStatusRecord
+
+log = logging.getLogger(__name__)
 
 SOURCE = "updates"
 HA_NAME = "Home Assistant"
@@ -192,13 +196,15 @@ def _days(kind, row, config, now):
 
 
 def _open_keys(store):
+    """The alerts that are open now, or None when they can't be read: then nobody knows what is new."""
 
     try:
         with Session(store.engine) as session:
             return {r.key for r in session.scalars(select(AlertRecord).where(
                 AlertRecord.source == SOURCE, AlertRecord.event.is_(False), AlertRecord.resolved_at.is_(None)))}
-    except Exception:
-        return set()
+    except Exception as error:
+        log.warning("couldn't read the open update alerts, so none are sent this time: %s", error)
+        return None
 
 
 def alert(settings, store, now, send=None):
@@ -210,6 +216,8 @@ def alert(settings, store, now, send=None):
     config = settings.updates
     rows = store.rows()
     was_open = _open_keys(store)
+    if was_open is None:
+        return []
     found, texts = [], []
     for name, row in rows.items():
         state = assess(row, config, now)

@@ -195,12 +195,47 @@ def test_install_failures(stores, machine, words):
     job_store, status = stores
     job, sent = _approve(stores), []
 
-    for minute in (0, 1):
+    for minute in (0, 1, 3):         # a missing job gets two minutes to appear: it may still be on its way
         jobs.tick(_settings(), NOW + timedelta(minutes=minute), job_store, status, call=machine,
                   check=lambda host: (None, "unused"), send=sent.append)
 
     current = job_store.get(job["id"])
     assert current["state"] == "failed" and words in current["message"] and len(sent) == 1 and words in sent[0]
+
+
+def test_the_job_is_taken_before_the_install_is_sent(stores):
+    """The page and lanxang-scan move the same job: the second one must find it taken."""
+
+    job_store, status = stores
+    job, installs = _approve(stores), []
+
+    def call(host, verb, job_id=None):
+        if verb != "install":
+            return {"state": "unknown"}, None
+        installs.append(job_id)
+        jobs.advance(_settings(), job, NOW, job_store, status, call=call, check=None)       # the other mover, now
+        jobs.tick(_settings(), NOW, job_store, status, call=call, check=None)
+        return {"state": "running"}, None
+
+    jobs.tick(_settings(), NOW, job_store, status, call=call, check=None)
+
+    assert installs == [job["id"]] and job_store.get(job["id"])["state"] == "installing"
+
+
+@pytest.mark.parametrize("error", ["no answer within 60 s", "already has a job with that id (job-exists)"])
+def test_an_install_that_may_have_started_is_followed(stores, error):
+
+    job_store, status = stores
+    job, sent = _approve(stores), []
+    machine = Machine(install_error=error)
+
+    jobs.tick(_settings(), NOW, job_store, status, call=machine, send=sent.append)
+    assert job_store.get(job["id"])["state"] == "installing" and sent == []
+
+    machine.state, machine.exit = "done", 0
+    jobs.tick(_settings(), NOW + timedelta(minutes=1), job_store, status, call=machine,
+              check=lambda host: (_row(packages=())["payload"], None), send=sent.append)
+    assert job_store.get(job["id"])["state"] == "done"
 
 
 def test_could_not_start_means_nothing_ran(stores):

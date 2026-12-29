@@ -17,6 +17,11 @@ def _sent(into):
     return lambda text: into.append(text) or (True, "")
 
 
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    monkeypatch.setattr("lanxang.clock.utcnow", lambda: NOW)
+
+
 @pytest.fixture
 def loop(isolated_cwd, temp_db, monkeypatch):
     """The scan loop with the analyst on; send_now records instead of sending."""
@@ -58,7 +63,8 @@ def test_a_stale_outbox_goes_out_raw_before_queueing(loop, monkeypatch):
     box.add(Text("old-2", "k:2"), NOW - timedelta(hours=1))
     monkeypatch.setattr("lanxang.clock.utcnow", lambda: NOW)
     notify.send(NotifyConfig(), "new")
-    assert loop == ["old-1", "old-2"]
+    late = "\n• sent late: this is from 2026-11-30 11:00 UTC"
+    assert loop == ["old-1" + late, "old-2" + late]
     assert [m["text"] for m in box.pending()] == ["new"]
 
 
@@ -113,7 +119,7 @@ def test_flush_writes_the_brief_from_the_queued_facts(temp_db, monkeypatch):
 def test_flush_reports_failed_deliveries(temp_db):
     box = outbox.Outbox(temp_db)
     box.add(Text("a", "k:1", 3), NOW)
-    assert outbox.flush(LanxangConfig(), box, lambda text: (False, "signal: down")) == (1, ["signal: down"])
+    assert outbox.flush(LanxangConfig(), box, lambda text: (False, "signal: down")) == (0, ["signal: down"])
     assert [(m["text"], m["key"], m["device_id"], m["created_at"]) for m in box.pending()] == [("a", "k:1", 3, NOW)]
 
 
@@ -128,7 +134,7 @@ def test_a_raising_send_keeps_only_that_message(temp_db):
             raise RuntimeError("smtp down")
         return True, ""
 
-    assert outbox.flush(LanxangConfig(), box, send, brief=lambda messages: None) == (3, ["smtp down"])
+    assert outbox.flush(LanxangConfig(), box, send, brief=lambda messages: None) == (2, ["smtp down"])
     assert sent == ["a", "b", "c"] and [m["text"] for m in box.pending()] == ["b"]
 
 
@@ -186,7 +192,7 @@ def test_a_stale_flush_is_attempted_once_per_process(loop, monkeypatch):
     monkeypatch.setattr("lanxang.clock.utcnow", lambda: NOW)
     for name in "xyz":
         notify.send(NotifyConfig(), name)
-    assert attempts == ["old"]
+    assert len(attempts) == 1 and attempts[0].startswith("old\n")
     assert [m["text"] for m in outbox.Outbox().pending()] == ["old", "x", "y", "z"]
 
 
@@ -200,3 +206,44 @@ def test_a_big_batch_skips_the_analyst_and_goes_out_raw(temp_db):
 
     assert outbox.flush(LanxangConfig(), box, _sent(sent), brief=brief) == (31, [])
     assert len(sent) == 31 and box.pending() == []
+
+
+NTFY = NotifyConfig(ntfy={"url": "https://ntfy.example.org", "topic": "home"})
+
+
+def test_a_message_no_channel_took_is_kept_and_sent_later(temp_db, monkeypatch, caplog):
+    up, sent = [False], []
+    monkeypatch.setattr(notify, "send_now",
+                        lambda config, text: (sent.append(str(text)) or (True, "")) if up[0] else (False, "ntfy: refused"))
+
+    assert notify.send(NTFY, Text("**Power cut**", "ups:battery")) == (True, "")
+    assert [m["key"] for m in outbox.Outbox().pending()] == ["ups:battery"] and "Power cut" in caplog.text
+
+    up[0] = True
+    monkeypatch.setattr("lanxang.clock.utcnow", lambda: NOW + timedelta(hours=2))
+    notify.send(NTFY, "new")                        # no scan loop here: the next message that gets through sends it
+    assert sent == ["new", "**Power cut**\n• sent late: this is from 2026-11-30 12:00 UTC"]
+    assert outbox.Outbox().pending() == []
+
+
+def test_a_message_that_can_neither_be_sent_nor_kept_is_reported(temp_db, monkeypatch):
+    def broken(self, text, now):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(notify, "send_now", lambda config, text: (False, "ntfy: refused"))
+    monkeypatch.setattr(outbox.Outbox, "add", broken)
+    assert notify.send(NTFY, "a") == (False, "ntfy: refused")
+
+
+def test_nothing_is_kept_without_a_channel(temp_db):
+    assert notify.send(NotifyConfig(), "a")[0] is False
+    assert outbox.Outbox().pending() == []
+
+
+def test_old_messages_are_dropped_and_a_dead_channel_is_not_asked_for_each(temp_db):
+    box, asked = outbox.Outbox(), []
+    box.add("ancient", NOW - timedelta(days=4))
+    for number in range(40):
+        box.add(f"m{number}", NOW)
+    assert outbox.flush(LanxangConfig(), box, send=lambda text: asked.append(text) or (False, "down"))[0] == 0
+    assert asked == ["m0", "m1", "m2"] and len(box.pending()) == 40

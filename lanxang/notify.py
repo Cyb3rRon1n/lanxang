@@ -8,11 +8,13 @@ headline, **bold** marks names. Each channel gets the form it understands.
 A channel that fails never stops the others; send() reports success when
 at least one channel took the message, so callers mark it delivered once.
 In the scan loop with the security analyst on, send() queues instead (lanxang.alerts.outbox).
+A message no channel took goes into the same outbox, so it arrives late rather than never.
 Secrets can come from the environment instead of the config file:
 LANXANG_NTFY_TOKEN, LANXANG_SMTP_PASSWORD.
 """
 
 import json
+import logging
 import os
 import re
 import smtplib
@@ -24,6 +26,8 @@ from lanxang.devices.notify import send_signal
 
 
 TIMEOUT = 15
+
+log = logging.getLogger(__name__)
 
 
 def _plain(text):
@@ -187,13 +191,54 @@ def _queue(text):
         return False
 
 
-def send(config, text):
+def send(config, text, keep=True):
     """(ok, error) like send_signal: ok when at least one channel took it. In the scan loop with the analyst on,
-    queued for `lanxang notify flush` instead and reported ok."""
+    queued for `lanxang notify flush` instead and reported ok. When every channel failed it is kept in the outbox
+    and reported ok too: the checks alert once, so a message dropped here would never be sent again. keep=False: the
+    caller tries again itself."""
 
     if _queue(text):
         return True, ""
-    return send_now(config, text)
+    ok, error = send_now(config, text)
+    if ok:
+        _send_late(config)
+        return ok, error
+    if keep and configured(config) and _keep(text, error):
+        return True, ""
+    return ok, error
+
+
+def _keep(text, error):
+    """True when an undelivered message was saved for `lanxang notify flush` to try again."""
+
+    from lanxang.alerts import outbox
+    from lanxang.clock import utcnow
+
+    try:
+        outbox.Outbox().add(text, utcnow())
+    except Exception as failure:
+        log.error("alert not delivered (%s) and not saved for later: %s - %s", error, failure, _title(text))
+        return False
+    log.warning("alert not delivered, trying again later: %s - %s", error, _title(text))
+    return True
+
+
+def _send_late(config):
+    """A channel works again: send what an earlier failure left behind. Installs without the scan loop (cron, pip)
+    have no `lanxang notify flush`; there this is the retry. Newer rows are left for the loop's own flush."""
+
+    from types import SimpleNamespace
+
+    from lanxang.alerts import outbox
+    from lanxang.clock import utcnow
+
+    try:
+        box = outbox.Outbox()
+        oldest = box.oldest()
+        if oldest and utcnow() - oldest > outbox.STALE:
+            outbox.flush(SimpleNamespace(notify=config, display=None), box, brief=lambda messages: None)
+    except Exception as error:
+        log.warning("couldn't send the alerts kept for later: %s", error)
 
 
 def send_now(config, text):

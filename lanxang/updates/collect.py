@@ -15,13 +15,14 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from lanxang import __version__
 from lanxang.fleet.manager import _ssh_args, get_client
 from lanxang.wiring import normalize_mac
 
 SCRIPT = "/usr/local/bin/lanxang-update-status"
 KEY_PATH = Path("inventory/updates_ed25519")            # Lanxang's own key, made on first use
 KNOWN_HOSTS = Path("inventory/updates_known_hosts")     # a machine's host key is learned on the first check
-SCRIPT_URL = "https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/main/tools/lanxang-update-status"
+SCRIPT_URL = f"https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v{__version__}/tools/lanxang-update-status"
 INSTALL = f"curl -fsSL {SCRIPT_URL} | sudo install -m 755 /dev/stdin {SCRIPT}"
 MANAGERS = ("apt", "dnf", "unsupported")
 AUTO = ("full", "security", "off")

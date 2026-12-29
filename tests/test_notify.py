@@ -70,7 +70,7 @@ def test_one_failing_channel_does_not_stop_the_others(receiver):
 
 def test_unreachable_channel_is_reported_not_raised():
     port = socket.socket(); port.bind(("127.0.0.1", 0)); dead = port.getsockname()[1]; port.close()
-    ok, error = notify.send(NotifyConfig(webhooks=[f"http://127.0.0.1:{dead}/"]), TEXT)
+    ok, error = notify.send(NotifyConfig(webhooks=[f"http://127.0.0.1:{dead}/"]), TEXT, keep=False)
     assert not ok and error.startswith("webhook:")
 
 
@@ -119,7 +119,7 @@ def test_apprise_missing_is_a_clear_error(monkeypatch):
     real = builtins.__import__
     monkeypatch.setattr(builtins, "__import__",
                         lambda name, *a, **k: (_ for _ in ()).throw(ImportError()) if name == "apprise" else real(name, *a, **k))
-    ok, error = notify.send(NotifyConfig(apprise=["json://localhost"]), TEXT)
+    ok, error = notify.send(NotifyConfig(apprise=["json://localhost"]), TEXT, keep=False)
     assert not ok and "apprise isn't installed" in error
 
 

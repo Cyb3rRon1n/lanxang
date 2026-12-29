@@ -17,12 +17,15 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from lanxang import __version__
 from lanxang.fleet.manager import _ssh_args, get_client
+from lanxang.config.models import ssh_word
 from lanxang.updates.collect import KNOWN_HOSTS, ensure_key, ssh_env
 
 APPLY_USER = "lanxang-apply"
 APPLY_KEY_PATH = Path("inventory/updates_apply_ed25519")
-SETUP_URL = "https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/main/tools/lanxang-updates-setup.sh"
+# this release's script, never main's: it runs as root (its own REF is the same tag)
+SETUP_URL = f"https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v{__version__}/tools/lanxang-updates-setup.sh"
 TOOL_NAMES = ("lanxang-update-status", "lanxang-apply", "lanxang-updates-setup.sh")
 TOOLS_DIRS = (Path(__file__).resolve().parents[2] / "tools", Path("/app/tools"))   # a source checkout, the image
 TIMEOUT = 60
@@ -128,6 +131,8 @@ def install_with_password(address, port, admin_user, password, read_key, write_k
 
     if not str(admin_user or "").strip():
         return False, "Enter the admin user."
+    if not ssh_word(admin_user.strip()) or not ssh_word(address):
+        return False, "The admin user or the address looks wrong - ssh would read it as something else."
     if not password:
         return False, "Enter the admin password."
     tools = tools or tools_folder()

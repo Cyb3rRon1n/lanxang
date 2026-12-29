@@ -11,7 +11,7 @@ import sys
 from urllib.parse import unquote
 
 import lanxang.web.chat as chat_module
-from lanxang.config.local import config_name
+from lanxang.config.local import Unreadable, config_name
 from lanxang.config import load_config
 from lanxang.core.application import application
 from lanxang.devices.store import InventoryStore
@@ -213,6 +213,14 @@ def _post(path, body):
 
 
 def handle(method, path, body=None, user=""):
+
+    try:
+        return _handle(method, path, body, user)
+    except Unreadable as error:             # a damaged settings file: say so instead of saving over it
+        return 409, {"error": str(error)}
+
+
+def _handle(method, path, body, user):
 
     path, _, query = path.partition("?")
 

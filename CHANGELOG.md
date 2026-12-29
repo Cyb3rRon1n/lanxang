@@ -5,6 +5,25 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+### Fixed
+
+- An alert that no channel would take (ntfy down, no internet for a moment) is kept and sent later, marked with the
+  time it is from. Most checks alert once per problem, so until now such a message was lost without a trace.
+- Updates: the page and the background job can no longer send the same install twice, and an install whose request
+  timed out is followed instead of being called failed while it runs.
+- A damaged `settings.yaml` or `secrets.json` is reported and left alone. Saving anything in Setup used to replace it,
+  losing every other saved setting.
+- "database is locked" could end a LAN scan while the nightly clean-up ran: Lanxang now waits up to 30 seconds.
+- Alerts-page updates that fail are logged, and the Updates alerts aren't repeated when the open ones can't be read.
+
+### Security
+
+- The setup commands for update status and installs download the scripts of the release you run, not the newest
+  development version: they run as root.
+- `inventory/` (passwords, settings, ssh keys) is ignored by git as a whole, and a setup code that was committed with it
+  is gone. Only a copy run from a git checkout, before its password was set, could have used that code.
+- A machine's address or user that ssh would read as an option is refused.
+
 ## 2.2.0 - 2026-12-19
 
 ### Added
