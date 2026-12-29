@@ -2,22 +2,14 @@
 
 Settings live in `lanxang.yaml` next to `docker-compose.yml`, and secrets in `.env`. Environment variables use the `LANXANG_` prefix.
 
-Lanxang uses YAML configuration, loaded from `lanxang.yaml` in the current working directory. If the file doesn't exist, Lanxang runs on defaults (safe — no Proxmox connection is attempted, discovery is fully enabled, no AI model is used until you choose one).
+Lanxang uses YAML configuration, loaded from `lanxang.yaml` in the current working directory. If the file doesn't exist, Lanxang runs on defaults (safe — no Proxmox connection is attempted, no AI model is used until you choose one).
 
 **Prefer a web page?** The **Setup** tab sets up alerts (Signal, ntfy, webhooks, email), the AI model, managed switches (SNMPv3), a UniFi console and Proxmox, with a Test button for each. Tests are read-only: alerts send one test message, switches get one SNMP request, UniFi and Proxmox are signed in to and read. It saves to `inventory/settings.yaml` and keeps passwords in `inventory/secrets.json` (readable only by lanxang), both in the data volume. Anything you set in `lanxang.yaml` or `.env` wins and shows read-only there. Until alerts are on and every device has a name, the Home page shows a short **Getting started** list linking to each step.
 
-Run `lanxang init` to generate this file interactively instead of writing it by hand — it only prompts for the fields below that actually vary per deployment (Proxmox, AI provider, Prometheus), leaves `discovery`/`inventory` at their defaults, and logs the session to `logs/` for troubleshooting. The reference below is for editing the result by hand, or understanding what each field does.
+Run `lanxang init` to generate this file interactively instead of writing it by hand — it only prompts for the fields below that actually vary per deployment (Proxmox, AI provider, Prometheus), and logs the session to `logs/` for troubleshooting. The reference below is for editing the result by hand, or understanding what each field does.
 
 ```yaml
 name: homelab
-
-discovery:
-  hardware: true
-  storage: true
-  network: true
-
-inventory:
-  directory: inventory/generated
 
 proxmox:
   enabled: true

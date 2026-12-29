@@ -1018,25 +1018,6 @@ def segmented(options, current, href, label="Time window"):
     return f'<div class="seg" role="group" aria-label="{_esc(label)}">{links}</div>'
 
 
-def _status_color(ok):
-
-    return {True: "var(--green)", False: "var(--red)"}.get(ok, "var(--muted)")
-
-
-def _svg_box(x, y, width, height, title, subtitle, color, detail=""):
-
-    return (
-        f'<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="8" style="fill:var(--surface);stroke:{color}" '
-        f'stroke-width="2"/>'
-        f'<text x="{x + width / 2}" y="{y + 22}" text-anchor="middle" style="fill:var(--text)" '
-        f'font-size="14" font-weight="600">{_esc(title)[:24]}</text>'
-        f'<text x="{x + width / 2}" y="{y + 40}" text-anchor="middle" style="fill:var(--muted)" '
-        f'font-size="11">{_esc(subtitle)[:30]}</text>'
-        + (f'<text x="{x + width / 2}" y="{y + 56}" text-anchor="middle" style="fill:{color}" '
-           f'font-size="11">{_esc(detail)[:30]}</text>' if detail else "")
-    )
-
-
 def _posture_block(posture):
 
     items = {item["key"]: item for item in posture["strip"]}

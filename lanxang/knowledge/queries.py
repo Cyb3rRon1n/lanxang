@@ -170,11 +170,18 @@ class KnowledgeQueries:
         so the newest row overall is usually not the one lanxang map wrote.
         """
 
-        for row in self.environment_history(limit=200):
+        initialize_database(engine)
 
-            topology = row["data"].get("topology")
+        with Session(engine) as session:
 
-            if topology:
-                return topology
+            newest = (EnvironmentRecord.created_at.desc(), EnvironmentRecord.id.desc())
+
+            # one row at a time: the map is nearly always in the first few, and each row is a large JSON text
+            for (row_id,) in session.query(EnvironmentRecord.id).order_by(*newest).limit(200).all():
+
+                topology = json.loads(session.get(EnvironmentRecord, row_id).data).get("topology")
+
+                if topology:
+                    return topology
 
         return None

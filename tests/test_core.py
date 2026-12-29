@@ -32,5 +32,5 @@ def test_lanxang_runtime_wires_context_environment_and_events(isolated_cwd):
     runtime = LanxangRuntime()
 
     assert runtime.get_context().config["name"] == "lanxang-node"
-    assert isinstance(runtime.get_environment(), LanxangEnvironmentContext)
+    assert isinstance(runtime.environment, LanxangEnvironmentContext)
     assert isinstance(runtime.events, EventBus)

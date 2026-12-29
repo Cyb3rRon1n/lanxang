@@ -8,6 +8,7 @@ InventoryStore. Sign-in is lanxang.web.auth (web.auth: builtin, the default)
 or, with web.auth: proxy, the auth proxy in front of the host.
 """
 
+import functools
 import json
 import os
 import re
@@ -24,7 +25,7 @@ from lanxang.web import render as web_render
 from lanxang.alerts import AlertStore
 from lanxang.devices import identify
 from lanxang.devices.store import InventoryStore
-from lanxang.discovery.host_health import get_host_health
+from lanxang.discovery.host_health import get_host_health, saved_feeds
 from lanxang.knowledge.queries import KnowledgeQueries
 from lanxang.posture.model import build_posture, build_trends
 from lanxang.posture.store import PostureStore
@@ -337,6 +338,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
 
         from lanxang.web.home_page import home_display
 
+        statuses = functools.cache(lambda: PostureStore().statuses())          # read once per page; a failure isn't kept
         now = utcnow()
         viewer_zone = self._viewer_zone()
         display = home_display(viewer_zone)             # days and times in the viewer's zone (time_zone: browser)
@@ -344,18 +346,19 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
         health_settings = settings.health if settings else None
         topology = safe("topology", query.latest_topology, "hosts")
         pve_scan = safe("proxmox scan", lambda: query.latest_event_payload("lanxang.proxmox.scan.completed"), "hosts")
-        host_issues = safe("host issues", lambda: ((PostureStore().statuses().get("host") or {}).get("detail")
+        host_issues = safe("host issues", lambda: ((statuses().get("host") or {}).get("detail")
                                                     or {}).get("issues"), "hosts")
-        local = safe("host health", lambda: get_host_health(health_settings.status_urls if health_settings else None),
-                     "hosts")
+        local = safe("host health", get_host_health, "hosts")
+        urls = (health_settings.status_urls if health_settings else None) or {}
+        feeds = safe("status feeds", lambda: saved_feeds(statuses().get("host"), urls, now)) if urls else {}
 
         def usage():
             return {label: psutil.disk_usage(path) for label, path in (health_settings.storage_paths or {}).items()}
 
         storage = build_storage(safe("mdstat", lambda: parse_mdstat(Path("/proc/mdstat").read_text())) or [],
                                 (safe("storage paths", usage) if health_settings else None) or {},
-                                (local or {}).get("status_feeds"), pve_scan, topology, health_settings,
-                                safe("nas", lambda: (PostureStore().statuses().get("nas") or {}).get("detail"))
+                                feeds, pve_scan, topology, health_settings,
+                                safe("nas", lambda: (statuses().get("nas") or {}).get("detail"))
                                 if settings and settings.nas.enabled else None)
 
         hosts = build_hosts(topology, local, pve_scan, host_issues)
@@ -367,7 +370,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
         posture = safe("posture", lambda: _posture_block(build_posture(PostureStore(), now, "24h")), "posture")
         devices = safe("devices", lambda: InventoryStore().devices())
         checks = settings.uptime.checks if settings else []
-        ups = safe("ups", lambda: (PostureStore().statuses().get("ups") or {}).get("detail")) \
+        ups = safe("ups", lambda: (statuses().get("ups") or {}).get("detail")) \
             if settings and settings.ups.enabled else None
 
         last = safe("internet", lambda: UptimeStore().latest("Internet"))
@@ -403,9 +406,9 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
         vitals = safe("vitals", lambda: build_vitals(runs, internet, internet_days, uptime_days,
                                                      safe("storage history", storage_history), posture, ups))
 
-        ha = safe("homeassistant", lambda: (PostureStore().statuses().get("homeassistant") or {}).get("detail")) \
+        ha = safe("homeassistant", lambda: (statuses().get("homeassistant") or {}).get("detail")) \
             if settings and settings.homeassistant.enabled else None
-        dns = safe("dns", lambda: (PostureStore().statuses().get("dns") or {}).get("detail")) \
+        dns = safe("dns", lambda: (statuses().get("dns") or {}).get("detail")) \
             if settings and settings.dns_filter.enabled else None
 
         return dict(
@@ -422,7 +425,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             steps=safe("setup steps", lambda: setup_steps(settings, devices or [])) if settings else None,
             wifi=safe("wifi", lambda: weak_wifi(devices or [])) or [],
             top=safe("traffic", lambda: _top_users(now)) or [],
-            speed=safe("speed", lambda: (PostureStore().statuses().get("speedtest") or {}).get("detail"))
+            speed=safe("speed", lambda: (statuses().get("speedtest") or {}).get("detail"))
             if settings and settings.internet.speed_test else None,
             failed=failed)
 

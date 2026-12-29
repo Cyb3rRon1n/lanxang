@@ -5,16 +5,6 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, field_validator, model_validator
 
 
-class DiscoveryConfig(BaseModel):
-    hardware: bool = True
-    storage: bool = True
-    network: bool = True
-
-
-class InventoryConfig(BaseModel):
-    directory: str = "inventory/generated"
-
-
 class ProxmoxConfig(BaseModel):
     enabled: bool = False
     host: str = ""
@@ -487,8 +477,6 @@ class InvestigateConfig(BaseModel):
 
 class LanxangConfig(BaseModel):
     name: str = "lanxang-node"
-    discovery: DiscoveryConfig = DiscoveryConfig()
-    inventory: InventoryConfig = InventoryConfig()
     proxmox: ProxmoxConfig = ProxmoxConfig()
     intelligence: IntelligenceConfig = IntelligenceConfig()
     monitoring: MonitoringConfig = MonitoringConfig()

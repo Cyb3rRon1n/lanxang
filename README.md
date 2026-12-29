@@ -18,7 +18,7 @@
 
 Lanxang is a self-hosted monitor for homelabs. It finds every machine on your LAN, maps how they're cabled together, watches your Docker containers and Proxmox guests, and tells you when something new shows up or something important goes quiet. Ask it questions in plain language and it answers from what it actually sees, and let it sum up each batch of alerts in plain English, using a local AI model if you like.
 
-It never changes anything on its own. Restarting a container or a VM is only ever *suggested*, and every action asks you first.
+It never changes anything on its own. Restarting a container or a VM, or installing updates on a machine you chose to include, is only ever *suggested*, and every action asks you first.
 
 <p align="center">
   <picture>
@@ -39,7 +39,7 @@ It never changes anything on its own. Restarting a container or a VM is only eve
 - **Network and cabling map**: a wired view from the internet down to every switch port, read over SNMP and (optionally) your UniFi console, with your patch panels added by hand. Servers report their own network ports, so each cable is labelled at both ends (`pve1 eno2 ↔ core-switch 14`), and each server gets a back panel you can arrange in the page. The map fits your screen, zooms, and exports as SVG.
 - **Containers and VMs**: Docker containers, Proxmox and libvirt guests: what's running, what's unhealthy, and restart/stop/resize when you approve it.
 - **Alerts where you already look**: ntfy, Discord, Slack, email, any webhook, Signal, or 100+ more services through Apprise. Mark a routine one as **expected** with a reason, and it goes quiet for up to 90 days while the AI assistant knows why.
-- **Update status**: which Linux machines (apt or dnf) and Home Assistant have updates or security fixes waiting, when each last updated, and which need a restart. Read over SSH by one small read-only script; nothing is ever installed for you.
+- **Update status**: which Linux machines (apt or dnf) and Home Assistant have updates or security fixes waiting, when each last updated, and which need a restart. Read over SSH by one small read-only script. If you turn it on for a machine, you can also install its updates from the page: Lanxang shows what will happen and waits for your approval each time.
 - **Security posture**: what reaches the internet and what the internet can reach, new sign-in locations, and whether your torrent client is still behind its VPN.
 - **Security analyst** (optional): related alerts arrive as one short brief with a verdict - fine, worth a look, or act today - and the daily summary says whether anything needs you. Setup suggests a model that fits your GPU. Every alert title is still listed under it, and if the model is slow or names anything that isn't in your alerts, the alerts go out as before.
 - **Chat with your homelab**: "why did Jellyfin stop transcoding?" gets answered from live logs, status and your own notes, using Ollama on your hardware or Claude.

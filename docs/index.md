@@ -11,8 +11,8 @@ quiet. An AI model is optional: run one locally with Ollama to ask questions in 
 batch of alerts as one short brief.
 
 !!! quote "Watch everything. Change nothing without asking."
-    Lanxang observes and explains. Restarting a container or a VM is only ever suggested, and every action asks you
-    first. There is no autonomous mode and no bypass flag.
+    Lanxang observes and explains. Restarting a container or a VM, or installing updates on a machine you turned that on
+    for, is only ever suggested, and every action asks you first. There is no autonomous mode and no bypass flag.
 
 ## What Lanxang does
 

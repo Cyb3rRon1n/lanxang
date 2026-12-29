@@ -26,8 +26,7 @@ def test_load_config_reads_lanxang_yaml(isolated_cwd):
     config = load_config()
 
     assert config.name == "homelab"
-    assert config.discovery.hardware is False
-    assert config.discovery.storage is True
+    assert not hasattr(config, "discovery")                  # a setting that did nothing, gone in 2.3: old files still load
     assert config.intelligence.provider == "ollama"
     assert config.intelligence.model == "llama3.1"
 

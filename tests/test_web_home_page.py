@@ -476,3 +476,26 @@ def test_speed_and_busiest_device_cards():
     assert _speed_card(None, now) == "" and _speed_card({}, now) == ""
     card = _traffic_card([("NAS", 2.7e9), ("Desk PC", 9e8)])
     assert "NAS" in card and "2.7 GB" in card and "900.0 MB" in card and _traffic_card([]) == ""
+
+
+def test_day_states_split_at_midnight_in_quarter_hour_zones():
+    from lanxang.config.models import DisplayConfig
+    from lanxang.web.home_page import day_states
+    kathmandu = DisplayConfig(time_zone="Asia/Kathmandu")                       # UTC+5:45: midnight is 18:15 UTC
+    now = datetime(2026, 11, 19, 20, 0)
+    before, after = datetime(2026, 11, 19, 18, 14, 59), datetime(2026, 11, 19, 18, 15)
+    assert day_states([[(before, True)]], 1, now, display=kathmandu)[-2:] == ["ok", "none"]
+    assert day_states([[(after, True)]], 1, now, display=kathmandu)[-2:] == ["none", "ok"]
+
+
+def test_home_uses_the_feeds_the_last_scan_read(monkeypatch):
+    from datetime import timedelta
+    from lanxang.discovery import host_health
+    now, urls, asked = datetime(2026, 11, 19, 12), {"raid": "http://192.0.2.1/status.json"}, []
+    monkeypatch.setattr(host_health, "read_feeds", lambda u: asked.append(u) or {"raid": {"state": "live"}})
+    saved = {"detail": {"feeds": {"raid": {"state": "ok"}, "removed": {"state": "ok"}}}, "updated_at": now - timedelta(minutes=9)}
+    assert host_health.saved_feeds(saved, urls, now) == {"raid": {"state": "ok"}} and not asked
+    old = {**saved, "updated_at": now - timedelta(hours=2)}                    # the scan stopped: ask the feed itself
+    for status in (old, None, {"detail": {"issues": []}, "updated_at": now}):
+        assert host_health.saved_feeds(status, urls, now) == {"raid": {"state": "live"}}
+    assert len(asked) == 3
