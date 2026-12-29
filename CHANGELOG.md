@@ -5,6 +5,8 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.3.0 - 2026-12-29
+
 ### Changed
 
 - Alerts: what needs you comes first. Each alert shows **Investigate** and **Acknowledge**; muting, "This is expected",
