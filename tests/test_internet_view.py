@@ -249,7 +249,7 @@ def test_posture_page_has_internet_box():
     assert "What the internet sees" in html and "Shodan's last scan, not a live test" in html
 
 
-def test_setup_card_turns_it_on_with_expected_ports(isolated_cwd, monkeypatch):
+def test_setup_card_turns_it_on_with_expected_ports(isolated_cwd, temp_db, monkeypatch):
     from lanxang.config import local
     from lanxang.web import settings_page
 
