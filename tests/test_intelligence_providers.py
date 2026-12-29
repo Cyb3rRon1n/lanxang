@@ -580,7 +580,7 @@ class TestOllamaProvider:
 
             OllamaProvider(model="llama3.1").analyze(SAMPLE_CONTEXT)
 
-            _, kwargs = mock_post.call_args
+            _, kwargs = mock_post.call_args_list[0]
             assert kwargs["json"]["options"] == {"num_predict": MAX_REPLY_TOKENS}
             assert "hit the 2048-token limit" in caplog.text
 

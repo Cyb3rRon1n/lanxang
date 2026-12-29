@@ -116,14 +116,14 @@ class OllamaProvider(AIProvider):
 
         return chat_reply_from_dict(data)
 
-    def structured(self, system, payload, schema, timeout=None):
+    def structured(self, system, payload, schema, timeout=None, max_tokens=None):
 
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": json.dumps(payload)}
         ]
 
-        return self._parse(self._request(messages, schema, None, timeout=timeout))
+        return self._parse(self._request(messages, schema, None, timeout=timeout, max_tokens=max_tokens))
 
     def _run_loop(self, messages, tools, schema, fallback=False, keep_draft=False):
         """
@@ -227,15 +227,25 @@ class OllamaProvider(AIProvider):
         ], PICK_ACTION_SCHEMA, None))
         return {"text": draft, "action": picked.get("action"), "plan": picked.get("plan")}
 
-    def _request(self, messages, schema, ollama_tools, timeout=None):
+    def _unload(self):
+        """Have Ollama drop the model, so the next request loads a fresh copy. After a graphics driver fault a loaded
+        model can keep answering with endless nonsense, and regular requests keep it loaded for good."""
+
+        try:
+            requests.post(f"{self.host}/api/generate", json={"model": self.model, "keep_alive": 0}, timeout=10)
+        except requests.exceptions.RequestException as error:
+            logger.warning("Couldn't ask Ollama to reload %s: %s", self.model, error)
+
+    def _request(self, messages, schema, ollama_tools, timeout=None, max_tokens=None):
 
         timeout = timeout or self.timeout
+        max_tokens = max_tokens or MAX_REPLY_TOKENS
 
         payload = {
             "model": self.model,
             "stream": False,
             "messages": messages,
-            "options": {"num_predict": MAX_REPLY_TOKENS}
+            "options": {"num_predict": max_tokens}
         }
 
         if schema:
@@ -262,6 +272,7 @@ class OllamaProvider(AIProvider):
                 "Is Ollama running?"
             ) from error
         except requests.exceptions.Timeout as error:
+            self._unload()
             raise AIProviderError(
                 f"Ollama request timed out after {timeout}s."
             ) from error
@@ -273,7 +284,8 @@ class OllamaProvider(AIProvider):
         logger.debug("Ollama request to %s took %.2fs", self.host, time.monotonic() - started)
         data = response.json()
         if data.get("done_reason") == "length":
-            logger.warning("Ollama reply from %s hit the %d-token limit and was cut off", self.model, MAX_REPLY_TOKENS)
+            logger.warning("Ollama reply from %s hit the %d-token limit and was cut off", self.model, max_tokens)
+            self._unload()
 
         return data.get("message", {})
 
@@ -290,5 +302,5 @@ class OllamaProvider(AIProvider):
             return json.loads(text)
         except json.JSONDecodeError as error:
             raise AIProviderError(
-                f"Ollama response was not valid JSON: {error}"
+                f"Ollama response was not valid JSON (cut off, or the model is repeating itself): {error}"
             ) from error

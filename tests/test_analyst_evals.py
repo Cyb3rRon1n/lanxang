@@ -100,7 +100,7 @@ class Canned(AIProvider):
     def analyze(self, context, tools=None):
         raise NotImplementedError
 
-    def structured(self, system, payload, schema, timeout=None):
+    def structured(self, system, payload, schema, timeout=None, max_tokens=None):
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer

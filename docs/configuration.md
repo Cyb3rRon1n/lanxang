@@ -561,7 +561,7 @@ Home Assistant, read with every `lanxang scan` (and `lanxang ha check`) through 
 
 The long-lived access token (Home Assistant: your profile → Security → Long-lived access tokens) is the
 `LANXANG_HA_TOKEN` secret. Home shows a *Smart home* tile and card: devices that dropped out, low batteries and
-updates waiting. TVs, media players, remotes and phones are left out of "dropped out" - they go unavailable
+updates waiting. TVs, media players and remotes (with everything an integration adds to them) and phones are left out of "dropped out" - they go unavailable
 whenever they're switched off. Alerts: Home Assistant not answering (two checks in a row), a device dropping out,
 a low battery - once each, and once when it's fine again. Updates are listed to watch, never messaged.
 

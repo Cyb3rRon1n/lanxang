@@ -91,6 +91,13 @@ def analyze(
 
     settings = load_config()
 
+    from lanxang.alerts.outbox import batching
+    from lanxang.intelligence import health
+
+    if batching() and health.wait("checkup"):      # the scan loop asks on every pass until it worked once that day
+
+        raise typer.Exit(code=1)
+
     try:
 
         provider = get_provider(settings.intelligence)
@@ -101,7 +108,13 @@ def analyze(
 
         result = analyzer.analyze(environment, tools)
 
+        health.record(job="checkup")
+
     except AIProviderError as error:
+
+        if settings.intelligence.provider != "none":
+
+            health.record(str(error), job="checkup")
 
         if json_output:
 

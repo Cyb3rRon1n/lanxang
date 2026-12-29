@@ -65,7 +65,7 @@ class AnthropicProvider(AIProvider):
 
         return chat_reply_from_dict(data)
 
-    def structured(self, system, payload, schema, timeout=None):
+    def structured(self, system, payload, schema, timeout=None, max_tokens=None):
 
         messages = [{"role": "user", "content": json.dumps(payload)}]
 

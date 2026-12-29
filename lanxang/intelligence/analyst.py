@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 MAX_TEXT = 200                                       # characters per headline, line and next step
 TIMEOUT = 60                                         # seconds; a slow model must not hold alerts back for long
+MAX_TOKENS = 400                                     # a full brief is about 250; a model stuck in a loop stops here
 VERDICTS = {"fine": "✅", "watch": "👀", "act": "⚠️"}
 
 BRIEF_SCHEMA = {
@@ -149,7 +150,7 @@ def attempt(settings, known_facts, provider=None):
         if provider is None:
             from lanxang.intelligence.providers import get_provider
             provider = get_provider(settings.intelligence)
-        data = provider.structured(PROMPT, known_facts, BRIEF_SCHEMA, timeout=TIMEOUT)
+        data = provider.structured(PROMPT, known_facts, BRIEF_SCHEMA, timeout=TIMEOUT, max_tokens=MAX_TOKENS)
         if not isinstance(data["lines"], list):
             raise TypeError("lines is not a list")
         result = Brief(data["verdict"], str(data["headline"]).strip()[:MAX_TEXT],
@@ -168,7 +169,10 @@ def attempt(settings, known_facts, provider=None):
 def brief(settings, known_facts, provider=None):
     """A Brief, or None when anything goes wrong (the caller then sends the raw messages)."""
 
+    from lanxang.intelligence import health
+
     result, problem = attempt(settings, known_facts, provider)
+    health.record("" if problem.startswith("ungrounded: ") else problem)     # it answered: the check did its job
     if problem:
         logger.warning("Analyst brief from %s dropped: %s", settings.intelligence.model, problem)
         return None
