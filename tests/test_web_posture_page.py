@@ -10,9 +10,9 @@ def test_nav_has_four_sections_and_marks_active():
 
 
 def test_tabs_render_with_current_marked():
-    html = render_page("Triage", "", active="devices",
-                       tabs=[("/devices", "Devices", False), ("/triage", "Triage", True)])
-    assert 'class="tabs"' in html and ">Triage<" in html
+    html = render_page("Coverage", "", active="devices",
+                       tabs=[("/devices", "Devices", False), ("/coverage", "Coverage", True)])
+    assert 'class="tabs"' in html and ">Coverage<" in html
 
 
 def test_posture_page_shell():
@@ -56,7 +56,7 @@ def test_every_old_page_sits_under_one_top_tab():
                       ("updates", "/overview")):
         html = render_page("x", "", active=key)
         assert f'href="{href}" aria-current="page"' in html
-    assert len({page for pages in SECTIONS.values() for _, _, page in pages}) == 13
+    assert len({page for pages in SECTIONS.values() for _, _, page in pages}) == 12
 
 
 def test_docked_chat_shell_and_collapse_state():

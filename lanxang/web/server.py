@@ -34,7 +34,7 @@ from lanxang.intelligence.tools import build_tools
 from lanxang.web.chat_assets import starters_for
 from lanxang.web.chat_page import render_chat_page
 from lanxang.web.login_page import render_login_page, render_setup_page
-from lanxang.web.devices_pages import render_coverage_page, render_device_page, render_devices_page, render_triage_page
+from lanxang.web.devices_pages import render_coverage_page, render_device_page, render_devices_page
 from lanxang.web.hosts_page import build_history, render_hosts_summary
 from lanxang.access.store import AccessStore
 from lanxang.web.access_page import WINDOWS as ACCESS_WINDOWS, render_access_page
@@ -427,8 +427,23 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             failed=failed)
 
     def do_GET(self):
+        """Every page and API read: _get_page answers; anything it raises becomes one plain error page."""
 
         path = self.path.split("?", 1)[0]
+        try:
+            self._get_page(path)
+        except ConnectionError:                        # the browser went away: nobody to tell
+            self.close_connection = True
+        except Exception as error:
+            self.log_error("unhandled error in GET %s: %r", path, error)
+            if path.startswith("/api/"):
+                self._send(500, "application/json", json.dumps({"error": "internal error"}))
+            elif path == "/metrics":
+                self._send(500, "text/plain; charset=utf-8", "Internal error")
+            else:
+                self._send(500, "text/html; charset=utf-8", web_render.render_error_page())
+
+    def _get_page(self, path):
 
         if path == "/healthz":
             self._send(200, "text/plain; charset=utf-8", "ok")
@@ -561,55 +576,45 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
                                        evidence(posture_store.statuses()), load_config().posture.auth_middleware)
         elif path in ("/cabling", "/cabling.csv"):
             from lanxang.wiring.store import WiringStore, diff_snapshots
-            try:
-                rows = WiringStore().latest(2)
-                if path == "/cabling.csv":
-                    if not rows:
-                        self._send(404, "text/plain; charset=utf-8", "No wiring scan yet")
-                        return
-                    data = cabling_csv(rows[0]["snapshot"]).encode("utf-8")
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/csv; charset=utf-8")
-                    self.send_header("Content-Disposition", 'attachment; filename="cabling.csv"')
-                    self.send_header("Content-Length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
+            rows = WiringStore().latest(2)
+            if path == "/cabling.csv":
+                if not rows:
+                    self._send(404, "text/plain; charset=utf-8", "No wiring scan yet")
                     return
-                changes = diff_snapshots(rows[1]["snapshot"], rows[0]["snapshot"]) if len(rows) > 1 else []
-                from lanxang.wiring.cabling import load_cabling
-                wiring = load_config().wiring
-                # cabling.yaml is read on every view, so a faceplate/label edit shows without a rescan
-                from lanxang.wiring import layouts, suggest, traffic
-                body = render_cabling_page(rows[0] if rows else None, changes, wiring.enabled,
-                                           faceplates=load_cabling(wiring.cabling_file)["faceplates"],
-                                           suggested=suggest.current(),
-                                           history=traffic.history(WiringStore().engine), layouts=layouts.load(),
-                                           devices=InventoryStore().devices())
-            except Exception as error:
-                self.log_error("unhandled error in GET %s: %r", path, error)
-                self._send(500, "text/plain; charset=utf-8", "Internal error")
+                data = cabling_csv(rows[0]["snapshot"]).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="cabling.csv"')
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
                 return
+            changes = diff_snapshots(rows[1]["snapshot"], rows[0]["snapshot"]) if len(rows) > 1 else []
+            from lanxang.wiring.cabling import load_cabling
+            wiring = load_config().wiring
+            # cabling.yaml is read on every view, so a faceplate/label edit shows without a rescan
+            from lanxang.wiring import layouts, suggest, traffic
+            body = render_cabling_page(rows[0] if rows else None, changes, wiring.enabled,
+                                       faceplates=load_cabling(wiring.cabling_file)["faceplates"],
+                                       suggested=suggest.current(),
+                                       history=traffic.history(WiringStore().engine), layouts=layouts.load(),
+                                       devices=InventoryStore().devices())
         elif path == "/chat":
-            try:
-                prefill = ""
-                query_string = self.path.partition("?")[2]
-                params = parse_qs(query_string)
-                if "q" in params:
-                    prefill = params["q"][0][:2000]
-                else:
-                    match = re.search(r"(?:^|&)device=(\d+)", query_string)
-                    if match:
-                        device = InventoryStore().device(int(match.group(1)))
-                        if device:
-                            sources = ", ".join(sorted({sighting["source"] for sighting in device["sightings"]}))
-                            name = device["name"] or device["ip"] or f"device {device['id']}"
-                            prefill = (f"Tell me about {name} ({device['ip'] or 'no ip'}): it is {device['status']}, "
-                                       f"state {device['state']}, seen by {sources}. Anything wrong with it?")
-                body = render_chat_page(prefill)
-            except Exception as error:
-                self.log_error("unhandled error in GET %s: %r", path, error)
-                self._send(500, "text/plain; charset=utf-8", "Internal error")
-                return
+            prefill = ""
+            query_string = self.path.partition("?")[2]
+            params = parse_qs(query_string)
+            if "q" in params:
+                prefill = params["q"][0][:2000]
+            else:
+                match = re.search(r"(?:^|&)device=(\d+)", query_string)
+                if match:
+                    device = InventoryStore().device(int(match.group(1)))
+                    if device:
+                        sources = ", ".join(sorted({sighting["source"] for sighting in device["sightings"]}))
+                        name = device["name"] or device["ip"] or f"device {device['id']}"
+                        prefill = (f"Tell me about {name} ({device['ip'] or 'no ip'}): it is {device['status']}, "
+                                   f"state {device['state']}, seen by {sources}. Anything wrong with it?")
+            body = render_chat_page(prefill)
         elif path == "/api/summary":
             try:
                 posture = build_posture(PostureStore(), utcnow(), "24h")
@@ -619,66 +624,40 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             self._send(200, "application/json",
                        json.dumps(build_summary(query.latest_topology(), InventoryStore().devices(), posture)))
             return
-        elif path == "/triage":
-            try:
-                store = InventoryStore()
-                devices = store.devices()
-                body = render_triage_page(store.triage(devices), identify.gather(devices))
-            except Exception as error:
-                self.log_error("unhandled error in GET %s: %r", path, error)
-                self._send(500, "text/plain; charset=utf-8", "Internal error")
-                return
+        elif path == "/triage":                        # its own page until 2.3; Devices has the same list
+            self._redirect("/devices#attention")
+            return
         elif path == "/devices":
-            try:
-                devices = InventoryStore().devices()
-                body = render_devices_page(devices, identify.gather(devices))
-            except Exception as error:
-                self.log_error("unhandled error in GET %s: %r", path, error)
-                self._send(500, "text/plain; charset=utf-8", "Internal error")
-                return
+            devices = InventoryStore().devices()
+            body = render_devices_page(devices, identify.gather(devices))
         elif path == "/coverage":
+            from lanxang.web.home_page import home_display
             try:
-                from lanxang.web.home_page import home_display
-                try:
-                    wiring = load_config().wiring
-                    setup = {"snmp": wiring.enabled and bool(wiring.switches), "cabling": wiring.enabled}
-                except Exception as error:          # the to-do rows that need the config are left out
-                    self.log_error("coverage: config failed: %r", error)
-                    setup = None
-                body = render_coverage_page(InventoryStore().coverage(snapshot=_latest_wiring()), setup,
-                                            home_display(self._viewer_zone()))
-            except Exception as error:
-                self.log_error("unhandled error in GET %s: %r", path, error)
-                self._send(500, "text/plain; charset=utf-8", "Internal error")
-                return
+                wiring = load_config().wiring
+                setup = {"snmp": wiring.enabled and bool(wiring.switches), "cabling": wiring.enabled}
+            except Exception as error:          # the to-do rows that need the config are left out
+                self.log_error("coverage: config failed: %r", error)
+                setup = None
+            body = render_coverage_page(InventoryStore().coverage(snapshot=_latest_wiring()), setup,
+                                        home_display(self._viewer_zone()))
         elif DEVICE_PAGE.match(path):
             device_id = int(DEVICE_PAGE.match(path).group(1))
-            try:
-                devices = InventoryStore().devices()
-                device = next((d for d in devices if d["id"] == device_id), None)
-                if device is None:
-                    self._send(404, "text/plain; charset=utf-8", "Not found")
-                    return
-                ports = (((PostureStore().statuses().get("ports") or {}).get("detail") or {})
-                         .get("devices") or {}).get(str(device_id))
-                from lanxang.wiring import suggest
-                suggestion = next((s for s in suggest.current(devices) if s["device_id"] == device_id), None)
-                try:                    # the same suggested name, kind and clues the Devices list shows
-                    hint = identify.gather(devices).get(device_id) if device["state"] == "new" else None
-                except Exception:
-                    hint = None
-                body = render_device_page(device, devices, ports, _latest_wiring(), suggestion, hint)
-            except Exception as error:
-                self.log_error("unhandled error in GET %s: %r", path, error)
-                self._send(500, "text/plain; charset=utf-8", "Internal error")
+            devices = InventoryStore().devices()
+            device = next((d for d in devices if d["id"] == device_id), None)
+            if device is None:
+                self._send(404, "text/plain; charset=utf-8", "Not found")
                 return
+            ports = (((PostureStore().statuses().get("ports") or {}).get("detail") or {})
+                     .get("devices") or {}).get(str(device_id))
+            from lanxang.wiring import suggest
+            suggestion = next((s for s in suggest.current(devices) if s["device_id"] == device_id), None)
+            try:                    # the same suggested name, kind and clues the Devices list shows
+                hint = identify.gather(devices).get(device_id) if device["state"] == "new" else None
+            except Exception:
+                hint = None
+            body = render_device_page(device, devices, ports, _latest_wiring(), suggestion, hint)
         elif path.startswith("/api/"):
-            try:
-                result = api.handle("GET", self.path)
-            except Exception as error:
-                self.log_error("unhandled error in GET %s: %r", path, error)
-                self._send(500, "application/json", json.dumps({"error": "internal error"}))
-                return
+            result = api.handle("GET", self.path)
             if result is None:
                 self._send(404, "application/json", json.dumps({"error": "not found"}))
             else:

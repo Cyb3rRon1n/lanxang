@@ -14,7 +14,7 @@ from lanxang.web import render
 from lanxang.web.alerts_page import render_alerts_page
 from lanxang.web.chat_assets import CHAT_SCRIPT, starters_for
 from lanxang.web.chat_page import render_chat_page
-from lanxang.web.devices_pages import render_devices_page, render_triage_page
+from lanxang.web.devices_pages import render_devices_page
 from lanxang.web.hosts_page import render_hosts_summary
 
 from tests.test_web_chat_page import NODE_SETUP, SESSION_STUB
@@ -121,8 +121,6 @@ def test_device_buttons_ask_the_right_question_and_escape(monkeypatch):
     page = render_devices_page([new, quiet, device(4, "nas", state="known")], hints)
     assert "What is Bob&#x27;s &quot;TV&quot; &lt;b&gt;x&lt;/b&gt; (192.168.50.2, Acme)? Is it safe?" in page
     assert 'data-ask="Why did pixel go quiet?"' in page and "<b>x</b>" not in page
-    triage = render_triage_page({"new": [new], "quiet": [quiet]}, hints)
-    assert triage.count('class="ask-item"') == 2
     monkeypatch.setattr(render, "AI_ON", False)
     assert "ask-item\"" not in render_devices_page([new, quiet], hints)
 

@@ -54,7 +54,7 @@ def test_expected_rule_ends_and_the_problem_messages_again(temp_db):
     assert store.expected(later) == [] and store.listing(later)["muted"] == []
     assert store.allowed("lan:rogue_dhcp:192.0.2.9", None, later)
     page = render_alerts_page(store.listing(later), later)
-    assert "expected until" not in page and "expected:" not in page and "This is expected</summary>" in page
+    assert "expected until" not in page and "expected:" not in page and "This is expected</button>" in page
 
 
 def test_clean_reason():

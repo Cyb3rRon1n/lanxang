@@ -2,7 +2,7 @@
 from datetime import datetime
 
 from lanxang.web.cabling_page import render_cabling_page
-from lanxang.web.devices_pages import render_device_page, render_devices_page, render_triage_page
+from lanxang.web.devices_pages import render_device_page, render_devices_page
 from tests.test_web_cabling import _latest
 from tests.test_web_devices_pages import device
 
@@ -23,8 +23,8 @@ def test_device_page_header_shows_the_type_chip_and_the_suggestion_as_a_chip():
     assert 'Lanxang suggests: <span class="tchip" style="--c:var(--t-media)">' in html
 
 
-def test_triage_shows_lanxangs_guess_as_a_chip():
-    html = render_triage_page({"new": [device(2, "192.168.50.2")], "quiet": []},
+def test_the_attention_list_shows_lanxangs_guess_as_a_chip():
+    html = render_devices_page([device(2, "192.168.50.2")],
                               hints={2: {"kind": "iot", "clues": {"maker": "Example"}}})
     assert 'looks like <span class="tchip" style="--c:var(--t-home)">' in html
 

@@ -467,7 +467,7 @@ NAV = [("/", "Home", "home"), ("/alerts", "Alerts", "alerts"), ("/devices", "Net
 # the highlighted top tab follow from this table. Old addresses (/posture, /map, /history...) all still work.
 SECTIONS = {
     "alerts": [("/alerts", "Alerts", "alerts"), ("/history", "Activity", "history")],
-    "network": [("/devices", "Devices", "devices"), ("/triage", "Triage", "triage"), ("/coverage", "Coverage", "coverage"),
+    "network": [("/devices", "Devices", "devices"), ("/coverage", "Coverage", "coverage"),
                 ("/cabling", "Cabling", "cabling")],
     "servers": [("/overview", "Overview", "hosts"), ("/updates", "Updates", "updates"), ("/trends", "Trends", "trends"),
                 ("/uptime", "Uptime", "uptime")],
@@ -696,6 +696,16 @@ def ask_item(question, name):
         return ""
     return (f'<button type="button" class="ask-item" data-ask="{_esc(question)}" '
             f'aria-label="Ask Lanxang about {_esc(name)}" title="Ask Lanxang about this">Ask</button>')
+
+
+def render_error_page():
+    """What a page that failed shows. The reason is in the log: it may hold names or addresses."""
+
+    return render_page("Something went wrong", (
+        '<div class="card"><p>Lanxang couldn\'t build this page. Your devices and alerts are still being watched.</p>'
+        '<p class="muted">Try again in a minute. If it keeps happening, the reason is in the log: '
+        '<code>docker compose logs lanxang</code></p>'
+        '<p><a class="btn primary" href="">Try again</a> <a class="btn" href="/?home">Home</a></p></div>'), drawer=False)
 
 
 def investigate_link(facts, name):

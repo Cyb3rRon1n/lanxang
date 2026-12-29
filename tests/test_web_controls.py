@@ -81,8 +81,24 @@ def test_compact_controls_in_rows():
              "device_id": 1, "opened_at": NOW, "acked_at": None, "resolved_at": None, "kind": "problem"}
     page = render_alerts_page({"open": [alert], "watch": [], "resolved": [], "muted": []}, NOW)
     acts = page.split('<div class="acts">')[1].split("</div>")[0]
-    assert 'class="btn primary sm"' in acts and '<button class="sm" data-post="/api/alerts/3/ack"' in acts
-    assert '<select class="sm"' in acts and '<button class="sm" data-post="/api/alerts/3/mute"' in acts
+    assert acts.count('class="btn primary sm"') == 1 and 'data-post="/api/alerts/3/ack"' in acts
+    assert "mute" not in acts and 'aria-expanded="false" aria-controls="more-3"' in acts          # the rest is one click away
+    more = page.split('<div class="opts" id="more-3" hidden>')[1].split("</li>")[0]
+    assert '<select class="sm"' in more and '<button class="sm" data-post="/api/alerts/3/mute"' in more
+    assert 'data-expect="/api/alerts/3/expect"' in more
+    assert ".alerts .opts[hidden] { display:none; }" in page      # its display:grid would show it all the time
+
+
+def test_alerts_come_before_the_settings_and_a_pause_stays_on_top():
+    from datetime import timedelta
+    from lanxang.web.alerts_page import render_alerts_page
+    alert = {"id": 3, "title": "Printer is offline", "detail": "", "href": "", "source": "homeassistant",
+             "device_id": None, "opened_at": NOW, "acked_at": None, "resolved_at": None, "kind": "problem"}
+    listing = {"open": [alert], "watch": [], "resolved": [], "muted": []}
+    page = render_alerts_page(listing, NOW)
+    assert page.index("<b>Printer is offline") < page.index("Pause alerts") and "Home Assistant ·" in page
+    page = render_alerts_page({**listing, "paused_until": NOW + timedelta(hours=1)}, NOW)
+    assert page.index("Alerts are paused until") < page.index("<b>Printer is offline") and "Pause alerts" not in page
 
 
 def test_chips_stay_pills():
