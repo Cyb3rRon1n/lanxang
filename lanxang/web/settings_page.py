@@ -1093,6 +1093,17 @@ def _update_rights(action, body):
     return 200, {"ok": True, "message": f"{message} Saved."}
 
 
+def _ai_failing_html(config):
+
+    from lanxang.intelligence import health
+
+    failing = health.failing() if config.intelligence.provider != "none" else None
+    if not failing:
+        return ""
+    return (f'<p role="status" style="color:var(--warn-text)"><b>The model isn\'t giving usable answers</b> - {failing[0]} tries in a row '
+            f'failed. Alerts still arrive, without a summary. Last problem: {_esc(failing[1])}</p>')
+
+
 def _ai_told_html(config):
     """
     Read-only "What the AI is told": the exact instructions and tool list the models get, so
@@ -1157,7 +1168,7 @@ def render_settings_page():
             + (_updates_buttons(config) if card == "updates" else "")
             + f'<button data-act="test">{"Send test" if card in ("signal", "ntfy", "webhooks", "email") else "Test"}</button>'
             '<button class="primary" data-act="save">Save</button></div></form>'
-            + (advisor_page.panel_html(config) + _ai_told_html(config) if card == "ai" else "") + '</div></details></section>')
+            + (_ai_failing_html(config) + advisor_page.panel_html(config) + _ai_told_html(config) if card == "ai" else "") + '</div></details></section>')
     groups = "".join(f'<h2 class="group">{_esc(name)}</h2><div class="setup">' + "".join(cards[c] for c in members) + "</div>"
                      for name, members in GROUPS)
 

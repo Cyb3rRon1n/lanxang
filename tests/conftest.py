@@ -27,7 +27,7 @@ def isolated_cwd(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def temp_db(tmp_path, monkeypatch, own_outbox):
+def temp_db(tmp_path, monkeypatch, own_db):
     """
     Point KnowledgeStore/KnowledgeQueries at a throwaway SQLite file
     instead of the committed inventory/lanxang.db.
@@ -62,10 +62,13 @@ def temp_db(tmp_path, monkeypatch, own_outbox):
 
 
 @pytest.fixture(autouse=True)
-def own_outbox(tmp_path, monkeypatch):
-    """An alert that can't be delivered is kept in the outbox; a test's never lands in the real database."""
+def own_db(tmp_path, monkeypatch):
+    """What the code records on the side (an undelivered alert, how the AI model is doing) never lands in the
+    developer's real database, in tests that don't ask for temp_db."""
 
-    monkeypatch.setattr(outbox_module, "engine", create_engine(f"sqlite:///{tmp_path / 'outbox.db'}"))
+    engine = create_engine(f"sqlite:///{tmp_path / 'side.db'}")
+    for module in (outbox_module, posture_store_module, alerts_module):
+        monkeypatch.setattr(module, "engine", engine)
 
 
 @pytest.fixture(autouse=True)

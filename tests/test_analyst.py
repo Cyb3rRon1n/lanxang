@@ -26,7 +26,7 @@ class Answer(AIProvider):
     def analyze(self, context, tools=None):
         raise NotImplementedError
 
-    def structured(self, system, payload, schema, timeout=None):
+    def structured(self, system, payload, schema, timeout=None, max_tokens=None):
         self.calls.append((system, payload, schema, timeout))
         if self.error:
             raise self.error

@@ -5,7 +5,8 @@ Servers > Updates (lanxang.updates.jobs).
 
   offline   a device whose sensors, cameras, locks, switches, lights... (WATCHED) are all "unavailable" for at
             least homeassistant.offline_hours. TVs, media players, remotes, phones and buttons are left out:
-            they go unavailable whenever they're switched off.
+            they go unavailable whenever they're switched off - and so do the switches and sensors an
+            integration adds to them, so a device with a media player or remote (PLAYERS) is skipped whole.
   battery   a battery sensor at homeassistant.battery_percent or lower, or a battery-low binary sensor that's on.
   updates   HA's own update entities that are on - listed to watch, never messaged; can_install when HA can
             install it (add-ons, Core, OS, HACS - not device firmware that only reports a version).
@@ -23,8 +24,9 @@ from lanxang.alerts import Text
 TOKEN_ENV = "LANXANG_HA_TOKEN"
 WATCHED = ("sensor", "binary_sensor", "camera", "lock", "climate", "alarm_control_panel", "cover", "switch",
            "light", "fan", "vacuum", "water_heater", "siren", "valve", "humidifier", "lawn_mower")
-# one template call: each watched or battery entity's device name (HA's REST API has no device list)
-DEVICES_TEMPLATE = ("{% set ns = namespace(r={}) %}{% for s in states if s.domain in " + json.dumps(list(WATCHED))
+PLAYERS = ("media_player", "remote")
+# one template call: each watched, player or battery entity's device name (HA's REST API has no device list)
+DEVICES_TEMPLATE = ("{% set ns = namespace(r={}) %}{% for s in states if s.domain in " + json.dumps([*WATCHED, *PLAYERS])
                     + " %}{% set ns.r = dict(ns.r, **{s.entity_id: device_attr(s.entity_id, 'name_by_user') or "
                     "device_attr(s.entity_id, 'name') or ''}) %}{% endfor %}{{ ns.r | tojson }}")
 
@@ -62,9 +64,11 @@ def summarize(states, devices, config, now):
     from /api/states and the entity -> device name map."""
 
     groups = {}
+    players = {devices[e["entity_id"]] for e in states
+               if e["entity_id"].split(".")[0] in PLAYERS and devices.get(e["entity_id"])}
     for entity in states:
         domain = entity["entity_id"].split(".")[0]
-        if domain not in WATCHED:
+        if domain not in WATCHED or devices.get(entity["entity_id"]) in players:
             continue
         attributes = entity.get("attributes") or {}
         name = devices.get(entity["entity_id"]) or attributes.get("friendly_name") or entity["entity_id"]

@@ -13,7 +13,7 @@ from lanxang.web.render import _esc, ask_item, empty_state, investigate_link, re
 from lanxang.clock import utcnow
 
 SOURCES = {"lan": "LAN watch", "host": "Host health", "certs": "Certificates", "wiring": "Cabling",
-           "ports": "Open ports", "devices": "Devices", "vpn": "VPN"}
+           "ports": "Open ports", "devices": "Devices", "vpn": "VPN", "ai": "AI assistant"}
 
 STYLE = """<style>
 .alerts h2 { margin-top:1.4rem; }

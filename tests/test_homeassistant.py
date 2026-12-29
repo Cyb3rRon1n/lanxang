@@ -40,6 +40,16 @@ def test_offline_devices_batteries_and_updates():
                                  "installed": "2026.10.3", "latest": "2026.11.2", "can_install": False, "backup": False}]
 
 
+def test_a_switched_off_tv_is_not_offline_whatever_an_integration_adds_to_it():
+    tv = [_entity("media_player.den_tv", "off"), _entity("switch.den_tv_autoplay", "unavailable"),
+          _entity("sensor.den_tv_app", "unavailable")]
+    names = {e["entity_id"]: "Den TV" for e in tv}
+    assert ha.summarize(tv, names, HomeAssistantConfig(), NOW)["offline"] == []
+    assert '"media_player"' in ha.DEVICES_TEMPLATE and '"remote"' in ha.DEVICES_TEMPLATE      # or their device is unknown
+    del names["switch.den_tv_autoplay"], names["sensor.den_tv_app"]                           # not the TV's: still watched
+    assert len(ha.summarize(tv, names, HomeAssistantConfig(), NOW)["offline"]) == 2
+
+
 class Reply:
     def __init__(self, data, status=200):
         self.data, self.status_code = data, status

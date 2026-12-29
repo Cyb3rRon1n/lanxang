@@ -7,6 +7,12 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ### Fixed
 
+- Home Assistant: a TV or speaker that is switched off no longer raises "offline in Home Assistant". Integrations such
+  as Music Assistant add switches to every player, and those counted as a lost device.
+- A local AI model that got stuck writing nonsense stayed stuck: Lanxang asked it again on every pass, which kept the
+  damaged copy loaded. It now has Ollama reload the model after a cut-off or timed-out answer, stops a runaway alert
+  summary early, and waits 6 hours before retrying a failed daily check-up.
+- When the AI model fails three times in a row, the Alerts page and its Setup card say so.
 - An alert that no channel would take (ntfy down, no internet for a moment) is kept and sent later, marked with the
   time it is from. Most checks alert once per problem, so until now such a message was lost without a trace.
 - Updates: the page and the background job can no longer send the same install twice, and an install whose request
