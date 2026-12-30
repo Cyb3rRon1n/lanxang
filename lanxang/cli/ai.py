@@ -12,10 +12,22 @@ from lanxang.knowledge.store import KnowledgeStore
 from lanxang.core.application import application
 from lanxang.intelligence.agent import LanxangAgent
 from lanxang.intelligence.analyzer import LanxangAnalyzer
+from lanxang.intelligence.checkup import check_up
 from lanxang.intelligence.providers import AIProviderError, get_provider
 from lanxang.intelligence.tools import build_tools
 
 from lanxang.cli.app import app, console
+
+
+def _open_alerts():
+
+    from lanxang.alerts import AlertStore
+    from lanxang.clock import utcnow
+
+    try:
+        return AlertStore().listing(utcnow())["open"]
+    except Exception:                       # the check-up still has the rest to go on
+        return []
 
 
 @app.command()
@@ -102,11 +114,13 @@ def analyze(
 
         provider = get_provider(settings.intelligence)
 
-        analyzer = LanxangAnalyzer(provider)
+        if settings.intelligence.provider == "ollama":      # a small local model can't take the whole snapshot
 
-        tools = build_tools(settings)
+            result = check_up(provider, environment, _open_alerts())
 
-        result = analyzer.analyze(environment, tools)
+        else:
+
+            result = LanxangAnalyzer(provider).analyze(environment, build_tools(settings))
 
         health.record(job="checkup")
 

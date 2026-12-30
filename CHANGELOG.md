@@ -5,6 +5,15 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.3.2 - 2026-12-29
+
+### Fixed
+
+- The daily AI check-up works again on a small local model (Ollama). It sent the whole environment and every tool, several
+  times over, and could run into the time limit every day. It is now one short request that takes seconds. Lanxang itself
+  decides what counts as a problem (open alerts, pools and disks that report trouble, storage 85% full or more) and the
+  model explains the first three. Claude (`provider: anthropic`) still gets everything.
+
 ## 2.3.1 - 2026-12-29
 
 ### Changed
