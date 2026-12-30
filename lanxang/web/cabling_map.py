@@ -85,8 +85,16 @@ def _facts(node, names, into):
     return [text for text in out if text]
 
 
+def _ends(link):
+    """'Port 4 \u21c4 eno1 \u00b7 1G' and the patch panel port, for one real cable: what to look for when plugging it in."""
+
+    ends = " \u21c4 ".join(filter(None, [link["a_port"], link["b_port"]]))
+    state = "down" if not link["up"] else speed_text(link["speed"]) + (" standby" if link.get("standby") else "")
+    return " \u00b7 ".join(filter(None, [ends, state, link.get("patch"), link.get("lag")]))
+
+
 def drawing(snapshot, ports=None, drives=None):
-    """{"nodes", "cables", "usual"}. ports: {node id: (in use, all)} for boxes whose ports Lanxang reads; drives: {server
+    """{"nodes", "cables", "links", "usual"}: cables has one line per pair of boxes, links every real cable. ports: {node id: (in use, all)} for boxes whose ports Lanxang reads; drives: {server
     name in lower case: link to its drives}."""
 
     usual = usual_speed(snapshot["links"])
@@ -106,6 +114,7 @@ def drawing(snapshot, ports=None, drives=None):
                       "group": node.get("group") or "other", **box_style(node), "count": count or "",
                       "says": _says(node, out_of.get(node["id"]), (ports or {}).get(node["id"]), powered),
                       "facts": _facts(node, names, links), "device_id": node.get("device_id"),
+                      "ends": [_ends(link) for link in links],
                       "behind": len(node["behind"]), "drives": (drives or {}).get(node["name"].lower())})
     for ap in snapshot.get("wireless") or []:
         node = {"kind": "ap", "type": "Wi-Fi access point", "group": "network", "behind": [], **ap}
@@ -113,9 +122,14 @@ def drawing(snapshot, ports=None, drives=None):
         nodes.append({"id": ap["id"], "name": ap["name"], "type": node["type"], "group": "network", **box_style(node),
                       "count": ap.get("wifi") or "", "says": _says(node, None, None, False),
                       "facts": [*_facts(node, names, []), f'joined over Wi-Fi to {names.get(ap["parent"], "another access point")}'],
-                      "device_id": None, "behind": 0, "drives": None})
+                      "device_id": None, "ends": [], "behind": 0, "drives": None})
 
-    return {"nodes": nodes, "cables": cables(snapshot, usual), "usual": usual}
+    lines = cables(snapshot, usual)
+    links = [{"a": link["a"], "b": link["b"], "a_port": link["a_port"], "b_port": link["b_port"], "text": _ends(link),
+              "speed": link["speed"], "load": link.get("load") or 0, "down": not link["up"],
+              "standby": bool(link.get("standby")), "wireless": False} for link in snapshot["links"]]
+
+    return {"nodes": nodes, "cables": lines, "links": links + [line for line in lines if line["wireless"]], "usual": usual}
 
 
 def tree(drawn):
@@ -138,10 +152,11 @@ def tree(drawn):
             short = "Wi-Fi" if cable["wireless"] else cable["short"]
             state = " bad" if cable["down"] or cable["load"] >= traffic.HOT else " busy" if cable["load"] >= traffic.BUSY else ""
             marks = (f'<span class="v s-only{state}">{_esc(short)}</span>' if short else "") \
-                + f'<span class="v d-only{state}">{_esc(cable["text"])}</span>'
+                + f'<span class="v d-only{"" if cable["wireless"] else " said"}{state}">{_esc(cable["text"])}</span>'
         inside = "".join(item(below["b"], below) for below in children.get(node_id, []))
         return (f'<li><button type="button" data-node="{_esc(node_id)}">{type_icon(node)}<span class="who">{_esc(node["name"])}{count}'
-                f'<small class="d-only">{_esc(node["says"])}</small></span>{marks}</button>'
+                f'<small class="d-only">{_esc(node["says"])}</small>'
+                + "".join(f'<small class="p-only">{_esc(text)}</small>' for text in node["ends"]) + f'</span>{marks}</button>'
                 + (f"<ul>{inside}</ul>" if inside else "") + "</li>")
 
     roots = [node_id for node_id in nodes if node_id not in has_parent]
@@ -153,6 +168,7 @@ def key(drawn):
 
     lines = drawn["cables"]
     said = [f'<span class="s-only">Cables are {speed_text(drawn["usual"])} unless marked.</span>' if drawn["usual"] else "",
+            '<span class="p-only drawn">Filled = plugged in, empty = free, dashed square = SFP.</span>',
             '<span class="d-only">Dotted = spare cable.</span>' if any(c["spare"] for c in lines) else "",
             "Dashed = Wi-Fi." if any(c["wireless"] for c in lines) else "",
             '<span class="s-only">Number = devices on that Wi-Fi.</span>' if any(n["count"] for n in drawn["nodes"]) else "",

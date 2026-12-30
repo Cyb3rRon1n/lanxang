@@ -58,7 +58,7 @@ def test_setup_command_carries_both_keys_quoted():
 
     command = apply.setup_command(READ, WRITE)
 
-    assert command.startswith("curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.7.0/tools/"
+    assert command.startswith("curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.8.0/tools/"
                               "lanxang-updates-setup.sh | sudo sh -s -- ")
     assert f"--read-key '{READ}'" in command and f"--apply-key '{WRITE}'" in command
     assert "--apply-key" not in apply.setup_command(READ)

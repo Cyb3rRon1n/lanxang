@@ -20,7 +20,7 @@ from lanxang.web.icons import icon
 from lanxang.web.render import _esc, plural, render_page
 from lanxang.wiring import traffic
 from lanxang.wiring.build import IDLE
-from lanxang.wiring.faceplate import physical_layout, with_late
+from lanxang.wiring.faceplate import physical_layout, short_labels, with_late
 from lanxang.wiring.layouts import default_rows
 from lanxang.wiring.health import where
 from lanxang.clock import utcnow
@@ -58,7 +58,7 @@ CABLING_STYLE = """
 .map-head { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:0 0 10px; }
 .map-head .when { font-size:.8125rem; color:var(--muted); }
 .map-key { margin:8px 0; font-size:.8125rem; color:var(--muted); } .map-key .ic { width:14px; height:14px; margin-right:5px; vertical-align:-2px; }
-#diagram[data-look="simple"] .d-only, #diagram[data-look="detailed"] .s-only { display:none; }
+#diagram[data-look="simple"] .d-only, #diagram:not([data-look="simple"]) .s-only, #diagram:not([data-look="ports"]) .p-only { display:none; }
 .map-info { margin:10px 0 0; font-size:.875rem; line-height:1.6; color:var(--muted); overflow-wrap:anywhere; } .map-info b { color:var(--text); }
 #diagram .map-info button { display:inline; width:auto; font:inherit; padding:0; min-height:0; margin:0; border:0; background:none; color:var(--link, var(--accent)); text-decoration:underline; cursor:pointer; }
 .map-tree { display:none; } .map-tree, .map-tree ul { list-style:none; margin:0; padding:0; }
@@ -69,9 +69,10 @@ CABLING_STYLE = """
 .map-tree .n { margin-left:6px; color:var(--muted); font-size:.75rem; } .map-tree small { display:block; color:var(--muted); font-size:.75rem; line-height:1.3; }
 .map-tree .v { color:var(--muted); font-size:.75rem; white-space:nowrap; } .map-tree .v.bad { color:var(--bad-text); } .map-tree .v.busy { color:var(--warn-text); }
 .map-tree .map-info { margin:0 0 6px 26px; font-size:.8125rem; }
-#diagram[data-look="simple"] .map-tree small.d-only { display:none; }
+#diagram[data-look="simple"] .map-tree small.d-only, #diagram:not([data-look="ports"]) .map-tree small.p-only { display:none; }
+.map-tree small.p-only { color:var(--text); } #diagram[data-look="ports"] .map-tree .v.said { display:none; }   /* the cable's line says it */
 @media (max-width:600px) { .map-tree { display:block; border:1px solid var(--line); border-radius:10px; background:var(--surface); padding:6px 8px; }
-  .cab-head .cab-sum { order:1; width:100%; }
+  .cab-head .cab-sum { order:1; width:100%; } #diagram .map-key .drawn { display:none; }
   #diagram .frame, #wiring-export, #diagram .type-legend { display:none; } }
 .fp-wrap { overflow-x:auto; padding:8px 0 14px; }
 .fp { --pw:62px; --ph:44px; position:relative; }
@@ -147,6 +148,10 @@ DIAGRAM_SCRIPT = r"""
     + ".nm{fill:var(--text);font:500 12px Lexend,system-ui,sans-serif}.b{font-weight:600}.sub{fill:var(--muted);font:400 11px Lexend,system-ui,sans-serif}"
     + ".dim{opacity:.18}.edge{fill:none;stroke:var(--line2);stroke-width:1.5}.d.edge{stroke-width:2}"
     + ".d.s100{stroke:var(--muted)}.d.s1g{stroke:var(--blue)}.d.s25{stroke:var(--teal)}.d.s10g{stroke:var(--purple)}"
+    + ".fc{fill:var(--surface2);stroke:var(--line2)}.fc.up{stroke:none;fill:var(--muted)}.fc.up.s1g{fill:var(--blue)}.fc.up.s25{fill:var(--teal)}"
+    + ".fc.up.s10g{fill:var(--purple)}.fc.used{stroke:var(--text);stroke-width:1.6}.fc.cage{fill:none;stroke:var(--line2);stroke-dasharray:3 2}"
+    + ".fn{fill:var(--muted);font:500 10px Lexend,system-ui,sans-serif;text-anchor:middle;pointer-events:none}.fn.on{fill:var(--deep);font-weight:700}"
+    + ".stub{stroke:var(--text);stroke-width:1.5;opacity:.6}.edge.off,.cap.off{opacity:.15}"
     + ".edge.wifi{stroke:var(--teal);stroke-dasharray:5 4}.edge.spare{stroke:var(--muted);stroke-dasharray:2 4}"
     + ".edge.busy{stroke:var(--orange);stroke-width:3}.edge.hot{stroke:var(--red);stroke-width:3}.edge.down{stroke:var(--red);stroke-dasharray:6 4}"
     + ".lb{fill:var(--surface)}.el{fill:var(--muted);font:500 11px Lexend,system-ui,sans-serif;text-anchor:middle}.el.bad{fill:var(--red)}";
@@ -273,19 +278,27 @@ DIAGRAM_SCRIPT = r"""
     svg.addEventListener("click", function (event) { if (moved) { event.stopPropagation(); moved = false; } }, true);
   }
 
-  // The map in one of two looks. Simple: an icon, a name, and a speed only where it isn't the usual one. Detailed: what
-  // each box is and every cable's speed. Same boxes, so switching lays them out again in the new sizes.
+  // The map in one of three looks. Simple: an icon, a name, and a speed only where it isn't the usual one. Detailed: what
+  // each box is and every cable's speed. Ports: every real cable from the
+  // port it is in, with both ends named, for working at the rack. Same boxes, so switching lays them out again in the new sizes.
   var section = document.getElementById("diagram"), info = document.getElementById("map-info");
   var data = holder && JSON.parse(holder.textContent), drawn = data && data.map, turn = 0, picked = "";
   var pen = document.createElement("canvas").getContext("2d");
   function wide(text, font) { pen.font = font + " Lexend,system-ui,sans-serif"; return Math.ceil(pen.measureText(text).width); }
   function look() { return section.dataset.look; }
+  function trace() {                             // Ports: the picked box's cables stand out, to follow one by eye
+    var on = look() === "ports" && picked;
+    svg.querySelectorAll("[data-ends]").forEach(function (e) {
+      e.classList.toggle("off", Boolean(on) && e.getAttribute("data-ends").split(" ").indexOf(picked) < 0); });
+  }
   function pick(id, row) {                       // the line under the map (under the row itself in the phone list)
     var n = drawn.nodes.filter(function (node) { return node.id === id; })[0];
     if (!n || !info) { return; }
-    picked = id;
+    picked = look() === "ports" && picked === id ? "" : id;      // Ports: a second pick shows every cable again
+    trace();
     section.querySelectorAll(".sel").forEach(function (e) { e.classList.remove("sel"); });
     section.querySelectorAll("[data-node]").forEach(function (e) { if (e.getAttribute("data-node") === id) { e.classList.add("sel"); } });
+    if (!picked) { section.querySelectorAll(".sel").forEach(function (e) { e.classList.remove("sel"); }); }
     if (row) { row.after(info); } else { frame.after(info); }
     info.textContent = "";
     var name = document.createElement("b");
@@ -317,43 +330,72 @@ DIAGRAM_SCRIPT = r"""
   function drawMap() {
     if (!drawn || !svg || !window.ELK) { return; }
     if (!frame.clientWidth) { map = null; return; }     // not on screen (Panels, or a phone's list): refit draws it
-    var mine = ++turn, plain = look() === "simple", boxes = {};
+    var mine = ++turn, plain = look() === "simple", full = look() === "ports", boxes = {};
+    var PW = 23, PS = 20, PH = 16, TOP = 42;     // a port's step, width and height, and where the first row starts
+    var list = full ? drawn.links : drawn.cables;
     var graph = {
       id: "root",
       // mergeEdges: the cables out of one box share a trunk instead of running side by side
       layoutOptions: {"elk.algorithm": "layered", "elk.direction": "DOWN", "elk.edgeRouting": "ORTHOGONAL",
-                      "elk.layered.mergeEdges": "true", "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
-                      "elk.layered.spacing.nodeNodeBetweenLayers": "38", "elk.layered.spacing.edgeNodeBetweenLayers": "22",
+                      "elk.layered.mergeEdges": full ? "false" : "true", "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+                      "elk.layered.spacing.nodeNodeBetweenLayers": full ? "56" : "38", "elk.spacing.edgeEdge": "9", "elk.layered.spacing.edgeNodeBetweenLayers": "22",
                       "elk.spacing.nodeNode": plain ? "14" : "16"},
       children: drawn.nodes.map(function (n) {
         var name = short(n.name, 30), text = wide(name, (plain ? "500" : "600") + " 12px");
         var count = plain && n.count ? wide(String(n.count), "400 11px") + 5 : 0;
         boxes[n.id] = {node: n, name: name, count: count ? text + 5 : 0};
-        return {id: n.id, height: plain ? 28 : 42,
-                width: 37 + Math.max(text + count, plain ? 0 : wide(n.says, "400 11px") - 19)};
+        var size = {id: n.id, height: plain ? 28 : 42,
+                    width: 37 + Math.max(text + count, plain ? 0 : wide(n.says, "400 11px") - 19)};
+        var face = full && data.faces[n.id];
+        if (full) { n.ends.forEach(function (end) { size.width = Math.max(size.width, wide(end, "500 11px") + 12); }); }
+        if (face && face.ports.length) {
+          size.width = Math.max(size.width, 18 + face.width * PW);
+          size.height = TOP + face.rows * (PH + 3) + 7;
+          boxes[n.id].face = face;
+        }
+        return size;
       })
     };
     var known = {}, lines = {}, below = {};
     graph.children.forEach(function (c) { known[c.id] = c; });
-    var cables = drawn.cables.filter(function (c) { return known[c.a] && known[c.b]; });
+    var cables = list.filter(function (c) { return known[c.a] && known[c.b]; });
     cables.forEach(function (c) { below[c.a] = true; });
+    // Ports: each cable has its own end on both boxes, at the real port where the box shows it
+    function socket(id, name, side, i) {
+      var box = boxes[id], c = known[id], port = {id: side + i, width: 0, height: 0, layoutOptions: {"elk.port.side": side}};
+      var cell = box.face && box.face.ports.filter(function (p) { return p.name === name && !p.cage; })[0];
+      if (box.face && !cell) { cell = box.face.ports.filter(function (p) { return p.name === name; })[0]; }
+      if (box.face) {
+        // cables from the same column (one port above the other) run side by side; a port that isn't drawn: right edge
+        port.x = cell ? 9 + cell.x * PW + PS / 2 + (box.face.rows > 1 ? (cell.row ? 3 : -3) : 0) : c.width - 8 - (box.loose = (box.loose || 0) + 1) * 6;
+        port.y = side === "SOUTH" ? c.height : 0;
+      }
+      (c.ports = c.ports || []).push(port);
+      (box.plugs = box.plugs || []).push({cell: cell, side: side, x: port.x});
+      return port.id;
+    }
+    var from = [], into = [];
+    if (full) { cables.forEach(function (c, i) { from.push(socket(c.a, c.a_port, "SOUTH", i)); into.push(socket(c.b, c.b_port, "NORTH", i)); }); }
     // rows > 1: the end devices of one box take turns over that many rows, their cables passing between the boxes above
     // through an invisible point (one wide switch would otherwise make the map too wide to read)
     function layout(rows) {
       var points = [], edges = [], turns = {};
       lines = {};
       cables.forEach(function (c, i) {
-        var from = c.a, drop = below[c.b] ? 0 : (turns[c.a] = (turns[c.a] || 0) + 1) % rows;
+        var at = full ? from[i] : c.a, drop = below[c.b] ? 0 : (turns[c.a] = (turns[c.a] || 0) + 1) % rows;
         for (var step = 0; step <= drop; step++) {
-          var last = step === drop, to = last ? c.b : "." + i + "." + step, id = "e" + i + "." + step;
+          var last = step === drop, to = last ? (full ? into[i] : c.b) : "." + i + "." + step, id = "e" + i + "." + step;
           if (!last) { points.push({id: to, width: 1, height: 1}); }
           lines[id] = {cable: c, last: last};
-          edges.push({id: id, sources: [from], targets: [to]});
-          from = to;
+          edges.push({id: id, sources: [at], targets: [to]});
+          at = to;
         }
       });
       return new ELK().layout({id: "root", layoutOptions: graph.layoutOptions, edges: edges,
-                               children: graph.children.map(function (c) { return {id: c.id, width: c.width, height: c.height}; }).concat(points)});
+                               children: graph.children.map(function (c) {
+                                 return {id: c.id, width: c.width, height: c.height, ports: (c.ports || []).map(function (p) { return Object.assign({}, p); }),
+                                         layoutOptions: full ? {"elk.portConstraints": boxes[c.id].face ? "FIXED_POS" : "FIXED_SIDE"} : {}};
+                               }).concat(points)});
     }
     layout(1).then(function (res) {
       var fits = frame.clientWidth / (res.width + 20);
@@ -366,6 +408,8 @@ DIAGRAM_SCRIPT = r"""
       refit();
       el("style", {}, svg, SVG_CSS);
       var edgeLayer = el("g", {}, svg), labelLayer = el("g", {}, svg), nodeLayer = el("g", {}, svg);
+      var placed = {}, stacked = {};
+      (res.children || []).forEach(function (c) { placed[c.id] = c; });
       function weight(e) { var c = lines[e.id].cable; return (c.down ? 2 : 0) + c.load; }
       (res.edges || []).sort(function (a, b) { return weight(a) - weight(b); });    // on a shared trunk the worst one shows
       (res.edges || []).forEach(function (e) {
@@ -375,16 +419,22 @@ DIAGRAM_SCRIPT = r"""
         function path(dx, dy) {
           return pts.map(function (p, k) { return (p.x + dx) + "," + (p.y + (k < pts.length - 1 ? dy : line.last ? 0 : 1)); }).join(" ");
         }
-        if (c.spare && !plain) { el("polyline", {points: path(6, -5), "class": "edge spare"}, edgeLayer); }   // beside its main cable
+        if (c.spare && !plain && !full) { el("polyline", {points: path(6, -5), "class": "edge spare"}, edgeLayer); }   // beside its main cable
         el("polyline", {points: path(0, 0),
                         "class": "edge" + (plain ? "" : " d") + (c.wireless ? " wifi" : " " + speedClass(c.speed)
-                                 + loadClass(c.load) + (c.down ? " down" : ""))}, edgeLayer);
+                                 + loadClass(c.load) + (c.down ? " down" : "") + (full && c.standby ? " spare" : "")),
+                        "data-ends": c.a + " " + c.b}, edgeLayer);
         // on the last leg, the drop into the box: every box has its own, so labels never pile up on the shared trunk
         var text = plain ? c.short : c.text, end = pts[pts.length - 1];
         if (!text || !line.last) { return; }
-        var w = wide(text, "500 11px") + 8, y = end.y - 10;
-        el("rect", {x: end.x - w / 2, y: y - 7, width: w, height: 14, "class": "lb"}, labelLayer);
-        el("text", {x: end.x, y: y + 4, "class": "el" + (c.down ? " bad" : "")}, labelLayer, text);
+        var w = wide(text, "500 11px") + 8, y = end.y - 10, x = end.x, box = placed[c.b];
+        if (full) {                              // over its own box, one above the other when several cables go into it
+          x = Math.min(Math.max(x, box.x + w / 2), box.x + box.width - w / 2);
+          y -= 15 * ((stacked[c.b] = (stacked[c.b] || 0) + 1) - 1);
+        }
+        var cap = el("g", {"class": "cap", "data-ends": c.a + " " + c.b}, labelLayer);
+        el("rect", {x: x - w / 2, y: y - 7, width: w, height: 14, "class": "lb"}, cap);
+        el("text", {x: x, y: y + 4, "class": "el" + (c.down ? " bad" : "")}, cap, text);
       });
       (res.children || []).forEach(function (c) {
         var box = boxes[c.id], n = box && box.node;
@@ -400,12 +450,25 @@ DIAGRAM_SCRIPT = r"""
         el("text", {x: 27, y: plain ? 18.5 : 19, "class": "nm" + (plain ? "" : " b")}, g, box.name);
         if (box.count) { el("text", {x: 27 + box.count, y: 18.5, "class": "sub"}, g, n.count); }
         if (!plain) { el("text", {x: 9, y: 34, "class": "sub"}, g, n.says); }
+        if (box.face) {
+          (box.plugs || []).forEach(function (p) {     // from the port down to the cable; an uplink meets the top edge above its port
+            if (p.cell && p.side === "SOUTH") { el("line", {x1: p.x, y1: TOP + p.cell.row * (PH + 3) + PH, x2: p.x, y2: c.height, "class": "stub"}, g); }
+          });
+          box.face.ports.forEach(function (p) {
+            var x = 9 + p.x * PW, y = TOP + p.row * (PH + 3), up = p.up && !p.cage;
+            var used = (box.plugs || []).some(function (plug) { return plug.cell === p; });
+            var square = el("rect", {x: x, y: y, width: PS, height: PH, rx: 2, "class": "fc" + (p.cage ? " cage" : up ? " up " + speedClass(p.speed) : "") + (used ? " used" : "")}, g);
+            el("title", {}, square, p.name + (p.up ? "" : " · free"));
+            el("text", {x: x + PS / 2, y: y + 11.5, "class": "fn" + (up ? " on" : "")}, g, p.cage ? p.label.replace("SFP ", "S") : p.label);
+          });
+        }
         if (n.id === picked) { g.classList.add("sel"); }
         g.addEventListener("click", function () { pick(n.id); });
         g.addEventListener("keydown", function (event) {
           if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pick(n.id); }
         });
       });
+      trace();
     }).catch(function (error) { say("Diagram layout failed: " + error); });
   }
   function setLook(name) {
@@ -413,7 +476,7 @@ DIAGRAM_SCRIPT = r"""
     document.querySelectorAll(".look button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.look === name)); });
   }
   if (section && drawn) {
-    try { if (localStorage.getItem("lanxang-map-look") === "detailed") { setLook("detailed"); } } catch (e) {}
+    try { var kept = localStorage.getItem("lanxang-map-look"); if (kept === "detailed" || kept === "ports") { setLook(kept); } } catch (e) {}
     document.querySelectorAll(".look button").forEach(function (button) {
       button.addEventListener("click", function () {
         setLook(button.dataset.look);
@@ -842,6 +905,32 @@ def _layout(name, ports, back, panels):
     return layout
 
 
+def _fit(label, room=3):
+    """The map's port squares hold three characters: a longer label is cut ("IPMI" -> "IP…"); the square's
+    tooltip keeps the whole name."""
+
+    return label if len(label) <= room else label[:room - 1] + "\u2026"
+
+
+def faces(snapshot, raw, panels=None, layouts=None):
+    """{node id: the box's ports where they really sit}, for the map's Ports look."""
+
+    out = {}
+    for node_id, name, ports, back in _boxes(snapshot, raw, layouts):
+        layout = _layout(name, ports, back, panels or {})
+        short = short_labels([cell["name"] for cell in layout["ports"] if not cell.get("extra")]) \
+            if back is not None and name not in (panels or {}) else {}
+        for cell in layout["ports"]:
+            if cell.get("extra"):
+                cell["label"] = _fit(cell["label"])
+            elif cell["name"] in short:            # enp5s0 / enp6s0 would both be "0"; the tooltip keeps the name
+                cell["label"] = ("SFP " + _fit(short[cell["name"]], 2) if cell["cage"]   # drawn "S" + label
+                                 else _fit(short[cell["name"]]))
+        out[node_id] = layout
+
+    return out
+
+
 def _ports_in_use(snapshot, raw, panels=None, layouts=None):
     """{node id: (in use, all)} for the map, counted like the panels' titles."""
 
@@ -1121,7 +1210,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
     warnings = "".join(f"<li>{_esc(warning)}</li>" for warning in snapshot["warnings"])
     notes = "".join(f"<li>{_esc(note)}</li>" for note in snapshot.get("notes") or [])
     drawn = drawing(snapshot, _ports_in_use(snapshot, latest.get("raw") or {}, faceplates, layouts), drives)
-    data = json.dumps({"map": drawn,
+    data = json.dumps({"map": drawn, "faces": faces(snapshot, latest.get("raw") or {}, faceplates, layouts),
                        **_editor_data(snapshot, latest.get("raw") or {}, faceplates, layouts, devices)}).replace("<", "\\u003c")
 
     rows = "".join(
@@ -1162,8 +1251,9 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         f'{_faceplates(snapshot, latest.get("raw") or {}, faceplates, layouts)}</section>'
         + '<section id="diagram" aria-label="Map" data-look="simple" hidden><div class="map-head">'
         '<div class="look seg" role="group" aria-label="How much the map shows"><button type="button" data-look="simple" '
-        'aria-pressed="true">Simple</button><button type="button" data-look="detailed" aria-pressed="false">Detailed</button></div>'
-        '<span class="when">Pick a device to see its cable and traffic.</span></div>'
+        'aria-pressed="true">Simple</button><button type="button" data-look="detailed" aria-pressed="false">Detailed</button>'
+        '<button type="button" data-look="ports" aria-pressed="false">Ports</button></div>'
+        '<span class="when">Pick a device to see its cable and traffic.<span class="p-only drawn"> Its cables stand out; pick it again for all.</span></span></div>'
         '<div class="frame" tabindex="0" role="region" aria-label="Cabling map: drag to move it, Ctrl+wheel or + and - to zoom, 0 to fit">'
         '<div class="map-tools" role="group" aria-label="Map zoom">'
         '<button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>'

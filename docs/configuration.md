@@ -393,7 +393,7 @@ The web page's **Alerts** tab lists everything the checks below find: *Needs act
 
 The cabling map (web `/cabling`): every switch port, what's plugged into it, patch panels, and cable health. Read-only: lanxang reads your switches over SNMPv3 and, optionally, a UniFi console, and never changes their settings. The lanxang-scan container refreshes it every cycle; the page's **Refresh map** button does it on demand.
 
-The page's **Map** view has two looks, and the page remembers which one you picked. **Simple** is an icon and a name per device; a cable shows its speed only when it isn't the usual one, and an access point shows how many devices are on its Wi-Fi. **Detailed** adds what each device is, how many ports are in use, every cable's speed and spare cables. Pick a device for its cable, port and traffic, with links to its page and its ports. Access points that join over Wi-Fi (a UniFi mesh) hang off the access point they joined with a dashed line. On a phone the map is a list, indented the way things are plugged in.
+The page's **Map** view has three looks, and the page remembers which one you picked. **Simple** is an icon and a name per device; a cable shows its speed only when it isn't the usual one, and an access point shows how many devices are on its Wi-Fi. **Detailed** adds what each device is, how many ports are in use, every cable's speed and spare cables. Pick a device for its cable, port and traffic, with links to its page and its ports. Access points that join over Wi-Fi (a UniFi mesh) hang off the access point they joined with a dashed line. On a phone the map is a list, indented the way things are plugged in. **Ports** is for working at the rack: every port on each box where it sits, each cable from the port it is in, and both ends named (*Port 4 ⇄ eno1 · 1G*, plus the patch panel port from cabling.yaml); pick a device to make its cables stand out.
 
 It opens fitted to the screen. The buttons on the map zoom in and out, **Fit** shows it whole again, **100%** shows it at full size and **Full screen** fills the screen with it (where the browser allows). Drag to move a zoomed map; Ctrl+wheel or a pinch zooms where you point; with the map focused, `+`, `-` and `0` zoom in, out and fit. **Export SVG** saves the whole map at full size in the look you see.
 
@@ -642,7 +642,7 @@ Setup card shows the exact lines for it. On each machine, as root:
    `useradd --system --create-home --shell /bin/sh lanxang-updates` (sshd runs the forced command through the
    user's shell, so it can't be `nologin`)
 2. Install the script of the Lanxang version you run (the Setup card shows this line with the right one):
-   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.7.0/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
+   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.8.0/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
 3. Add Lanxang's key to `~lanxang-updates/.ssh/authorized_keys` (mode 600, owned by that user), pinned to the script
    with a forced command, so the key can run nothing else - no shell, no forwarding:
    ```
