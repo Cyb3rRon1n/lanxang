@@ -103,7 +103,8 @@ def test_old_scans_and_small_servers():
     for disk in old["disks"]:
         disk.pop("pool", None), disk.pop("state", None)
     assert "50% full" in render_drives("attic", old) and "can lose" not in render_drives("attic", old)
-    assert render_all([("a", {"name": "a"}), ("b", {"name": "b", "disks": old["disks"][3:]})]) == ""
+    assert render_all([("a", {"name": "a"}), ("b", {"name": "b", "disks": []})]) == ""
+    assert 'class="dv small"' in render_all([("b", {"name": "b", "disks": old["disks"][4:]})])
 
 
 def test_names_are_escaped():

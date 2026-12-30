@@ -210,11 +210,12 @@ def parse(text):
         "newest_kernel": _text(data.get("newest_kernel")),
         "hardware": parse_hardware(data.get("hardware")),
         "ports": parse_ports(data.get("ports")),
+        "drives": data.get("drives") is True,               # the drives helper is there (lanxang.monitoring.machine_drives)
     }
 
 
-def check_ssh(host, timeout=TIMEOUT, run=subprocess.run):
-    """(payload, error) for one updates.hosts entry."""
+def _ask(host, words, timeout, run):
+    """(what the status script printed, error) for one updates.hosts entry."""
 
     ssh = get_client()
     if not ssh:
@@ -225,7 +226,7 @@ def check_ssh(host, timeout=TIMEOUT, run=subprocess.run):
     KNOWN_HOSTS.parent.mkdir(parents=True, exist_ok=True)
     try:
         result = run([ssh, "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={KNOWN_HOSTS}",
-                      *_ssh_args(host), SCRIPT],
+                      *_ssh_args(host), *words],
                      capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                      env=ssh_env())
     except subprocess.TimeoutExpired:
@@ -235,10 +236,28 @@ def check_ssh(host, timeout=TIMEOUT, run=subprocess.run):
     if result.returncode != 0 and not result.stdout.strip():
         reason = (result.stderr or "").strip().splitlines()
         return None, (reason[-1] if reason else f"ssh exited {result.returncode}")[:300]
+    return result.stdout, None
+
+
+def check_ssh(host, timeout=TIMEOUT, run=subprocess.run):
+    """(payload, error) for one updates.hosts entry."""
+
+    text, error = _ask(host, [SCRIPT], timeout, run)
+    if error:
+        return None, error
     try:
-        return parse(result.stdout), None
-    except UpdateError as error:
-        return None, str(error)
+        return parse(text), None
+    except UpdateError as failure:
+        return None, str(failure)
+
+
+def read_drives(host, timeout=30, run=subprocess.run):
+    """What the drives helper last wrote on a machine, as text. Raises UpdateError when it can't be read."""
+
+    text, error = _ask(host, [SCRIPT, "drives"], timeout, run)
+    if error:
+        raise UpdateError(error)
+    return text
 
 
 def check_homeassistant(config, fetch=None):

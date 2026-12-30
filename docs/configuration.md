@@ -78,7 +78,7 @@ Read access (the built-in `PVEAuditor` role) is enough for `lanxang proxmox scan
 
 **Servers page:** the first box lists what needs a look. A container that stopped cleanly is listed until you pick **This is expected** (saved as `servers.expected` in `inventory/`; *Tell me again* in the container list undoes it); ones started on demand and problems you muted on Alerts are left out. Machines from `updates.hosts` get a card when an `uptime.checks` target uses their address or the check's name contains theirs.
 
-**Drives picture:** Servers shows a server's drives in their bays when it has two or more (NVMe drives are listed as *inside*). Each tile has the drive's temperature and life left, and a bottom edge in its pool's colour. *Can lose 2* means two more drives of that pool can fail without losing data; while a pool is rebuilding no number is shown. No server reports which bay a drive is in, so tiles show the end of the serial number until you press **Change bay order**: pick a drive, then the bay it belongs in, set how many bays there are and how many per row, and save. A drive the server no longer reports stays in its bay as *Not seen*, so you know which one to pull; check the serial on the label first. Drag the corner to resize the box, double-click it for the normal size. The order is saved in `inventory/` with the other settings from the web page.
+**Drives picture:** Servers shows each server's drives in their bays (NVMe drives are listed as *inside*); a server with a single drive gets a small card. Proxmox servers show up by themselves, other Linux machines once their drives are turned on (see *Drives of a Linux machine* under `updates`). Each tile has the drive's temperature and life left, and a bottom edge in its pool's colour. *Can lose 2* means two more drives of that pool can fail without losing data; while a pool is rebuilding no number is shown. No server reports which bay a drive is in, so tiles show the end of the serial number until you press **Change bay order**: pick a drive, then the bay it belongs in, set how many bays there are and how many per row, and save. A drive the server no longer reports stays in its bay as *Not seen*, so you know which one to pull; check the serial on the label first. Drag the corner to resize the box, double-click it for the normal size. The order is saved in `inventory/` with the other settings from the web page.
 
 ## `intelligence`
 
@@ -217,6 +217,8 @@ Markdown is searched section by section; scripts whole (they document themselves
 | `disk_hot_hdd_c` | `55` | Proxmox disk health: a spinning disk this hot (°C) at two scans in a row |
 | `disk_hot_ssd_c` | `70` | The same for SSDs and NVMe drives |
 | `disk_life_percent` | `10` | Alert when an SSD has this much of its life left, or less |
+
+A disk with 50 or more bad sectors is reported too, even when the number stands still.
 
 ### Host health alerts
 
@@ -642,13 +644,29 @@ Setup card shows the exact lines for it. On each machine, as root:
    `useradd --system --create-home --shell /bin/sh lanxang-updates` (sshd runs the forced command through the
    user's shell, so it can't be `nologin`)
 2. Install the script of the Lanxang version you run (the Setup card shows this line with the right one):
-   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.8.0/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
+   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.9.0/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
 3. Add Lanxang's key to `~lanxang-updates/.ssh/authorized_keys` (mode 600, owned by that user), pinned to the script
    with a forced command, so the key can run nothing else - no shell, no forwarding:
    ```
    command="/usr/local/bin/lanxang-update-status",restrict ssh-ed25519 AAAA... lanxang-updates
    ```
 4. Add the machine on the Setup card and press **Test**: it shows what the script returned.
+
+**Drives of a Linux machine.** Reading a drive's health needs root, which Lanxang's read-only key doesn't have. So
+this part is separate and off until you turn it on per machine: tick **Also show its drives** in *Add a machine* (or
+*Set it up again*), or run this on a machine that is already set up:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.9.0/tools/lanxang-updates-setup.sh | sudo sh -s -- --drives
+```
+
+It installs `smartmontools` if it is missing, `/usr/local/sbin/lanxang-drives` and a systemd timer that runs it every 15
+minutes. The script takes no input and changes nothing: it reads the drives, Linux software RAID and ZFS, and writes the
+answer to a file only Lanxang's user can read. Lanxang fetches that file at each scan with the key it already has. Sleeping
+drives are not woken; they keep their last known numbers. A Proxmox server that Lanxang already reads through its API
+isn't read twice. The disk alerts under `health` cover these drives too, with one more when connection errors go up
+(usually a cable or slot, at most once a day), and one when an array or pool is degraded. Turn it off with
+`--remove-drives` in the same command.
 
 The script also reports the machine's graphics cards, their memory and RAM, so Setup's AI assistant card can suggest
 a model that fits. A machine set up earlier needs the script installed again (same command as step 2); until then

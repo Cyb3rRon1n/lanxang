@@ -7,6 +7,10 @@
 #   --apply-key 'ssh-ed25519 AAAA... lanxang-apply'    also install updates and restart: user lanxang-apply, whose
 #                                                     key may run only /usr/local/sbin/lanxang-apply, and one sudo
 #                                                     rule for that one root-owned script
+#   --drives                                           also show the drives: installs smartmontools if it is missing and
+#                                                     a root timer that runs /usr/local/sbin/lanxang-drives every 15
+#                                                     minutes (it only reads; works alone on a machine already set up)
+#   --remove-drives                                    undo the drives part
 #   --remove-apply                                     undo the apply part (the read-only part stays)
 #   --from <folder>                                    take the scripts from this folder instead of downloading them
 #
@@ -15,9 +19,9 @@
 #     | sudo sh -s -- --read-key '...' --apply-key '...'
 set -eu
 [ -z "${LANXANG_TEST_BIN:-}" ] || PATH=$LANXANG_TEST_BIN
-REF=v2.8.0                               # this release (a test keeps it equal to lanxang.__version__)
+REF=v2.9.0                               # this release (a test keeps it equal to lanxang.__version__)
 BASE=https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/$REF/tools
-read_key='' apply_key='' remove='' from=''
+read_key='' apply_key='' remove='' from='' drives='' remove_drives=''
 
 die() {
     echo "lanxang setup: $1" >&2
@@ -33,12 +37,15 @@ while [ $# -gt 0 ]; do
         --read-key) [ $# -ge 2 ] || die "--read-key needs a key"; read_key=$2; shift 2 ;;
         --apply-key) [ $# -ge 2 ] || die "--apply-key needs a key"; apply_key=$2; shift 2 ;;
         --remove-apply) remove=1; shift ;;
+        --drives) drives=1; shift ;;
+        --remove-drives) remove_drives=1; shift ;;
         --from) [ $# -ge 2 ] || die "--from needs a folder"; from=$2; shift 2 ;;
         *) die "unknown option: $1" ;;
     esac
 done
 [ -z "$apply_key" ] || [ -n "$read_key" ] || die "--apply-key needs --read-key too"
-[ -n "$read_key$remove" ] || die "give --read-key (and --apply-key to allow installing), or --remove-apply"
+[ -n "$read_key$remove$drives$remove_drives" ] || die "give --read-key (and --apply-key to allow installing), --drives, or --remove-apply"
+[ -z "$drives" ] || [ -z "$remove_drives" ] || die "--drives and --remove-drives don't go together"
 [ -z "$read_key" ] || valid_key "$read_key" || die "--read-key isn't one ssh-ed25519 public key"
 [ -z "$apply_key" ] || valid_key "$apply_key" || die "--apply-key isn't one ssh-ed25519 public key"
 [ -z "${LANXANG_TEST_CHECK_ONLY:-}" ] || { echo "arguments ok"; exit 0; }
@@ -109,4 +116,63 @@ if [ -n "$apply_key" ]; then
         die "sudo refused the rule - nothing else changed"
     fi
     echo "lanxang setup: installing updates allowed on $(uname -n) (one sudo rule, one script)"
+fi
+
+unit=/etc/systemd/system/lanxang-drives
+store=/var/lib/lanxang-drives
+if [ -n "$remove_drives" ]; then
+    systemctl disable --now lanxang-drives.timer >/dev/null 2>&1 || true
+    rm -f "$unit.timer" "$unit.service" /usr/local/sbin/lanxang-drives
+    rm -rf "$store"
+    systemctl daemon-reload
+    echo "lanxang setup: drives helper removed on $(uname -n)"
+fi
+
+if [ -n "$drives" ]; then
+    id lanxang-updates >/dev/null 2>&1 || die "--drives needs the read-only part first (--read-key)"
+    command -v systemctl >/dev/null 2>&1 || die "--drives needs systemd"
+    if ! command -v smartctl >/dev/null 2>&1; then
+        if command -v apt-get >/dev/null 2>&1; then
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends smartmontools >/dev/null </dev/null
+        elif command -v dnf >/dev/null 2>&1; then
+            dnf -y install smartmontools >/dev/null </dev/null
+        else
+            die "install smartmontools first"
+        fi
+    fi
+    install -d -m 755 /usr/local/sbin
+    fetch lanxang-drives /usr/local/sbin/lanxang-drives
+    [ -n "$read_key" ] || fetch lanxang-update-status /usr/local/bin/lanxang-update-status
+    install -d -m 750 -o root -g "$(id -gn lanxang-updates)" "$store"       # serial numbers: for Lanxang's user only
+    cat > "$unit.service" <<'EOF_SERVICE'
+[Unit]
+Description=Read drive health for Lanxang (read-only)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '/usr/local/sbin/lanxang-drives > /var/lib/lanxang-drives/new && mv /var/lib/lanxang-drives/new /var/lib/lanxang-drives/drives.json'
+TimeoutStartSec=10min
+Nice=10
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lanxang-drives
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+EOF_SERVICE
+    cat > "$unit.timer" <<'EOF_TIMER'
+[Unit]
+Description=Read drive health for Lanxang every 15 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
+EOF_TIMER
+    systemctl daemon-reload
+    systemctl enable --now lanxang-drives.timer >/dev/null 2>&1
+    systemctl start lanxang-drives.service || die "the drives helper didn't run - see: journalctl -u lanxang-drives"
+    echo "lanxang setup: drives are read every 15 minutes on $(uname -n)"
 fi

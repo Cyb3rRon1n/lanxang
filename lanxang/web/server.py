@@ -41,6 +41,7 @@ from lanxang.access.store import AccessStore
 from lanxang.web.access_page import WINDOWS as ACCESS_WINDOWS, render_access_page
 from lanxang.web.home_page import (build_hosts, build_storage, build_vitals, day_states, interesting_events, parse_mdstat,
                                  render_home_page, scan_state, setup_steps, since_window, storage_trend, weak_wifi)
+from lanxang.monitoring.machine_drives import nodes as machine_nodes
 from lanxang.web.posture_page import render_posture_page
 from lanxang.web.graph import build_graph
 from lanxang.web.network_page import render_network_page
@@ -323,10 +324,11 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
         """{server name in lower case: link to its drives} for the cabling map."""
 
         try:
-            from lanxang.web.drives import bay_drives, slug
+            from lanxang.web.drives import slug
             scan = query.latest_event_payload("lanxang.proxmox.scan.completed")
-            servers = build_storage([], {}, {}, scan, query.latest_topology())["servers"]
-            return {host.lower(): "/overview#" + slug(host) for host, node in servers if len(bay_drives(node)) > 1}
+            servers = build_storage([], {}, {}, scan, query.latest_topology(),
+                                    machines=machine_nodes(PostureStore().statuses(), utcnow()))["servers"]
+            return {host.lower(): "/overview#" + slug(host) for host, node in servers if node.get("disks")}
         except Exception as error:
             self.log_error("cabling: drives failed: %r", error)
             return {}
@@ -402,7 +404,8 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
                                 (safe("storage paths", usage) if health_settings else None) or {},
                                 feeds, pve_scan, topology, health_settings,
                                 safe("nas", lambda: (statuses().get("nas") or {}).get("detail"))
-                                if settings and settings.nas.enabled else None)
+                                if settings and settings.nas.enabled else None,
+                                safe("machine drives", lambda: machine_nodes(statuses(), now)) or [])
 
         hosts = build_hosts(topology, local, pve_scan, host_issues)
         if not brief:

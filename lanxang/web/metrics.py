@@ -118,6 +118,7 @@ def _sources():
     from lanxang.alerts import AlertStore
     from lanxang.devices.store import InventoryStore
     from lanxang.knowledge.queries import KnowledgeQueries
+    from lanxang.monitoring import machine_drives
     from lanxang.monitoring.uptime import UptimeStore
     from lanxang.posture.store import PostureStore
 
@@ -129,6 +130,7 @@ def _sources():
         nas = (statuses.get("nas") or {}).get("detail") or {}
         if nas.get("name"):
             found.append((nas["name"], (nas.get("info") or {}).get("disks") or []))
+        found += [(node["name"], node["disks"]) for node in machine_drives.nodes(statuses, utcnow())]
         return found
 
     def live_alerts():

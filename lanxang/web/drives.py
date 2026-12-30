@@ -72,7 +72,7 @@ def validate(layout, known=None):
 
 
 def handle_post(body, nodes):
-    """Save one server's bay order. nodes = the last Proxmox scan's."""
+    """Save one server's bay order. nodes = the last Proxmox scan's and the machines'."""
 
     if not isinstance(body, dict):
         return 400, {"error": "expected a JSON object"}
@@ -116,7 +116,8 @@ def trouble(disk, health):
         return "bad", "Failed" if disk["state"] in ("FAULTED", "UNAVAIL", "REMOVED") else disk["state"].capitalize(), \
             f'the pool says this drive is {disk["state"].lower()}'
     found = problems(disk, health, was_hot=True)
-    for kind, level, word in (("failed", "bad", "Failing"), ("worn", "watch", "Worn"), ("hot", "watch", "Hot")):
+    for kind, level, word in (("failed", "bad", "Failing"), ("sectors", "watch", "Bad sectors"), ("worn", "watch", "Worn"),
+                              ("hot", "watch", "Hot")):
         if kind in found:
             return level, word, ": ".join(found[kind])
     return "", "", ""
@@ -152,6 +153,9 @@ def _facts(number, disk, state, sentence):
              ["Temperature", f'{disk["temp"]}°C' if disk.get("temp") is not None else ""],
              ["Life left", f'{disk["life"]}%' if disk.get("life") is not None and disk.get("type") != "hdd" else ""],
              ["Bad sectors", str(disk["bad"]) if disk.get("bad") is not None else ""],
+             ["Connection errors", f'{disk["crc"]} so far' if disk.get("crc") else ""],
+             ["Space", f'{disk["full"]}% full' if disk.get("full") is not None else ""],
+             ["", "Asleep: left alone, so these are its last known numbers." if disk.get("asleep") else ""],
              ["Pool", disk.get("pool") or ""], ["Serial", disk.get("serial") or ""], ["Name", disk.get("dev") or ""]]
     if state == "bad":
         rows.append(["", "Match the serial on the label before you pull it."])
@@ -165,7 +169,7 @@ def _bay(number, drive_key, disk, colours, health, picked):
     if disk:
         state, word, sentence = trouble(disk, health)
         life = disk.get("life") if disk.get("type") != "hdd" else None
-        temp = f'{disk["temp"]}°C' if disk.get("temp") is not None else ""
+        temp = "asleep" if disk.get("asleep") else f'{disk["temp"]}°C' if disk.get("temp") is not None else ""
         body = (f'<span>{_esc((disk.get("model") or "Drive").split(" ")[0])}</span>'
                 f'<span>{_esc(" · ".join(filter(None, [size(disk.get("size")), temp])))}</span>'
                 + (f"<strong>{_esc(word)}</strong>" if word else f"<span>{life}% life</span>" if life is not None else ""))
@@ -188,18 +192,22 @@ def _status(shown, extra, health):
         return "bad", f'{plural(bad, "drive")} need{"s" if bad == 1 else ""} replacing or checking'
     if watch:
         return "watch", f'{plural(watch, "drive")} to watch'
-    return "", f"all {len(levels)} healthy"
+    return "", f"all {len(levels)} healthy" if len(levels) > 1 else "healthy"
 
 
 def render_drives(host, node, saved=None, health=None):
-    """One server's card, or "" when it has fewer than two drives in bays."""
+    """One server's card, or "" when it reports no drives. With a drive or two and no bays to speak of it is a small one."""
 
     from lanxang.config.models import HealthConfig
 
-    if len(bay_drives(node)) < 2:
+    if not node.get("disks"):
         return ""
+    small = len(bay_drives(node)) < 2
+    hide = ' style="display:none"' if small else ""
     health = health or HealthConfig()
-    shown, inside = bays(node, saved), [d for d in node.get("disks") or [] if d.get("type") == "nvme"]
+    shown, inside = bays(node, saved), [d for d in node["disks"] if d.get("type") == "nvme"]
+    if small:                                      # nothing to put in order: every drive gets a tile
+        saved, shown, inside = None, [(None, key(d), d) for d in node["disks"]], []
     pools = node.get("zfs") or []
     colours = {pool["name"]: COLOURS[i % len(COLOURS)] for i, pool in enumerate(pools)}
     columns = saved["columns"] if saved else min(6, len(shown))
@@ -215,16 +223,21 @@ def render_drives(host, node, saved=None, health=None):
     board = "; ".join(" · ".join(filter(None, [
         f'{d.get("model") or "drive"} {size(d.get("size"))}', f'{d["temp"]}°C' if d.get("temp") is not None else "",
         f'{d["life"]}% life' if d.get("life") is not None else "", trouble(d, health)[1]])) for d in inside)
-    hint = "" if saved else '<p class="dnote">Tiles show serial numbers. Put them in the order of your bays once, and they get bay numbers.</p>'
+    hint = "" if saved or small else '<p class="dnote">Tiles show serial numbers. Put them in the order of your bays once, and they get bay numbers.</p>'
 
-    return (f'<section class="dv" id="{_esc(slug(host))}" data-node="{_esc(node["name"])}"><div class="dbody">'
+    if node.get("old"):
+        level, status = "watch", f'{status} · last read {node["old"]} hours ago'
+    elif node.get("smart") is False:
+        level, status = "watch", "no health readings: smartmontools is missing there"
+
+    return (f'<section class="dv{" small" if small else ""}" id="{_esc(slug(host))}" data-node="{_esc(node["name"])}"><div class="dbody">'
             f'<h2>{_esc(host)} drives <span class="{level or "muted"}">· {_esc(status)}</span></h2>'
             f'<div class="dpools">{"".join(_pool(pool, colours[pool["name"]]) for pool in pools)}</div>'
             f'<div class="dtop"><div><div class="bays" style="--cols:{columns}" data-columns="{columns}">'
             + "".join(_bay(*entry, colours, health, picked) for entry in shown) + "</div>"
             + (f'<p class="dnote">Inside: {_esc(board)}</p>' if board else "") + hint
             + '</div><div class="dside"><div class="dpick" aria-live="polite"></div>'
-            '<button type="button" class="dedit">Change bay order</button></div></div>'
+            f'<button type="button" class="dedit"{hide}>Change bay order</button></div></div>'
             '<div class="dtools" hidden><p>Pick a drive, then the bay it belongs in: they trade places.</p>'
             f'<label>Bays <input type="number" name="bays" min="1" max="{MAX_BAYS}"></label>'
             f'<label>Per row <input type="number" name="columns" min="1" max="{MAX_COLUMNS}"></label>'
@@ -239,6 +252,8 @@ DRIVES_STYLE = """
 .dv { container-type:inline-size; position:relative; box-sizing:border-box; width:700px; min-width:300px; max-width:100%; margin:0 0 16px;
   background:var(--surface); border:1px solid var(--line); border-radius:12px; }
 .dv .dbody { font-size:clamp(.625rem, 1.72cqw, 1.4rem); padding:1.1em 1.3em 1.7em; line-height:1.4; }
+#overview-drives { display:flex; flex-wrap:wrap; gap:0 14px; align-items:flex-start; } .dv.small { width:340px; } .dv.small .dbody { font-size:max(.75rem, 3.5cqw); }
+.dv.small .dtop { grid-template-columns:2fr 3fr; } .dv.small .bays { grid-template-columns:1fr; }
 .dv h2 { margin:0 0 .6em; padding:0; border:0; font-size:1.3em; } .dv h2 span { font-weight:400; font-size:.85em; }
 .dv h2 .bad { color:var(--bad-text); } .dv h2 .watch { color:var(--warn-text); }
 .dpools { display:grid; gap:.5em; margin:0 0 .9em; }
@@ -263,7 +278,7 @@ DRIVES_STYLE = """
 .dv .grip { position:absolute; right:0; bottom:0; width:28px; height:28px; min-height:0; margin:0; padding:7px; border:0; background:none; color:var(--muted); cursor:ew-resize; touch-action:none; }
 .dv .grip .ic { width:14px; height:14px; margin:0; display:block; }
 @container (max-width:480px) { .dtop { grid-template-columns:1fr; } .bays { grid-template-columns:repeat(min(var(--cols), 4),minmax(0,1fr)); } }
-@media (max-width:600px) { .dv { width:auto !important; } .dv .grip { display:none; } .dv .dbody { font-size:.75rem; padding:12px; } #overview-drives .dedit { min-height:36px; } }
+@media (max-width:600px) { .dv { width:100% !important; } .dv .grip { display:none; } .dv .dbody { font-size:.75rem; padding:12px; } #overview-drives .dedit { min-height:36px; } }
 </style>
 """
 

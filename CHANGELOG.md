@@ -5,6 +5,24 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.9.0 - 2026-12-30
+
+### Added
+
+- The drives picture works for any Linux server, not only Proxmox: temperature, life left, bad sectors, Linux software
+  RAID and ZFS pools. Turn it on per machine with **Also show its drives** in *Add a machine*, or with one command. It adds
+  a small root timer on that machine that only reads; Lanxang's own login gets no new rights, and sleeping drives stay asleep.
+- An alert when a drive's connection errors go up (usually its cable or slot), when a Linux array or pool is degraded, and
+  when a disk has 50 or more bad sectors.
+
+### Changed
+
+- A server with a single drive gets a small drives card.
+
+### Fixed
+
+- The update status script no longer prints an awk error on a machine with nothing waiting.
+
 ## 2.8.0 - 2026-12-30
 
 ### Added

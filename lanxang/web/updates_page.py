@@ -739,6 +739,9 @@ def _add_html(settings):
             '<label class="f">Address<input name="host" required placeholder="192.0.2.10" maxlength="253"></label>'
             '<label class="f">SSH port<input name="port" inputmode="numeric" placeholder="22" maxlength="5"></label></div>'
             f'<fieldset><legend>What may Lanxang do there?</legend><div class="choices">{roles}</div></fieldset>'
+            '<label class="choice" style="margin:0 0 12px"><input type="checkbox" name="drives"><span>Also show its drives'
+            "<small>Temperature, life left and pools on the Servers page. Adds a small timer there that only reads, and "
+            "smartmontools if it is missing. Pasting the command instead? Add --drives to its end.</small></span></label>"
             '<fieldset><legend>How does Lanxang get in, this once?</legend><div class="choices">'
             '<label class="choice"><input type="radio" name="method" value="password" checked><span>With an admin '
             "password<small>Easiest: Lanxang signs in once and runs the setup.</small></span></label>"

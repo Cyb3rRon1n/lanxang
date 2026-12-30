@@ -255,7 +255,9 @@ def _handle(method, path, body, user):
         if path == "/api/drives/bays":
             from lanxang.knowledge.queries import KnowledgeQueries
             from lanxang.web.drives import handle_post
-            return handle_post(body, (KnowledgeQueries().latest_event_payload("lanxang.proxmox.scan.completed") or {}).get("nodes") or [])
+            from lanxang.monitoring.machine_drives import nodes
+            scan = KnowledgeQueries().latest_event_payload("lanxang.proxmox.scan.completed") or {}
+            return handle_post(body, (scan.get("nodes") or []) + nodes(PostureStore().statuses(), utcnow()))
         if path in ("/api/cabling/layout", "/api/cabling/layout/delete"):
             return _cabling_layout(path, body)
         if path.startswith("/api/settings/"):
@@ -363,5 +365,10 @@ def _updates_refresh():
         return 400, {"error": f"update status is not turned on in {config_name()} or on the Setup page"}
 
     rows = run(settings, utcnow(), force=True) or {}
+    try:
+        from lanxang.monitoring.machine_drives import run as drives_run
+        drives_run(settings, PostureStore(), utcnow())
+    except Exception as error:                          # the drives picture never fails the refresh
+        print(f"lanxang.web.api: reading drives failed: {error!r}", file=sys.stderr)
 
     return 200, {"ok": True, "machines": len(rows), "failed": sorted(name for name, row in rows.items() if row["error"])}

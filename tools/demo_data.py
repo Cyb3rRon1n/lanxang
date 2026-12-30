@@ -211,6 +211,9 @@ KnowledgeStore().save_event(LanxangEvent("lanxang.proxmox.scan.completed", "prox
                  for i, c in enumerate("abcdef")]}]}))
 
 posture = PostureStore()
+posture.set_status("machine-drives", True, {"machines": {"mini": {"name": "mini", "at": now.isoformat(), "smart": True, "zfs": [], "disks": [
+    {"dev": "/dev/nvme0n1", "type": "nvme", "model": "Example NVMe", "size": 1000 * 10**9, "serial": "DEMOMINI", "health": "PASSED",
+     "life": 98, "temp": 41, "bad": 0, "full": 59}]}}}, now)
 nas.run(settings, posture, now - timedelta(minutes=2), send=lambda text: None, get=lambda config: {
     "kind": "TrueNAS", "pools": [{"name": "tank", "health": "DEGRADED" if DEGRADED else "ONLINE",
                                   "size": 16 * 10**12, "alloc": 7 * 10**12}],

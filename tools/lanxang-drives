@@ -1,0 +1,64 @@
+#!/bin/sh
+# lanxang-drives - what a machine's drives say about themselves, for Lanxang's drives picture.
+#
+# Runs as root from a systemd timer (every 15 minutes) because SMART can't be read without it. It takes no input, opens
+# no connection and changes nothing: it only asks the drives (smartctl), the kernel (lsblk, /sys) and ZFS (zpool), and
+# prints one JSON object. The timer's unit saves that to /var/lib/lanxang-drives/drives.json, which
+# lanxang-update-status hands to Lanxang. A drive that is asleep is left asleep.
+#
+# Installed by:  lanxang-updates-setup.sh --drives      Removed by:  lanxang-updates-setup.sh --remove-drives
+
+# The tests run this against fixture files and stand-in commands, as they do lanxang-update-status.
+R=${LANXANG_TEST_ROOT:-}
+PATH=${LANXANG_TEST_BIN:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
+export PATH
+LC_ALL=C
+export LC_ALL
+
+run() { timeout 30 "$@" </dev/null 2>/dev/null; }
+
+lines() {                               # stdin -> a JSON list of strings, at most 400 lines
+    tr -d '\000-\010\013-\037' | awk 'NR <= 400 { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, "\\t")
+                                                  printf "%s\"%s\"", (NR > 1 ? ", " : ""), $0 }'
+}
+
+word() { cat "$1" 2>/dev/null | tr -dc 'A-Za-z0-9_.-'; }
+
+smart() {                               # smart <drive>: smartctl's own JSON, or nothing
+    out=$(run smartctl --json=c -n standby -i -H -A "$1")
+    case "$out" in
+        *'"smart_status"'*|*STANDBY*|*SLEEP*) ;;
+        *) again=$(run smartctl --json=c -d sat -n standby -i -H -A "$1")       # a USB case smartctl doesn't know
+           case "$again" in *'"smart_status"'*) out=$again ;; esac ;;
+    esac
+    case "$out" in '{'*'}') printf '%s' "$out" ;; esac
+}
+
+blocks=$(run lsblk -J -b -o NAME,PATH,TYPE,SIZE,ROTA,TRAN,MODEL,SERIAL,WWN,FSTYPE,FSAVAIL,FSUSED)
+case "$blocks" in '{'*'}') ;; *) blocks='{}' ;; esac
+
+printf '{"at": %s, "smartctl": %s, "lsblk": %s, "smart": {' "$(date +%s)" \
+    "$(command -v smartctl >/dev/null 2>&1 && echo true || echo false)" "$blocks"
+first=1
+for dir in "$R"/sys/block/sd* "$R"/sys/block/nvme*n*; do
+    name=${dir##*/}
+    [ -r "$dir/size" ] && [ "$(word "$dir/size")" != 0 ] || continue            # an empty card reader or virtual drive
+    out=$(smart "/dev/$name")
+    [ -n "$out" ] || continue
+    [ "$first" = 1 ] || printf ', '
+    printf '"%s": %s' "$name" "$out"
+    first=0
+done
+printf '}, "md": {'
+first=1
+for dir in "$R"/sys/block/md*/md; do
+    [ -d "$dir" ] || continue
+    name=${dir%/md}
+    [ "$first" = 1 ] || printf ', '
+    printf '"%s": {"level": "%s", "disks": "%s", "degraded": "%s", "sync": "%s", "state": "%s"}' "${name##*/}" \
+        "$(word "$dir/level")" "$(word "$dir/raid_disks")" "$(word "$dir/degraded")" "$(word "$dir/sync_action")" \
+        "$(word "$dir/array_state")"
+    first=0
+done
+printf '}, "zpool_list": [%s], "zpool_status": [%s]}\n' "$(run zpool list -Hp -o name,size,alloc,health | lines)" \
+    "$(run zpool status -P | lines)"
