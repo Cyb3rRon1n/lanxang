@@ -5,6 +5,14 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.8.0 - 2026-12-30
+
+### Added
+
+- The cabling map has a third look, **Ports**, for working at the rack: every port on each box where it really sits, every
+  cable from the port it is in, and both ends named (*Port 4 ⇄ eno1 · 1G*) with the patch panel port when there is one.
+  Pick a device to make its cables stand out. On phones the list names both ends of every cable.
+
 ## 2.7.0 - 2026-12-30
 
 ### Added

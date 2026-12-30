@@ -3,7 +3,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from lanxang.web.cabling_map import drawing, key, tree
+from lanxang.web.cabling_map import _ends, drawing, key, tree
 from lanxang.web.cabling_page import _boxes, _layout, cabling_csv, render_cabling_page
 from lanxang.wiring.build import build_wiring
 from lanxang.wiring.unifi import parse_unifi
@@ -324,5 +324,49 @@ def test_map_opens_simple_with_a_switch_and_draws_old_scans():
     latest = _latest()
     latest["snapshot"].pop("wireless")                                      # a scan from before 2.5.0
     page = render_cabling_page(latest, [], True, now=datetime(2026, 1, 1, 13))
-    assert 'data-look="simple" hidden' in page and 'data-look="detailed" aria-pressed="false">Detailed' in page
+    assert 'data-look="simple" hidden' in page and 'data-look="detailed" aria-pressed="false">Detailed' in page and 'data-look="ports"' in page
     assert 'class="map-tree"' in page
+
+
+def test_diagram_gets_physical_faces():
+    page = render_cabling_page(_latest(), [], True, now=datetime(2026, 1, 1, 13))
+    data = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])
+    face = data["faces"]["s:core-switch"]
+    assert face["rows"] == 1 and [p["name"] for p in face["ports"]] == ["gi1", "gi2", "gi5", "gi6"]
+    assert 'style="left:calc(0 * var(--pw));top:calc(0 * var(--ph))"' in page
+
+
+def test_server_port_squares_get_distinct_labels():
+    from lanxang.wiring.faceplate import short_labels
+
+    assert short_labels(["enp5s0", "enp6s0"]) == {"enp5s0": "5s0", "enp6s0": "6s0"}
+    assert short_labels(["enp3s0f0", "enp3s0f1"]) == {"enp3s0f0": "0", "enp3s0f1": "1"}
+    labels = short_labels(["enp5s0f0", "enp5s0f1", "enp6s0f0"])
+    assert len(set(labels.values())) == 3
+    assert short_labels(["eno1", "eno2", "enp3s0f0", "enp3s0f1"]) == {"eno1": "1", "eno2": "2", "enp3s0f0": "0f0",
+                                                                  "enp3s0f1": "0f1"}
+    assert len(set(short_labels(["a1", "b1", "ab", "abab"]).values())) == 4
+    assert short_labels(["eno1"]) == {"eno1": "1"} and short_labels([]) == {}
+    servers = {"upd:pve1": {"name": "pve1", "host": "", "ports": [_server_port("enp5s0", "00:00:5e:00:53:05"),
+                                                                 _server_port("enp6s0", "00:00:5e:00:53:06")]}}
+    latest = _latest()
+    latest["snapshot"] = build_wiring([SWITCH], None, INVENTORY, CABLING, servers=servers)
+    latest["raw"] = {"switches": {"core-switch": SWITCH}, "unifi": None, "servers": servers}
+    face = _data(render_cabling_page(latest, [], True, now=datetime(2026, 1, 1, 13)))["faces"]["srv:upd:pve1"]
+    assert [(p["name"], p["label"]) for p in face["ports"]] == [("enp5s0", "5s0"), ("enp6s0", "6s0")]
+
+
+def test_ports_look_names_both_ends_of_every_cable():
+
+    net = _net()
+    drawn = drawing(net)
+    assert sum(not x["wireless"] for x in drawn["links"]) == len(net["links"])       # every real cable, none merged
+    first = net["links"][0]
+    line = next(x for x in drawn["links"] if x["b"] == first["b"])
+    assert (line["a_port"], line["b_port"]) == (first["a_port"], first["b_port"])
+    node = next(n for n in drawn["nodes"] if n["id"] == first["b"])
+    assert all(end in tree(drawn) for end in node["ends"]) and node["ends"][0] == line["text"]
+    base = {"a_port": "Port 4", "b_port": "eno1", "up": True, "speed": 1000}
+    assert _ends(base) == "Port 4 \u21c4 eno1 \u00b7 1G"
+    assert _ends({**base, "b_port": "", "up": False, "patch": "A-03"}) == "Port 4 \u00b7 down \u00b7 A-03"
+    assert _ends({**base, "standby": True, "lag": "po1"}) == "Port 4 \u21c4 eno1 \u00b7 1G standby \u00b7 po1"
