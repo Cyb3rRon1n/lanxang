@@ -14,7 +14,7 @@ import io
 import json
 
 from lanxang.config.local import config_name
-from lanxang.web.cabling_map import drawing, key, speed_text, tree
+from lanxang.web.cabling_map import arrange, drawing, key, speed_text, tree
 from lanxang.web.device_types import behind_list, legend, type_icon
 from lanxang.web.icons import icon
 from lanxang.web.render import _esc, plural, render_page
@@ -280,7 +280,7 @@ DIAGRAM_SCRIPT = r"""
 
   // The map in one of three looks. Simple: an icon, a name, and a speed only where it isn't the usual one. Detailed: what
   // each box is and every cable's speed. Ports: every real cable from the
-  // port it is in, with both ends named, for working at the rack. Same boxes, so switching lays them out again in the new sizes.
+  // port it is in, with both ends named, for working at the rack. Same boxes in the same places, only their size changes.
   var section = document.getElementById("diagram"), info = document.getElementById("map-info");
   var data = holder && JSON.parse(holder.textContent), drawn = data && data.map, turn = 0, picked = "";
   var pen = document.createElement("canvas").getContext("2d");
@@ -333,29 +333,33 @@ DIAGRAM_SCRIPT = r"""
     var mine = ++turn, plain = look() === "simple", full = look() === "ports", boxes = {};
     var PW = 23, PS = 20, PH = 16, TOP = 42;     // a port's step, width and height, and where the first row starts
     var list = full ? drawn.links : drawn.cables;
+    // how wide the map is in the Ports look, the widest one: it decides the rows for all three
+    var widest = drawn.nodes.map(function (n, at) { return measure(n, at, false, true); });
     var graph = {
       id: "root",
       // mergeEdges: the cables out of one box share a trunk instead of running side by side
       layoutOptions: {"elk.algorithm": "layered", "elk.direction": "DOWN", "elk.edgeRouting": "ORTHOGONAL",
-                      "elk.layered.mergeEdges": full ? "false" : "true", "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+                      "elk.layered.mergeEdges": full ? "false" : "true", "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+                      "elk.layered.crossingMinimization.strategy": "INTERACTIVE",   // left to right as in drawn.nodes: the same map in every look
                       "elk.layered.spacing.nodeNodeBetweenLayers": full ? "56" : "38", "elk.spacing.edgeEdge": "9", "elk.layered.spacing.edgeNodeBetweenLayers": "22",
                       "elk.spacing.nodeNode": plain ? "14" : "16"},
-      children: drawn.nodes.map(function (n) {
-        var name = short(n.name, 30), text = wide(name, (plain ? "500" : "600") + " 12px");
-        var count = plain && n.count ? wide(String(n.count), "400 11px") + 5 : 0;
-        boxes[n.id] = {node: n, name: name, count: count ? text + 5 : 0};
-        var size = {id: n.id, height: plain ? 28 : 42,
-                    width: 37 + Math.max(text + count, plain ? 0 : wide(n.says, "400 11px") - 19)};
-        var face = full && data.faces[n.id];
-        if (full) { n.ends.forEach(function (end) { size.width = Math.max(size.width, wide(end, "500 11px") + 12); }); }
-        if (face && face.ports.length) {
-          size.width = Math.max(size.width, 18 + face.width * PW);
-          size.height = TOP + face.rows * (PH + 3) + 7;
-          boxes[n.id].face = face;
-        }
-        return size;
-      })
+      children: drawn.nodes.map(function (n, at) { return measure(n, at, plain, full); })
     };
+    function measure(n, at, plain, full) {
+      var name = short(n.name, 30), text = wide(name, (plain ? "500" : "600") + " 12px");
+      var count = plain && n.count ? wide(String(n.count), "400 11px") + 5 : 0;
+      boxes[n.id] = {node: n, name: name, count: count ? text + 5 : 0};
+      var size = {id: n.id, x: at * 1000, y: 0, height: plain ? 28 : 42,
+                  width: 37 + Math.max(text + count, plain ? 0 : wide(n.says, "400 11px") - 19)};
+      var face = full && data.faces[n.id];
+      if (full) { n.ends.forEach(function (end) { size.width = Math.max(size.width, wide(end, "500 11px") + 12); }); }
+      if (face && face.ports.length) {
+        size.width = Math.max(size.width, 18 + face.width * PW);
+        size.height = TOP + face.rows * (PH + 3) + 7;
+        boxes[n.id].face = face;
+      }
+      return size;
+    }
     var known = {}, lines = {}, below = {};
     graph.children.forEach(function (c) { known[c.id] = c; });
     var cables = list.filter(function (c) { return known[c.a] && known[c.b]; });
@@ -379,27 +383,30 @@ DIAGRAM_SCRIPT = r"""
     // rows > 1: the end devices of one box take turns over that many rows, their cables passing between the boxes above
     // through an invisible point (one wide switch would otherwise make the map too wide to read)
     function layout(rows) {
-      var points = [], edges = [], turns = {};
+      var points = {}, edges = [], turns = {}, row = {};
       lines = {};
       cables.forEach(function (c, i) {
-        var at = full ? from[i] : c.a, drop = below[c.b] ? 0 : (turns[c.a] = (turns[c.a] || 0) + 1) % rows;
+        var at = full ? from[i] : c.a, drop = row[c.b];
+        if (drop === undefined) { drop = row[c.b] = below[c.b] ? 0 : (turns[c.a] = (turns[c.a] || 0) + 1) % rows; }
         for (var step = 0; step <= drop; step++) {
           var last = step === drop, to = last ? (full ? into[i] : c.b) : "." + i + "." + step, id = "e" + i + "." + step;
-          if (!last) { points.push({id: to, width: 1, height: 1}); }
+          if (!last) { (points[c.b] = points[c.b] || []).push({id: to, width: 1, height: 1, x: known[c.b].x}); }
           lines[id] = {cable: c, last: last};
           edges.push({id: id, sources: [at], targets: [to]});
           at = to;
         }
       });
       return new ELK().layout({id: "root", layoutOptions: graph.layoutOptions, edges: edges,
-                               children: graph.children.map(function (c) {
-                                 return {id: c.id, width: c.width, height: c.height, ports: (c.ports || []).map(function (p) { return Object.assign({}, p); }),
-                                         layoutOptions: full ? {"elk.portConstraints": boxes[c.id].face ? "FIXED_POS" : "FIXED_SIDE"} : {}};
-                               }).concat(points)});
+                               children: [].concat.apply([], graph.children.map(function (c) {      // a point keeps its box's place in the order
+                                 return (points[c.id] || []).concat({id: c.id, x: c.x, y: 0, width: c.width, height: c.height, ports: (c.ports || []).map(function (p) { return Object.assign({}, p); }),
+                                         layoutOptions: full ? {"elk.portConstraints": boxes[c.id].face ? "FIXED_POS" : "FIXED_SIDE"} : {}});
+                               }))});
     }
-    layout(1).then(function (res) {
+    new ELK().layout({id: "root", layoutOptions: graph.layoutOptions, children: widest, edges: drawn.cables.filter(function (c) {
+      return known[c.a] && known[c.b];
+    }).map(function (c, i) { return {id: "w" + i, sources: [c.a], targets: [c.b]}; })}).then(function (res) {
       var fits = frame.clientWidth / (res.width + 20);
-      return fits > 0.8 ? res : layout(Math.min(4, Math.ceil(0.9 / fits)));
+      return layout(fits > 0.75 ? 1 : Math.min(4, Math.ceil(0.9 / fits)));
     }).then(function (res) {
       if (mine !== turn) { return; }             // switched again meanwhile
       while (svg.firstChild) { svg.removeChild(svg.firstChild); }
@@ -1209,8 +1216,9 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
 
     warnings = "".join(f"<li>{_esc(warning)}</li>" for warning in snapshot["warnings"])
     notes = "".join(f"<li>{_esc(note)}</li>" for note in snapshot.get("notes") or [])
-    drawn = drawing(snapshot, _ports_in_use(snapshot, latest.get("raw") or {}, faceplates, layouts), drives)
-    data = json.dumps({"map": drawn, "faces": faces(snapshot, latest.get("raw") or {}, faceplates, layouts),
+    boxes = faces(snapshot, latest.get("raw") or {}, faceplates, layouts)
+    drawn = arrange(drawing(snapshot, _ports_in_use(snapshot, latest.get("raw") or {}, faceplates, layouts), drives), boxes)
+    data = json.dumps({"map": drawn, "faces": boxes,
                        **_editor_data(snapshot, latest.get("raw") or {}, faceplates, layouts, devices)}).replace("<", "\\u003c")
 
     rows = "".join(

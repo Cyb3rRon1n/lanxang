@@ -3,7 +3,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from lanxang.web.cabling_map import _ends, drawing, key, tree
+from lanxang.web.cabling_map import _ends, arrange, drawing, key, tree
 from lanxang.web.cabling_page import _boxes, _layout, cabling_csv, render_cabling_page
 from lanxang.wiring.build import build_wiring
 from lanxang.wiring.unifi import parse_unifi
@@ -370,3 +370,19 @@ def test_ports_look_names_both_ends_of_every_cable():
     assert _ends(base) == "Port 4 \u21c4 eno1 \u00b7 1G"
     assert _ends({**base, "b_port": "", "up": False, "patch": "A-03"}) == "Port 4 \u00b7 down \u00b7 A-03"
     assert _ends({**base, "standby": True, "lag": "po1"}) == "Port 4 \u21c4 eno1 \u00b7 1G standby \u00b7 po1"
+
+
+def test_boxes_have_one_order_for_every_look():
+    """By port, a box with many behind it last; a loop or a cable to nowhere doesn't break it."""
+
+    def link(a, b, port=""):
+        return {"a": a, "b": b, "a_port": port}
+    links = [link("router", "core", "1"), link("router", "camera", "4"), link("router", "ap", "3"), link("core", "nas", "9"),
+             link("core", "pc", "2"), link("core", "tv", "1"), link("core", "mystery", "?"), link("core", "nas", "3"),
+             link("ap", "mesh"), link("mesh", "ap"), link("core", "gone", "1")]
+    drawn = {"nodes": [{"id": i} for i in ("mesh", "core", "nas", "pc", "tv", "mystery", "camera", "ap", "router", "lonely")],
+             "links": links, "cables": list(reversed(links))}
+    ports = {"ports": [{"name": str(n), "x": (n - 1) // 2, "row": (n - 1) % 2} for n in range(1, 11)]}
+    found = arrange(drawn, {"router": ports, "core": ports})
+    assert [n["id"] for n in found["nodes"]] == ["router", "ap", "mesh", "camera", "core", "tv", "pc", "nas", "mystery", "lonely"]
+    assert [c["b"] for c in found["cables"] if c["a"] == "router"] == ["ap", "camera", "core"]

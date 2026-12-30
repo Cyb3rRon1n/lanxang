@@ -132,6 +132,46 @@ def drawing(snapshot, ports=None, drives=None):
     return {"nodes": nodes, "cables": lines, "links": links + [line for line in lines if line["wireless"]], "usual": usual}
 
 
+def arrange(drawn, faces):
+    """Put the boxes in the order the map draws them, left to right, the same in every look: what hangs off one box in
+    the order of its ports, but a box with many more behind it last, so the small ones don't end up in between."""
+
+    last = (999, 0)                                              # a port nobody has drawn
+    nodes, below, has_parent = {node["id"]: node for node in drawn["nodes"]}, {}, set()
+    for link in drawn["links"]:
+        cells = [(cell["x"], cell["row"]) for cell in (faces.get(link["a"]) or {}).get("ports") or [] if cell["name"] == link.get("a_port")]
+        spots = below.setdefault(link["a"], {})
+        spots[link["b"]] = min([spots.get(link["b"], last), *cells])
+        has_parent.add(link["b"])
+
+    def size(node_id):                                       # it and everything behind it
+        found, ahead = set(), [node_id]
+        while ahead:
+            box = ahead.pop()
+            if box not in found:
+                found.add(box)
+                ahead.extend(below.get(box, {}))
+        return len(found)
+
+    order = []
+
+    def visit(node_id):
+        if node_id in order or node_id not in nodes:
+            return
+        order.append(node_id)
+        spots = below.get(node_id, {})
+        for b in sorted(spots, key=lambda b: (size(b) > 3, spots[b])):
+            visit(b)
+
+    for node_id in [*(i for i in nodes if i not in has_parent), *nodes]:
+        visit(node_id)
+    place = {node_id: i for i, node_id in enumerate(order)}
+    drawn["nodes"] = [nodes[i] for i in order]
+    for lines in (drawn["cables"], drawn["links"]):          # the phone's list follows the same order
+        lines.sort(key=lambda line: (place.get(line["a"], 0), place.get(line["b"], 0)))
+    return drawn
+
+
 def tree(drawn):
     """The map as a nested list, for screens too narrow for the drawing. A box with two parents is listed once."""
 
