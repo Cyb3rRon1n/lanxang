@@ -26,7 +26,7 @@ def _connect(host, port):
     return True, None
 
 
-def _install(host, port, admin_user, password, write, on_line):
+def _install(host, port, admin_user, password, write, on_line, drives=False):
 
     from lanxang.updates import apply
     from lanxang.updates.collect import public_key
@@ -35,7 +35,7 @@ def _install(host, port, admin_user, password, write, on_line):
     if not read:
         return False, "ssh-keygen isn't installed on the Lanxang machine"
     return apply.install_with_password(host, port, admin_user, password, read, apply.apply_key() if write else None,
-                                       on_line=on_line)
+                                       on_line=on_line, drives=drives)
 
 
 def _check(host):
@@ -97,6 +97,7 @@ class AddMachine:
         body = body if isinstance(body, dict) else {}
         form = {key: str(body.get(key) or "").strip() for key in ("name", "host", "port", "role", "method", "admin_user")}
         password = str(body.get("admin_password") or "")
+        drives = body.get("drives") in (True, "true", "on", "1")
         form["port"] = form["port"] or "22"
         form["role"] = form["role"] or READ_ONLY
         form["method"] = form["method"] or "password"
@@ -122,7 +123,7 @@ class AddMachine:
                 return False, f"Already adding {self.task['name']} - wait for it to finish."
             self.task = {"running": True, "name": form["name"], "lines": [], "ok": None, "finished_at": None}
         try:
-            self.thread_factory(target=self._run, args=(form, password), daemon=True).start()
+            self.thread_factory(target=self._run, args=(form, password, drives), daemon=True).start()
         except Exception as error:            # otherwise the slot would stay "running" forever
             self._end(False, f"Couldn't start: {error}")
             return False, "Couldn't start - try again."
@@ -142,15 +143,15 @@ class AddMachine:
         with self.lock:
             self.task.update(running=False, ok=ok, finished_at=utcnow().isoformat())
 
-    def _run(self, form, password):
+    def _run(self, form, password, drives=False):
 
         try:
-            self._steps(form, password)
+            self._steps(form, password, drives)
         except Exception as error:            # the page must always see an end
             text = f"Something went wrong: {type(error).__name__}: {error}"
             self._end(False, (text.replace(password, "•••") if password else text)[:300])
 
-    def _steps(self, form, password):
+    def _steps(self, form, password, drives=False):
 
         from lanxang.config.models import ApplyHost, UpdateHost
 
@@ -170,7 +171,7 @@ class AddMachine:
         if form["method"] == "password":
             step(f"Signing in as {form['admin_user']} and running the setup - this can take a minute...")
             ok, message = self.install(address, port, form["admin_user"], password, installs,
-                                       lambda line: self._line("out", line, password))
+                                       lambda line: self._line("out", line, password), **({"drives": True} if drives else {}))
             password = ""                    # done with it
             if not ok:
                 hint = (" - check the admin user and password." if "Permission denied" in message

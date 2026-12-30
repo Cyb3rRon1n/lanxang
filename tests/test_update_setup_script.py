@@ -21,7 +21,8 @@ def _setup(*args):
 
 @pytest.mark.parametrize("args", [
     ["--read-key", KEY], ["--read-key", KEY, "--apply-key", KEY.replace("updates", "apply")], ["--remove-apply"],
-    ["--read-key", "ssh-ed25519 AAAA"], ["--read-key", KEY, "--from", "/tmp/x"]])
+    ["--read-key", "ssh-ed25519 AAAA"], ["--read-key", KEY, "--from", "/tmp/x"], ["--drives"], ["--remove-drives"],
+    ["--read-key", KEY, "--drives"]])
 def test_accepts_keys_and_options(args):
 
     result = _setup(*args)
@@ -39,6 +40,7 @@ def test_accepts_keys_and_options(args):
     (["--read-key", KEY, "--apply-key", "nope"], "--apply-key isn't"),
     (["--apply-key", KEY], "needs --read-key"),
     (["--read-key", KEY, "--yes"], "unknown option"),
+    (["--drives", "--remove-drives"], "don't go together"),
 ])
 def test_refuses_bad_arguments(args, message):
 

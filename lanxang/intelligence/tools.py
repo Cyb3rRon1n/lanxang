@@ -311,11 +311,11 @@ def _disks_handler(config: LanxangConfig):
         from lanxang.web.metrics import _sources
 
         found = _sources()["disks"](PostureStore().statuses())
-        disks = [{"host": host, **{k: disk.get(k) for k in ("dev", "model", "temp", "health", "life")}}
+        disks = [{"host": host, **{k: disk.get(k) for k in ("dev", "model", "temp", "health", "life", "bad", "crc")}}
                  for host, listed in found for disk in listed]
 
         if not disks:
-            return _not_set_up("Disk health comes from the Proxmox scan and the NAS card on the Setup page.")
+            return _not_set_up("Disk health comes from the Proxmox scan, the NAS card on the Setup page and machines added with \"Also show its drives\".")
 
         return _cap(disks)
 

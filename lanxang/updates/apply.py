@@ -26,7 +26,7 @@ APPLY_USER = "lanxang-apply"
 APPLY_KEY_PATH = Path("inventory/updates_apply_ed25519")
 # this release's script, never main's: it runs as root (its own REF is the same tag)
 SETUP_URL = f"https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v{__version__}/tools/lanxang-updates-setup.sh"
-TOOL_NAMES = ("lanxang-update-status", "lanxang-apply", "lanxang-updates-setup.sh")
+TOOL_NAMES = ("lanxang-update-status", "lanxang-apply", "lanxang-drives", "lanxang-updates-setup.sh")
 TOOLS_DIRS = (Path(__file__).resolve().parents[2] / "tools", Path("/app/tools"))   # a source checkout, the image
 TIMEOUT = 60
 SETUP_TIMEOUT = 300                     # installing sudo on a bare machine can take a while
@@ -111,20 +111,20 @@ def tools_folder():
     return next((folder for folder in TOOLS_DIRS if all((folder / name).is_file() for name in TOOL_NAMES)), None)
 
 
-def setup_bundle(read_key, write_key, tools):
-    """A shell program that writes the three scripts to a private temp folder and runs the setup from there."""
+def setup_bundle(read_key, write_key, tools, drives=False):
+    """A shell program that writes the scripts to a private temp folder and runs the setup from there."""
 
     parts = ["set -e", "d=$(mktemp -d)", "trap 'rm -rf \"$d\"' EXIT"]
     for name in TOOL_NAMES:
         marker = f"LANXANG_EOF_{secrets.token_hex(6)}"
         parts.append(f"cat > \"$d/{name}\" <<'{marker}'\n{(tools / name).read_text().rstrip()}\n{marker}")
     keys = f"--read-key {shlex.quote(read_key)}" + (f" --apply-key {shlex.quote(write_key)}" if write_key else "")
-    parts.append(f'sh "$d/lanxang-updates-setup.sh" --from "$d" {keys}')
+    parts.append(f'sh "$d/lanxang-updates-setup.sh" --from "$d" {keys}' + (" --drives" if drives else ""))
     return "\n".join(parts) + "\n"
 
 
 def install_with_password(address, port, admin_user, password, read_key, write_key, run=subprocess.run, tools=None,
-                          on_line=None):
+                          on_line=None, drives=False):
     """(ok, message): run the setup on a machine once, signing in as an admin with a password (or a key the admin
     user already accepts). The password is used for this one connection and kept nowhere. on_line, when given, gets
     what the machine printed, line by line, with the password scrubbed out."""
@@ -156,7 +156,7 @@ def install_with_password(address, port, admin_user, password, read_key, write_k
         result = run([ssh, "-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1", "-o", "ConnectTimeout=10",
                       "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={KNOWN_HOSTS}",
                       "-p", str(int(port)), f"{admin_user.strip()}@{address}", REMOTE],
-                     input=f"{password}\n{setup_bundle(read_key, write_key, tools)}", capture_output=True, text=True,
+                     input=f"{password}\n{setup_bundle(read_key, write_key, tools, drives)}", capture_output=True, text=True,
                      encoding="utf-8", errors="replace", timeout=SETUP_TIMEOUT, env=env)
     except subprocess.TimeoutExpired:
         return False, f"no answer within {SETUP_TIMEOUT} s"

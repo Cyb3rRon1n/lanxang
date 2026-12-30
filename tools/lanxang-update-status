@@ -7,6 +7,8 @@
 # running_kernel, newest_kernel, boot_id (new after every restart), hardware (gpus, ram_mb, arch - what a model
 # advisor needs), ports (the wired network ports: name, mac, perm_mac, speed, up, bus, master, master_mac - what the
 # cabling map labels the server end of a cable with).
+# drives: whether the drives helper (lanxang-drives, a root timer) has written what it found here; asked for with the
+# word "drives" as the command, this prints that file and nothing else.
 # Read-only and needs no root: it reads the package manager's own caches and logs and never refreshes them, so the
 # counts are as fresh as the machine's own daily refresh (cache_age_hours says how fresh).
 #
@@ -21,6 +23,10 @@ PATH=${LANXANG_TEST_BIN:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin
 export PATH
 LC_ALL=C
 export LC_ALL
+DRIVES=$R/var/lib/lanxang-drives/drives.json
+case "${SSH_ORIGINAL_COMMAND:-${1:-}}" in     # compared with this one word, never run
+    drives|*" drives") if [ -r "$DRIVES" ]; then cat "$DRIVES"; else echo '{}'; fi; exit 0 ;;
+esac
 CORE="kernel kernel-core kernel-rt glibc linux-firmware systemd dbus dbus-broker dbus-daemon gnutls openssl-libs"
 [ -w "${HOME:-/nonexistent}" ] || HOME=${TMPDIR:-/tmp}     # dnf keeps per-user state under $HOME
 export HOME
@@ -199,7 +205,7 @@ if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
     packages=$(printf '%s\n' "$upgradable" | grep '/' | cut -d/ -f1 | sort -u | head -n 300)
     security=$(printf '%s\n' "$upgradable" | cut -d' ' -f1 | grep -c -e '-security')
     # "bash/noble-updates,noble-security 5.2.21-2ubuntu4.1 amd64 [upgradable from: 5.2.21-2ubuntu4]"
-    details=$(printf '%s\n' "$upgradable" | awk -v us="$US" '{ split($1, a, "/"); was = ""
+    details=$(printf '%s\n' "$upgradable" | awk -v us="$US" 'NF > 1 { split($1, a, "/"); was = ""
                   if ($(NF - 1) == "from:") { was = $NF; sub(/\]$/, "", was) }
                   print "D" us a[1] us $2 us was us (a[2] ~ /-security/ ? 1 : 0) }'
               printf '%s\n' "$packages" | xargs -r dpkg-query -W -f='S\t${Package}\t\t${binary:Summary}\n' 2>/dev/null \
@@ -333,4 +339,5 @@ printf '"boot_id": %s, ' "$(json_str "$(cat $R/proc/sys/kernel/random/boot_id 2>
 ram=$(awk '/^MemTotal:/ { print int($2 / 1024) }' $R/proc/meminfo 2>/dev/null)
 printf '"hardware": {"gpus": %s, "ram_mb": %s, "arch": %s}, ' "$(gpu_list)" "$(json_num "$ram")" \
     "$(json_str "$(uname -m 2>/dev/null)")"
+printf '"drives": %s, ' "$([ -r "$DRIVES" ] && echo true || echo false)"
 printf '"ports": %s}\n' "$(port_list)"

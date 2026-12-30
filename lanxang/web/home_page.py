@@ -177,17 +177,23 @@ def parse_mdstat(text):
     return arrays
 
 
-def build_storage(arrays, usage, feeds, pve_scan, topology=None, health=None, nas=None):
+def build_storage(arrays, usage, feeds, pve_scan, topology=None, health=None, nas=None, machines=()):
     """
     Rows for the storage card. arrays: parse_mdstat() output; usage: {label:
     psutil.disk_usage() result} for configured storage_paths; feeds: status
     feeds from get_host_health() (a RAID card watchdog: temp/state/warn);
-    pve_scan: the latest Proxmox scan payload (nodes carry storage/zfs).
+    pve_scan: the latest Proxmox scan payload (nodes carry storage/zfs);
+    machines: machine_drives.nodes(), Linux machines that report their drives.
     """
 
     rows = []
 
+    here = str((topology or {}).get("host") or "").lower()
+    listed = {pool["name"] for node in machines if node["name"].lower() == here for pool in node["zfs"]}
+
     for a in arrays:
+        if a["name"] in listed:                    # this machine's drives picture has the array
+            continue
         bad = a["state"] != "active" or a["degraded"] or a["failed"]
         detail = f"{a['level'].upper()} · {plural(a['disks'], 'disk')} · {a['state']}"
         if a["degraded"] or a["failed"]:
@@ -213,7 +219,9 @@ def build_storage(arrays, usage, feeds, pve_scan, topology=None, health=None, na
 
     nas_nodes = [{"name": nas["name"], "zfs": (nas.get("info") or {}).get("pools") or [],
                   "disks": (nas.get("info") or {}).get("disks") or []}] if nas and nas.get("name") else []
-    for node in nodes + nas_nodes:
+    named = {(pve_host if pve_host and len(nodes) == 1 else node["name"]).lower() for node in nodes}
+    machines = [node for node in machines if node["name"].lower() not in named]
+    for node in [*nodes, *nas_nodes, *machines]:
         host = pve_host if pve_host and len(nodes) == 1 and node in nodes else node["name"]
         for pool in node.get("zfs", []):
             pct = round((pool.get("alloc") or 0) / pool["size"] * 100) if pool.get("size") else 0
@@ -225,7 +233,7 @@ def build_storage(arrays, usage, feeds, pve_scan, topology=None, health=None, na
         rows.append({"name": nas.get("name") or "NAS", "detail": "can't read it — see Setup", "warn": True})
 
     state = "unknown" if not rows else ("warn" if any(r["warn"] for r in rows) else "ok")
-    servers = [(pve_host if pve_host and len(nodes) == 1 else node["name"], node) for node in nodes]
+    servers = [(pve_host if pve_host and len(nodes) == 1 else node["name"], node) for node in nodes] + [(node["name"], node) for node in machines]
 
     return {"rows": rows, "state": state, "servers": servers}
 
@@ -342,7 +350,7 @@ def _card(href, title, state, inner, wide=False, flagged=False):
             f"{inner}</a>")
 
 
-STORAGE_SOURCES = {"nas", "nas-disks", "disks"}     # alerts the Storage & RAID card already shows
+STORAGE_SOURCES = {"nas", "nas-disks", "disks", "machine-disks", "machine-drives"}     # alerts the Storage & RAID card already shows
 
 
 def attention_items(posture, hosts, storage, access_reviews=(), open_alerts=()):
