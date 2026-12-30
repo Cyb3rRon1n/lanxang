@@ -149,6 +149,27 @@ def _minutes(span):
     return f"{minutes} min" if minutes < 120 else f"{minutes // 60} h {minutes % 60} min"
 
 
+def _restarting(settings, store, now):
+    """{address: when} for machines Lanxang is restarting right now (an approved update's restart)."""
+
+    from lanxang.updates.jobs import JobStore, restarts
+
+    if not settings.updates.hosts:
+        return {}
+    return {host.host: at for host, at, running in restarts(settings, now - timedelta(days=1), JobStore(store.engine))
+            if running}
+
+
+def _expected(store, check, restarted, now):
+    """Is this check down only because its machine is being restarted? One that failed before that isn't."""
+
+    from lanxang.updates.jobs import _target_host
+
+    at = restarted.get(_target_host(check.target))
+    since = store.outage_start(check.name, now) if at else None
+    return bool(since and since >= at)
+
+
 def run(settings, store, now, *, check=probe, send=None):
     """One pass over every check. Returns {name: (ok, ms, detail)}."""
 
@@ -160,6 +181,7 @@ def run(settings, store, now, *, check=probe, send=None):
         report("uptime", [], now, store)
         return {}
     was_down = {c.name: _down(store, c.name, fail_after) for c in checks}
+    restarted = _restarting(settings, store, now)
     with ThreadPoolExecutor(max_workers=min(16, len(checks))) as pool:      # a slow check never holds up the rest
         results = dict(zip([c.name for c in checks], pool.map(lambda c: check(c.target, c.timeout), checks)))
     store.save(results, now)
@@ -167,6 +189,8 @@ def run(settings, store, now, *, check=probe, send=None):
     found, texts = [], []
     for c in checks:
         down = _down(store, c.name, fail_after)
+        if (down or was_down[c.name]) and _expected(store, c, restarted, now):
+            continue
         detail = results[c.name][2]
         if down:
             found.append(issue("down", c.name, f"{c.name} is down", f"{c.target}: {detail}", href="/uptime"))

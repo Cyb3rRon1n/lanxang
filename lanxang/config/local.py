@@ -8,6 +8,7 @@ load_config() puts them into the environment unless the real environment (.env) 
 settings.yaml can reference them as ${NAME} and secret values never appear in a settings file or a page.
 """
 
+import functools
 import json
 import logging
 import os
@@ -126,10 +127,22 @@ def write_settings(data):
         _write(SETTINGS_FILE, yaml.safe_dump(data, sort_keys=False), 0o644)
 
 
+@functools.lru_cache(maxsize=2)
+def _user_file(file, changed, size):
+    """The config file, parsed once per version of it: the Setup page asks locked() about every field. Read only."""
+
+    return _read_yaml(file)
+
+
 def locked(path):
     """True when the config file sets this setting (a tuple of keys), so the Setup page shows it read-only."""
 
-    node = _read_yaml(config_file())
+    file = config_file()
+    try:
+        stat = file.stat()
+        node = _user_file(file, stat.st_mtime_ns, stat.st_size)
+    except OSError:                          # no config file, or one that can't be read
+        node = _read_yaml(file)
     for key in path:
         if not isinstance(node, dict) or key not in node:
             return False

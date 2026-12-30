@@ -218,6 +218,8 @@ def handle(method, path, body=None, user=""):
         return _handle(method, path, body, user)
     except Unreadable as error:             # a damaged settings file: say so instead of saving over it
         return 409, {"error": str(error)}
+    except OverflowError:                   # an id too large for the database: nothing can have it
+        return 404, {"error": "not found"}
 
 
 def _handle(method, path, body, user):

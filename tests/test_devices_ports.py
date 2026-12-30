@@ -178,3 +178,33 @@ def test_each_new_destination_is_its_own_alert_with_a_stable_key():
                                                    _fw(55662, "192.0.2.45", 55662, "UPnP: NAT-PMP 55662 udp")]))
     assert [t.key for t in texts] == ["ports:forward:192.0.2.40:3074", "ports:forward:192.0.2.45:55662"]
     assert "TCP 3074" in texts[0] and "UDP 3074" in texts[0] and "192.0.2.45" not in texts[0]
+
+
+def test_ports_picked_at_random_are_listed_but_never_alert():
+    old = {"learned": True, "devices": {}, "listeners": {"open": [22, 40000], "known": [22, 40000, 51000]}}
+    texts, state = assess(old, current([], listeners=[22, 45678, 60123]))
+    assert texts == [] and state["listeners"] == {"open": [22], "random": [45678, 60123], "known": [22]}
+    texts, state = assess(state, current([], listeners=[22, 5000, 32400]))        # real services still do
+    assert len(texts) == 1 and "5000" in texts[0] and "32400" in texts[0]
+    texts, _ = assess(state, {**current([], listeners=[22, 5000, 32400, 45678]), "random_ports": (50000, 60999)})
+    assert len(texts) == 1 and "45678" in texts[0]                                # this machine's own range counts
+    assert ports_module.random_ports(lambda path: "1024\t2000\n") == (1024, 2000)
+    assert ports_module.random_ports(lambda path: "") == ports_module.RANDOM_PORTS
+    page = _open_ports({"ip": "192.0.2.5", **state["listeners"], "random": [45678]})
+    assert "45678" in page and "never send an alert" in page
+
+
+def test_an_address_belongs_to_the_device_that_answers_there_now(temp_db):
+    store, sent = PostureStore(temp_db), []
+    gone = {"id": 1, "name": "old-vm", "ip": "192.0.2.20", "last_seen": "2026-10-01T00:00:00",
+            "sightings": [{"external_id": "aa:bb:cc:00:00:99"}]}
+    here = {"id": 2, "name": "handheld", "ip": "192.0.2.20", "last_seen": "2026-09-01T00:00:00",
+            "sightings": [{"external_id": "AA:BB:CC:00:00:00"}]}
+    opened = {22}
+    kwargs = dict(read=files(["192.0.2.20"]), check=lambda ip, port, t: port in opened, listeners=lambda: [22],
+                  upnp=lambda gw: None, local_ips=lambda: set(), send=sent.append)
+    run(LanxangConfig(), store, [here, gone], NOW, **kwargs)
+    opened.add(5900)
+    _, state = run(LanxangConfig(), store, [here, gone], NOW, **kwargs)
+    assert len(sent) == 1 and "handheld" in sent[0] and sent[0].count("5900") == 1 and set(state["devices"]) == {"2"}
+    assert probe(["192.0.2.20"] * 2, [22], check=lambda *a: True) == {"192.0.2.20": [22]}

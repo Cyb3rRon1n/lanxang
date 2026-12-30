@@ -330,9 +330,13 @@ def _open_ports(ports):
                 'ports on online devices during each scan.</p></div>')
     items = "".join(f"<li>{_esc(port_label(port))}</li>" for port in ports["open"])
 
+    random = ports.get("random")
+    extra = (f'<p class="muted">Also {_esc(", ".join(map(str, random)))}: programs on this machine picked these at '
+             'random. They change with every restart, so they never send an alert.</p>') if random else ""
+
     return ('<div class="card"><h2>Open ports</h2>'
             + (f"<ul>{items}</ul>" if items else '<p class="muted">None of the common service ports answer.</p>')
-            + f'<p class="muted">Last seen at {_esc(ports["ip"])}. A newly opened port sends an alert.</p></div>')
+            + f'<p class="muted">Last seen at {_esc(ports["ip"])}. A newly opened port sends an alert.</p>{extra}</div>')
 
 
 def _wired(node):

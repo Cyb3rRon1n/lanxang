@@ -5,6 +5,24 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.3.1 - 2026-12-29
+
+### Changed
+
+- Open ports: numbers that programs on the Lanxang host pick at random no longer alert. Every restart brought new ones,
+  and remembering them all could hide a real new port. They are listed on that machine's device page instead.
+- A restart you approved on Servers → Updates no longer sets off its own alerts: services on that machine being down and
+  its links dropping are expected until it should be back. If it doesn't come back, you hear about that as before.
+- Setup opens faster: the config file is read once instead of once per field.
+
+### Fixed
+
+- Setup → Send test goes out from `lanxang-scan`, which sends the real alerts. In Docker the page is on another network,
+  so a test could pass while every real alert failed. The Signal example address was one of those: use the published
+  port (`http://127.0.0.1:8080`), not the container's name.
+- A new open port was reported twice when a device that is gone still had the same address on record.
+- An impossibly large device or alert number in a request is answered with "not found" instead of an error.
+
 ## 2.3.0 - 2026-12-29
 
 ### Changed

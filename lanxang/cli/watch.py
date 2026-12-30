@@ -345,6 +345,12 @@ def posture_watch(
 
     settings = load_config()
 
+    if not once:                              # Setup's "Send test" goes out from here, where real alerts do
+        import threading
+
+        from lanxang.alerts import remote_test
+        threading.Thread(target=remote_test.serve, daemon=True).start()
+
     if not settings.posture.enabled:
         console.print(f"Posture collection is off (posture.enabled: false in {config_name()}).")
         if once:
@@ -592,6 +598,9 @@ def ports_check(
     listeners = (state.get("listeners") or {}).get("open")
     if listeners is not None:
         console.print(f"This host listens on: {', '.join(map(str, listeners)) or 'nothing'}")
+        random = (state.get("listeners") or {}).get("random")
+        if random:
+            console.print(f"Picked at random by programs: {', '.join(map(str, random))}")
     forwards = (state.get("forwards") or {}).get("open")
     console.print("Router: " + ("unknown (no UniFi console and no UPnP answer)" if forwards is None else
                                 f"{len(forwards)} port forward(s), UPnP {'on' if state.get('upnp') else 'off'}"))
