@@ -389,7 +389,9 @@ The web page's **Alerts** tab lists everything the checks below find: *Needs act
 
 The cabling map (web `/cabling`): every switch port, what's plugged into it, patch panels, and cable health. Read-only: lanxang reads your switches over SNMPv3 and, optionally, a UniFi console, and never changes their settings. The lanxang-scan container refreshes it every cycle; the page's **Refresh map** button does it on demand.
 
-The page's **Map** view opens fitted to the screen (the whole map visible). The buttons on the map zoom in and out, **Fit** shows it whole again, **100%** shows it at full size and **Full screen** fills the screen with it (where the browser allows). Drag to move a zoomed map; Ctrl+wheel or a pinch zooms where you point; with the map focused, `+`, `-` and `0` zoom in, out and fit. A plain click on a box still opens its panel. **Export SVG** always saves the whole map at full size.
+The page's **Map** view has two looks, and the page remembers which one you picked. **Simple** is an icon and a name per device; a cable shows its speed only when it isn't the usual one, and an access point shows how many devices are on its Wi-Fi. **Detailed** adds what each device is, how many ports are in use, every cable's speed and spare cables. Pick a device for its cable, port and traffic, with links to its page and its ports. Access points that join over Wi-Fi (a UniFi mesh) hang off the access point they joined with a dashed line. On a phone the map is a list, indented the way things are plugged in.
+
+It opens fitted to the screen. The buttons on the map zoom in and out, **Fit** shows it whole again, **100%** shows it at full size and **Full screen** fills the screen with it (where the browser allows). Drag to move a zoomed map; Ctrl+wheel or a pinch zooms where you point; with the map focused, `+`, `-` and `0` zoom in, out and fit. **Export SVG** saves the whole map at full size in the look you see.
 
 ```yaml
 wiring:
@@ -417,7 +419,7 @@ wiring:
 
 ### Traffic
 
-Each scan compares every port's byte counters (64-bit `ifHCInOctets`/`ifHCOutOctets` over SNMP; UniFi's port table) with the scan before, giving the average traffic over that gap - 15 minutes with the default scan interval, so short bursts are smoothed out. Nothing extra is polled. On the map, a cable over half its link speed is drawn thick orange and over 80% red, and its label shows the rate. The **Port map** has a *Traffic (24 h)* column with a small graph per port; hover it for now, in/out and the peak. Rates are kept 7 days. A counter reset (switch reboot) skips one point instead of showing a spike.
+Each scan compares every port's byte counters (64-bit `ifHCInOctets`/`ifHCOutOctets` over SNMP; UniFi's port table) with the scan before, giving the average traffic over that gap - 15 minutes with the default scan interval, so short bursts are smoothed out. Nothing extra is polled. On the map, a cable over half its link speed is drawn thick orange and over 80% red; pick the device to see the rate. The **Port map** has a *Traffic (24 h)* column with a small graph per port; hover it for now, in/out and the peak. Rates are kept 7 days. A counter reset (switch reboot) skips one point instead of showing a spike.
 
 ### Cable health
 
@@ -447,7 +449,7 @@ Each scan compares every connected port's counters with the scan before it, so o
 
 **PoE:** ports powering a device show ⚡ on the faceplate, ports that can supply PoE but aren't have a dashed outline, and each device's line shows its PoE use and budget ("PoE 6.5 W of 30 W"). Hover a port for the PoE class, mode and watts. Switches report this over SNMP (the standard POWER-ETHERNET-MIB; per-port watts only come from UniFi), UniFi devices through the console. "Started/stopped delivering PoE" appears with the other changes since the last scan.
 
-**Spanning tree, link bundles and VLANs:** when two or more cables join the same two switches or routers, the map checks spanning tree. If all but one cable is blocked, the spare shows as a grey dotted *standby* line, with a quiet note saying which port is idle. If more than one cable carries traffic, that's a **loop risk**: a warning at the top of the page and one alert (plus another when it's fixed). Cables bundled with LACP draw thicker and are labelled with the bundle name (for example `Po1`), with no warning. Hover a port to see its bundle, spanning-tree state and VLANs ("VLAN 1, tagged 20, 30"). When the switches carry more than one VLAN, a **VLAN** picker above the faceplates dims every port not on the chosen VLAN. The switch model (from `sysDescr`) shows next to its name. All of this uses standard MIBs (BRIDGE-MIB spanning tree, IEEE 802.3ad LAG-MIB, Q-BRIDGE-MIB VLANs). UniFi devices report their spanning-tree state and bundles through the console. A switch that lacks one of these tables just shows nothing for it.
+**Spanning tree, link bundles and VLANs:** when two or more cables join the same two switches or routers, the map checks spanning tree. If all but one cable is blocked, the spare shows as a dotted line in the Detailed look, with a quiet note saying which port is idle. If more than one cable carries traffic, that's a **loop risk**: a warning at the top of the page and one alert (plus another when it's fixed). Cables bundled with LACP are one line marked `2 × 1G`, with no warning; pick the device for the bundle's name (for example `Po1`). Hover a port to see its bundle, spanning-tree state and VLANs ("VLAN 1, tagged 20, 30"). When the switches carry more than one VLAN, a **VLAN** picker above the faceplates dims every port not on the chosen VLAN. The switch model (from `sysDescr`) shows next to its name. All of this uses standard MIBs (BRIDGE-MIB spanning tree, IEEE 802.3ad LAG-MIB, Q-BRIDGE-MIB VLANs). UniFi devices report their spanning-tree state and bundles through the console. A switch that lacks one of these tables just shows nothing for it.
 
 Problems turn the port red on the faceplate, appear in **Cable health** and send one alert to every `notify:` channel, plus another alert when they clear. "Watch" findings are shown on the page only, because they have harmless causes too often to send alerts about. Switches without the EtherLike counters fall back to plain input errors, and UniFi ports use the console's own error counts.
 
@@ -636,7 +638,7 @@ Setup card shows the exact lines for it. On each machine, as root:
    `useradd --system --create-home --shell /bin/sh lanxang-updates` (sshd runs the forced command through the
    user's shell, so it can't be `nologin`)
 2. Install the script of the Lanxang version you run (the Setup card shows this line with the right one):
-   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.4.0/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
+   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.5.0/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
 3. Add Lanxang's key to `~lanxang-updates/.ssh/authorized_keys` (mode 600, owned by that user), pinned to the script
    with a forced command, so the key can run nothing else - no shell, no forwarding:
    ```

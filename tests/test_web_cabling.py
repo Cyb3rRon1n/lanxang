@@ -3,7 +3,8 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from lanxang.web.cabling_page import cabling_csv, render_cabling_page
+from lanxang.web.cabling_map import drawing, key, tree
+from lanxang.web.cabling_page import _boxes, _layout, cabling_csv, render_cabling_page
 from lanxang.wiring.build import build_wiring
 from lanxang.wiring.unifi import parse_unifi
 from tests.test_web_server import running_server  # noqa: F401  (fixture)
@@ -40,7 +41,7 @@ def test_map_legend_counts_each_type_group_and_boxes_carry_their_style():
     legend = page.split('class="type-legend"', 1)[1].split("</div>", 1)[0]
     assert 'data-group="network"' in legend and "Network gear" in legend and 'aria-pressed="false"' in legend
     assert "var(--t-net)" in legend
-    data = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])
+    data = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])["map"]
     gateway = next(n for n in data["nodes"] if n["name"] == "gateway")
     assert gateway["color"] == "var(--t-net)" and "<" in gateway["icon"]     # icon = SVG path markup for the box
 
@@ -84,10 +85,14 @@ def test_routes(running_server):  # noqa: F811
         assert error.code == 403
 
 
-def test_diagram_gets_physical_faces():
+def _face(latest, node_id, panels=None, layouts=None):
+    name, ports, back = next(box[1:] for box in _boxes(latest["snapshot"], latest["raw"], layouts) if box[0] == node_id)
+    return _layout(name, ports, back, panels or {})
+
+
+def test_panels_sit_like_the_real_front():
     page = render_cabling_page(_latest(), [], True, now=datetime(2026, 1, 1, 13))
-    data = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])
-    face = data["faces"]["s:core-switch"]
+    face = _face(_latest(), "s:core-switch")
     assert face["rows"] == 1 and [p["name"] for p in face["ports"]] == ["gi1", "gi2", "gi5", "gi6"]
     assert 'style="left:calc(0 * var(--pw));top:calc(0 * var(--ph))"' in page
 
@@ -119,7 +124,7 @@ def test_front_panels_first_with_port_detail_and_map_toggle(tmp_path):
                                      "reason": "Likely bad cable or jack", "detail": "520 CRC errors"}]
     page = render_cabling_page(latest, [], True, now=datetime(2026, 1, 1, 13))
     assert ".pd dd" not in re.sub(r"<style>.*?</style>", "", page, flags=re.S)     # styles stay inside <style>
-    assert page.index('id="faceplates"') < page.index('id="diagram" hidden')
+    assert page.index('id="faceplates"') < page.index('id="diagram"')
     assert 'data-view="faceplates" aria-pressed="true"' in page and 'id="port-detail"' in page
     assert "3 to check" in page and "<details open" in page and 'data-box="core-switch"' in page
     cell = re.search(r'data-detail="([^"]*)"[^>]*title="gi5 ', page)
@@ -168,8 +173,7 @@ def test_server_gets_a_back_panel():
     panel = _panel(page, "srv:upd:pve1")
     assert "back panel" in panel and "1/2 ports up" in panel
     assert "<b>eno1</b>" in panel and "core-switch gi5" in panel and "1G" in panel
-    data = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])
-    assert [p["name"] for p in data["faces"]["srv:upd:pve1"]["ports"]] == ["eno1", "eno2"]
+    assert [p["name"] for p in _face(_with_server(), "srv:upd:pve1")["ports"]] == ["eno1", "eno2"]
     assert "1 switch ·" in page
 
 
@@ -180,13 +184,9 @@ def test_unattached_panel_starts_folded():
 
 def test_yaml_faceplate_wins_over_saved_layout():
     saved = {"upd:pve1": {"name": "pve1", "rows": [["eno1"], ["eno2"]], "extras": {}}}
-    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13),
-                               faceplates={"pve1": [["eno2", "eno1"]]}, layouts=saved)
-    face = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])["faces"]["srv:upd:pve1"]
+    face = _face(_with_server(), "srv:upd:pve1", {"pve1": [["eno2", "eno1"]]}, saved)
     assert face["rows"] == 1 and [p["name"] for p in face["ports"]] == ["eno2", "eno1"]
-    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved)
-    face = json.loads(page.split('id="wiring-data">', 1)[1].split("</script>", 1)[0])["faces"]["srv:upd:pve1"]
-    assert face["rows"] == 2
+    assert _face(_with_server(), "srv:upd:pve1", layouts=saved)["rows"] == 2
 
 
 def test_unseen_port_is_marked():
@@ -208,7 +208,7 @@ def test_edit_buttons_and_new_box_render():
     page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved)
     assert 'data-edit="srv:upd:pve1"' in _panel(page, "srv:upd:pve1") and 'id="new-box"' in page
     assert 'data-edit="s:core-switch"' not in page
-    assert "<h2>Panels</h2>" in page and ">Panels</button>" in page and "Front panels" not in page
+    assert ">Panels</button>" in page and "Front panels" not in page
     back = _data(page)["backs"]["srv:upd:pve1"]
     assert back["box"] == "upd:pve1" and back["saved"] and back["rows"] == [["eno2", "eno1"]]   # eno1 joins late
 
@@ -243,26 +243,6 @@ def test_hand_port_named_like_a_reported_port_gets_no_cable():
     assert panel.count("<small>core-switch gi5</small>") == 1
 
 
-def test_server_port_squares_get_distinct_labels():
-    from lanxang.wiring.faceplate import short_labels
-
-    assert short_labels(["enp5s0", "enp6s0"]) == {"enp5s0": "5s0", "enp6s0": "6s0"}
-    assert short_labels(["enp3s0f0", "enp3s0f1"]) == {"enp3s0f0": "0", "enp3s0f1": "1"}
-    labels = short_labels(["enp5s0f0", "enp5s0f1", "enp6s0f0"])
-    assert len(set(labels.values())) == 3
-    assert short_labels(["eno1", "eno2", "enp3s0f0", "enp3s0f1"]) == {"eno1": "1", "eno2": "2", "enp3s0f0": "0f0",
-                                                                  "enp3s0f1": "0f1"}
-    assert len(set(short_labels(["a1", "b1", "ab", "abab"]).values())) == 4
-    assert short_labels(["eno1"]) == {"eno1": "1"} and short_labels([]) == {}
-    servers = {"upd:pve1": {"name": "pve1", "host": "", "ports": [_server_port("enp5s0", "00:00:5e:00:53:05"),
-                                                                 _server_port("enp6s0", "00:00:5e:00:53:06")]}}
-    latest = _latest()
-    latest["snapshot"] = build_wiring([SWITCH], None, INVENTORY, CABLING, servers=servers)
-    latest["raw"] = {"switches": {"core-switch": SWITCH}, "unifi": None, "servers": servers}
-    face = _data(render_cabling_page(latest, [], True, now=datetime(2026, 1, 1, 13)))["faces"]["srv:upd:pve1"]
-    assert [(p["name"], p["label"]) for p in face["ports"]] == [("enp5s0", "5s0"), ("enp6s0", "6s0")]
-
-
 def test_page_json_escapes_every_angle_bracket():
     devices = [{"id": 7, "name": "<!--<script>", "sightings": []}]
     page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), devices=devices)
@@ -287,14 +267,62 @@ def test_map_has_zoom_controls():
     assert 'aria-label="Full screen" hidden>' in frame           # shown only where the Fullscreen API exists
 
 
-def test_long_map_labels_are_cut_to_the_square():
-    from lanxang.web.cabling_page import _fit
+def _net():
+    """internet - router - switch (one cable and a spare) - a server on two cables, a camera, a dead printer; an
+    access point with another one joined over Wi-Fi."""
 
-    assert _fit("1") == "1" and _fit("0f1") == "0f1" and _fit("IPMI") == "IP…"
-    assert _fit("0f1", 2) == "0…" and _fit("1", 2) == "1"     # an SFP cage is drawn "S" + label
-    assert 'role="region" aria-label="Cabling map' in render_cabling_page(_latest(), [], True, now=datetime(2026, 1, 1, 13))
-    saved = {"box:attic-nas": {"name": "attic-nas", "rows": [["extra:mgmt"]],
-                               "extras": {"mgmt": {"label": "IPMI", "device_id": ""}}}}
-    page = render_cabling_page(_with_server(), [], True, now=datetime(2026, 1, 1, 13), layouts=saved)
-    cell = _data(page)["faces"]["srv:box:attic-nas"]["ports"][0]
-    assert (cell["name"], cell["label"]) == ("IPMI", "IP…")      # the map square's tooltip keeps the name
+    def node(node_id, kind, **extra):
+        return {"id": node_id, "name": node_id, "kind": kind, "ip": "", "mac": "", "device_id": None, "behind": [],
+                "model": "", "type": None, "group": "other", **extra}
+
+    def link(a, port, b, speed=1000, up=True, **extra):
+        return {"id": f"{a}{port}", "a": a, "a_port": port, "b": b, "b_port": "", "speed": speed, "up": up, "via": "snmp",
+                "patch": "", "label": "", "color": "", **extra}
+
+    return {"nodes": [node("wan", "wan"), node("router", "gateway"), node("switch", "switch"),
+                      node("pve1", "server", type="Server", behind=["vm1", "vm2"], device_id=4), node("cam", "host"),
+                      node("printer", "host"), node("ap", "ap", wifi=5)],
+            "links": [link("wan", "", "router", 2500, bps=26e6), link("router", "1", "switch"),
+                      link("router", "2", "switch", standby=True), link("switch", "1", "pve1", bps=5e6, load=0.9),
+                      link("switch", "2", "pve1"), link("switch", "3", "cam", 100), link("switch", "4", "printer", 0, up=False),
+                      link("router", "3", "ap", 2500)],
+            "poe": [{"device": "switch", "port": "3", "delivering": True}],
+            "wireless": [{"id": "mesh", "name": "mesh", "ip": "192.0.2.8", "mac": "", "parent": "ap", "wifi": 1}]}
+
+
+def test_map_says_little_in_simple_and_all_in_detailed():
+    drawn = drawing(_net(), {"switch": (4, 8)})
+    lines = {(c["a"], c["b"]): c for c in drawn["cables"]}
+    assert drawn["usual"] == 1000 and len(lines) == 7                       # parallel cables are one line
+    says = {pair: (c["short"], c["text"]) for pair, c in lines.items()}
+    assert says[("router", "switch")] == ("", "1G + spare") and lines[("router", "switch")]["spare"]
+    assert says[("switch", "pve1")] == ("", "2 × 1G") and lines[("switch", "pve1")]["load"] == 0.9
+    assert says[("switch", "cam")] == ("100M", "100M") and says[("switch", "printer")] == ("down", "down")
+    assert lines[("switch", "printer")]["down"] and lines[("ap", "mesh")]["wireless"]
+    boxes = {n["id"]: n for n in drawn["nodes"]}
+    assert boxes["switch"]["says"] == "Device · 4 of 8 ports in use" and boxes["wan"]["says"] == "26 Mb/s now"
+    assert boxes["pve1"]["says"] == "Server · 2 inside" and boxes["cam"]["says"] == "Device · PoE"
+    assert boxes["ap"]["says"] == "Wi-Fi · 5 devices" and boxes["mesh"]["says"] == "Wi-Fi · 1 device"
+    assert boxes["ap"]["count"] == 5 and "switch 1, 1G, 5 Mb/s now" in boxes["pve1"]["facts"]
+    assert "joined over Wi-Fi to ap" in boxes["mesh"]["facts"]
+    text = key(drawn)
+    assert "Cables are 1G unless marked." in text and "Dotted = spare" in text and "Red dashes = down." in text
+
+
+def test_phone_list_has_every_box_once_even_in_a_loop():
+    net = _net()
+    net["links"].append({**net["links"][1], "id": "back", "a": "switch", "b": "router"})
+    html = tree(drawing(net))
+    assert all(html.count(f'data-node="{n}"') == 1 for n in ("wan", "router", "switch", "pve1", "cam", "printer", "ap", "mesh"))
+    ring = {**net, "nodes": net["nodes"][1:3], "links": [net["links"][1], net["links"][-1]], "wireless": []}
+    assert tree(drawing(ring)).count("data-node=") == 2                     # nothing at the top: still listed
+    net["nodes"][3]["name"] = "<b>x"
+    assert "<b>x" not in tree(drawing(net))
+
+
+def test_map_opens_simple_with_a_switch_and_draws_old_scans():
+    latest = _latest()
+    latest["snapshot"].pop("wireless")                                      # a scan from before 2.5.0
+    page = render_cabling_page(latest, [], True, now=datetime(2026, 1, 1, 13))
+    assert 'data-look="simple" hidden' in page and 'data-look="detailed" aria-pressed="false">Detailed' in page
+    assert 'class="map-tree"' in page

@@ -14,12 +14,13 @@ import io
 import json
 
 from lanxang.config.local import config_name
-from lanxang.web.device_types import behind_list, box_style, legend, type_icon
+from lanxang.web.cabling_map import drawing, key, speed_text, tree
+from lanxang.web.device_types import behind_list, legend, type_icon
 from lanxang.web.icons import icon
 from lanxang.web.render import _esc, plural, render_page
 from lanxang.wiring import traffic
 from lanxang.wiring.build import IDLE
-from lanxang.wiring.faceplate import physical_layout, short_labels, with_late
+from lanxang.wiring.faceplate import physical_layout, with_late
 from lanxang.wiring.layouts import default_rows
 from lanxang.wiring.health import where
 from lanxang.clock import utcnow
@@ -46,7 +47,7 @@ CABLING_STYLE = """
 .behind-list .bgroup { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:4px 0 0 12px; }
 .behind-list .bgroup > .muted { min-width:7.5em; font-size:.8125rem; }
 .behind-list a { text-decoration:none; }
-#diagram .frame { overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--deep); }
+#diagram .frame { overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
 #diagram .frame:fullscreen { border:0; border-radius:0; }
 #wiring-svg { display:block; touch-action:pan-y; user-select:none; -webkit-user-select:none; cursor:grab; }
 #wiring-svg.panning { cursor:grabbing; }
@@ -54,8 +55,24 @@ CABLING_STYLE = """
 .map-tools { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; padding:6px 6px 0; }
 .map-tools button { min-width:2.25rem; padding:2px 8px; background:var(--surface); }
 .map-tools button[hidden] { display:none; }
-.legend { display:flex; flex-wrap:wrap; align-items:center; gap:14px; font-size:.75rem; color:var(--muted); margin:6px 0; }
-.legend i { display:inline-block; width:22px; height:3px; vertical-align:middle; margin-right:5px; }
+.map-head { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:0 0 10px; }
+.map-head .when { font-size:.8125rem; color:var(--muted); }
+.map-key { margin:8px 0; font-size:.8125rem; color:var(--muted); } .map-key .ic { width:14px; height:14px; margin-right:5px; vertical-align:-2px; }
+#diagram[data-look="simple"] .d-only, #diagram[data-look="detailed"] .s-only { display:none; }
+.map-info { margin:10px 0 0; font-size:.875rem; line-height:1.6; color:var(--muted); overflow-wrap:anywhere; } .map-info b { color:var(--text); }
+#diagram .map-info button { display:inline; width:auto; font:inherit; padding:0; min-height:0; margin:0; border:0; background:none; color:var(--link, var(--accent)); text-decoration:underline; cursor:pointer; }
+.map-tree { display:none; } .map-tree, .map-tree ul { list-style:none; margin:0; padding:0; }
+.map-tree ul { margin-left:8px; padding-left:12px; border-left:1px solid var(--line2); }
+.map-tree button { display:flex; align-items:center; gap:4px; width:100%; min-height:36px; padding:3px 4px; margin:0; border:0; border-radius:6px;
+  background:none; color:var(--text); font:inherit; font-size:.875rem; text-align:left; white-space:normal; cursor:pointer; }
+.map-tree button.sel { background:var(--deep); } .map-tree .who { flex:1; min-width:0; overflow-wrap:anywhere; }
+.map-tree .n { margin-left:6px; color:var(--muted); font-size:.75rem; } .map-tree small { display:block; color:var(--muted); font-size:.75rem; line-height:1.3; }
+.map-tree .v { color:var(--muted); font-size:.75rem; white-space:nowrap; } .map-tree .v.bad { color:var(--bad-text); } .map-tree .v.busy { color:var(--warn-text); }
+.map-tree .map-info { margin:0 0 6px 26px; font-size:.8125rem; }
+#diagram[data-look="simple"] .map-tree small.d-only { display:none; }
+@media (max-width:600px) { .map-tree { display:block; border:1px solid var(--line); border-radius:10px; background:var(--surface); padding:6px 8px; }
+  .cab-head .cab-sum { order:1; width:100%; }
+  #diagram .frame, #wiring-export, #diagram .type-legend { display:none; } }
 .fp-wrap { overflow-x:auto; padding:8px 0 14px; }
 .fp { --pw:62px; --ph:44px; position:relative; }
 .fp .port { margin:0; text-align:left; font:inherit; color:inherit; cursor:pointer; overflow:hidden; position:absolute; width:56px; height:38px; box-sizing:border-box; border:1px solid var(--line2); border-radius:6px;
@@ -95,7 +112,7 @@ CABLING_STYLE = """
 .spark.busy polyline { stroke:var(--orange); } .spark.hot polyline { stroke:var(--red); }
 .portmap td.rate { white-space:nowrap; color:var(--muted); }
 .fp .port.sel { outline:3px solid var(--blue); outline-offset:2px; opacity:1; }
-.views { margin-left:auto; }
+.cab-head #wiring-refresh { margin-left:auto; }
 .cab-sum { color:var(--muted); font-size:.875rem; }
 .fp-layout { display:flex; flex-wrap:wrap; gap:20px; align-items:flex-start; }
 .fp-layout > div { flex:999 1 400px; min-width:0; }
@@ -125,17 +142,14 @@ DIAGRAM_SCRIPT = r"""
 <script>
 (function () {
   var NS = "http://www.w3.org/2000/svg";
-  var SVG_CSS = ".node{fill:var(--surface);stroke:var(--line2);stroke-width:1.5}.k-gateway{stroke:var(--orange)}.k-switch{stroke:var(--blue)}"
-    + ".k-ap{stroke:var(--teal)}.k-bridge{stroke:var(--yellow)}.k-wan{stroke:var(--muted);stroke-dasharray:4 3}.k-unknown{stroke-dasharray:3 3}"
-    + ".nm{fill:var(--text);font:600 13px system-ui,sans-serif}.tc{fill:var(--text);font:600 10.5px system-ui,sans-serif}"
-    + ".dim{opacity:.18}.sub{fill:var(--muted);font:11px system-ui,sans-serif}"
-    + ".pt{fill:var(--line2)}.pl{fill:var(--text);font:10px ui-monospace,monospace}"
-    + ".edge{fill:none;stroke-width:2.5}.s100{stroke:var(--muted)}.s1g{stroke:var(--blue)}.s25{stroke:var(--teal)}.s10g{stroke:var(--purple)}"
-    + ".busy{stroke:var(--orange);stroke-width:4}.hot{stroke:var(--red);stroke-width:5}.down{stroke-dasharray:6 4;opacity:.6}.standby{stroke:var(--muted);stroke-dasharray:2 4;opacity:.7}.bundle{stroke-width:4.5}.el{fill:var(--text);font:11px ui-monospace,monospace;paint-order:stroke;"
-    + "stroke:var(--deep);stroke-width:4px;stroke-linejoin:round}"
-    + ".fc{fill:var(--surface2);stroke:var(--line2)}.fc.up.s100{fill:var(--muted)}.fc.up.s1g{fill:var(--blue)}.fc.up.s25{fill:var(--teal)}"
-    + ".fc.up.s10g{fill:var(--purple)}.fc.used{stroke:var(--text);stroke-width:1.6}.fc.cage{fill:none;stroke-dasharray:3 2}.fn{fill:var(--muted);font:10px ui-monospace,monospace;"
-    + "text-anchor:middle;pointer-events:none}.fn.on{fill:var(--deep);font-weight:700}.stub{stroke:var(--text);stroke-width:1.5;opacity:.7}";
+  var SVG_CSS = ".node{fill:var(--surface);stroke:var(--line2)}.sel .node{stroke:var(--accent);stroke-width:2}"
+    + "g[data-node]:focus{outline:none}g[data-node]:focus-visible .node{stroke:var(--accent);stroke-width:2.5}"
+    + ".nm{fill:var(--text);font:500 12px Lexend,system-ui,sans-serif}.b{font-weight:600}.sub{fill:var(--muted);font:400 11px Lexend,system-ui,sans-serif}"
+    + ".dim{opacity:.18}.edge{fill:none;stroke:var(--line2);stroke-width:1.5}.d.edge{stroke-width:2}"
+    + ".d.s100{stroke:var(--muted)}.d.s1g{stroke:var(--blue)}.d.s25{stroke:var(--teal)}.d.s10g{stroke:var(--purple)}"
+    + ".edge.wifi{stroke:var(--teal);stroke-dasharray:5 4}.edge.spare{stroke:var(--muted);stroke-dasharray:2 4}"
+    + ".edge.busy{stroke:var(--orange);stroke-width:3}.edge.hot{stroke:var(--red);stroke-width:3}.edge.down{stroke:var(--red);stroke-dasharray:6 4}"
+    + ".lb{fill:var(--surface)}.el{fill:var(--muted);font:500 11px Lexend,system-ui,sans-serif;text-anchor:middle}.el.bad{fill:var(--red)}";
   var holder = document.getElementById("wiring-data");
   var svg = document.getElementById("wiring-svg");
   var msg = document.getElementById("msg");
@@ -148,13 +162,7 @@ DIAGRAM_SCRIPT = r"""
     return e;
   }
   function speedClass(s) { return s >= 10000 ? "s10g" : s >= 2500 ? "s25" : s >= 1000 ? "s1g" : "s100"; }
-  function rateText(b) {
-    var u = [["Gb/s", 1e9], ["Mb/s", 1e6], ["kb/s", 1e3]];
-    for (var i = 0; i < u.length; i++) { if (b >= u[i][1]) { return (b / u[i][1]).toFixed(1).replace(/\.0$/, "") + " " + u[i][0]; } }
-    return Math.round(b) + " b/s";
-  }
   function loadClass(l) { return l >= 0.8 ? " hot" : l >= 0.5 ? " busy" : ""; }
-  function speedText(s) { return s >= 1000 ? (s / 1000) + "G" : (s ? s + "M" : "?"); }
   function short(text, n) { text = String(text || ""); return text.length > n ? text.slice(0, n - 1) + "…" : text; }
 
   // Zoom and pan: the SVG keeps the frame's width and the map moves inside it by its viewBox (crisp at any
@@ -164,10 +172,6 @@ DIAGRAM_SCRIPT = r"""
   function full() { return document.fullscreenElement === frame; }
   function maxHeight() {                        // below the zoom buttons: all of a full screen, else most of the window
     return (full() ? frame.clientHeight : Math.max(240, Math.round(window.innerHeight * 0.78))) - tools.offsetHeight;
-  }
-  function frameRatio() {
-    var width = (frame && frame.clientWidth) || document.body.clientWidth;
-    return Math.max(0.5, Math.min(4, width / maxHeight())).toFixed(2);
   }
   function fitScale() { return Math.min(W / map.w, maxHeight() / map.h, full() ? 2 : 1); }
   function draw() {
@@ -209,6 +213,7 @@ DIAGRAM_SCRIPT = r"""
   }
   function refit() {                             // a new frame width or full screen: fit again (not the window height:
     var now = [frame.clientWidth, full() && frame.clientHeight].join();   // a phone's address bar would undo the zoom)
+    if (!map && frame.clientWidth) { drawMap(); }     // first time on screen: the width decides the rows
     if (now !== seen && frame.clientWidth) { seen = now; fit(); }
   }
   if (frame && tools) {
@@ -268,147 +273,159 @@ DIAGRAM_SCRIPT = r"""
     svg.addEventListener("click", function (event) { if (moved) { event.stopPropagation(); moved = false; } }, true);
   }
 
-  if (holder && svg && window.ELK) {
-    var data = JSON.parse(holder.textContent);
-    var nodes = {}, ends = {}, faces = data.faces || {};
-    data.nodes.forEach(function (n) { nodes[n.id] = n; ends[n.id] = []; });
-    var edges = data.links.map(function (l, i) {
-      var pa = "p" + i + "a", pb = "p" + i + "b";
-      ends[l.a].push({id: pa, side: "SOUTH", label: l.a_port, port: l.a_port});
-      ends[l.b].push({id: pb, side: "NORTH", label: l.b_port, port: l.b_port});
-      return {id: "e" + i, sources: [pa], targets: [pb], link: l};
-    });
-    // Boxes for switches/gateways/APs draw the device's real port grid (see lanxang/wiring/faceplate.py)
-    // and every cable leaves from its port's real position, so the screen reads like the front panel.
-    var PW = 23, PS = 20, PH = 16, TOP = 44;
-    var portLabel = {}, geometry = {};
-    function nodeBox(n) {
-      var face = faces[n.id];
-      if (!face || !face.ports.length) {
-        return {width: Math.max(190, ends[n.id].length * 34), height: 62, face: null};
-      }
-      var width = Math.max(190, 20 + face.width * PW), height = TOP + face.rows * (PH + 3) + 10;
-      var cells = {};
-      face.ports.forEach(function (p) {
-        p.at = {x: 10 + p.x * PW, y: TOP + p.row * (PH + 3)};
-        if (!p.cage) { cells[p.name] = {x: p.at.x, y: p.at.y, cell: p}; }   // a combo SFP cage shares the RJ45 port's cable end
-      });
-      return {width: width, height: height, face: face, cells: cells};
+  // The map in one of two looks. Simple: an icon, a name, and a speed only where it isn't the usual one. Detailed: what
+  // each box is and every cable's speed. Same boxes, so switching lays them out again in the new sizes.
+  var section = document.getElementById("diagram"), info = document.getElementById("map-info");
+  var data = holder && JSON.parse(holder.textContent), drawn = data && data.map, turn = 0, picked = "";
+  var pen = document.createElement("canvas").getContext("2d");
+  function wide(text, font) { pen.font = font + " Lexend,system-ui,sans-serif"; return Math.ceil(pen.measureText(text).width); }
+  function look() { return section.dataset.look; }
+  function pick(id, row) {                       // the line under the map (under the row itself in the phone list)
+    var n = drawn.nodes.filter(function (node) { return node.id === id; })[0];
+    if (!n || !info) { return; }
+    picked = id;
+    section.querySelectorAll(".sel").forEach(function (e) { e.classList.remove("sel"); });
+    section.querySelectorAll("[data-node]").forEach(function (e) { if (e.getAttribute("data-node") === id) { e.classList.add("sel"); } });
+    if (row) { row.after(info); } else { frame.after(info); }
+    info.textContent = "";
+    var name = document.createElement("b");
+    name.textContent = n.name;
+    info.appendChild(name);
+    info.appendChild(document.createTextNode(" · " + n.facts.join(" · ")));
+    function add(tag, text) {
+      info.appendChild(document.createTextNode(" · "));
+      var e = document.createElement(tag);
+      e.textContent = text;
+      info.appendChild(e);
+      return e;
     }
+    var smooth = {behavior: window.lanxangReduced && lanxangReduced() ? "auto" : "smooth"};
+    if (n.device_id) { add("a", "Device page").href = "/devices/" + n.device_id; }
+    var plate = document.getElementById("fp-" + id), behind = document.getElementById("behind-" + id);
+    if (plate) {
+      var ports = add("button", "Ports");
+      ports.type = "button";
+      ports.addEventListener("click", function () { showView("faceplates"); plate.open = true; plate.scrollIntoView(smooth); });
+    }
+    if (behind) {
+      var list = add("button", n.behind + " behind it");
+      list.type = "button";
+      list.addEventListener("click", function () { behind.open = true; behind.scrollIntoView(smooth); });
+    }
+  }
+  function drawMap() {
+    if (!drawn || !svg || !window.ELK) { return; }
+    if (!frame.clientWidth) { map = null; return; }     // not on screen (Panels, or a phone's list): refit draws it
+    var mine = ++turn, plain = look() === "simple", boxes = {};
     var graph = {
       id: "root",
+      // mergeEdges: the cables out of one box share a trunk instead of running side by side
       layoutOptions: {"elk.algorithm": "layered", "elk.direction": "DOWN", "elk.edgeRouting": "ORTHOGONAL",
-                      "elk.layered.spacing.nodeNodeBetweenLayers": "80", "elk.spacing.nodeNode": "28",
-                      "elk.spacing.edgeEdge": "12", "elk.aspectRatio": String(frameRatio())},
-      // No elk.layered.wrapping: it cuts between layers, and a wide map here is one wide layer (many hosts on one
-      // switch), which it leaves as it is. Fit and zoom handle that instead.
-      children: data.nodes.map(function (n) {
-        var box = nodeBox(n);
-        geometry[n.id] = box;
-        var spare = 0;
-        return {id: n.id, width: box.width, height: box.height,
-                layoutOptions: {"elk.portConstraints": box.face ? "FIXED_POS" : "FIXED_SIDE"},
-                ports: ends[n.id].map(function (p) {
-                  portLabel[p.id] = p;
-                  var spec = {id: p.id, width: 8, height: 8, layoutOptions: {"elk.port.side": p.side}};
-                  if (box.face) {
-                    var cell = box.cells[p.port];
-                    // two cables from the same column (odd above even) sit side by side, not on top of each other
-                    var cx = cell ? cell.x + PS / 2 + (box.face.rows === 2 ? (cell.cell.row ? 3 : -3) : 0)
-                                  : box.width - 14 - (spare++) * 12;   // logical port (LAG): right edge
-                    spec.x = cx - 4;
-                    spec.y = p.side === "SOUTH" ? box.height : -8;
-                    p.cx = cx; p.cell = cell;
-                  }
-                  return spec;
-                })};
-      }),
-      edges: edges.map(function (e) { return {id: e.id, sources: e.sources, targets: e.targets}; })
+                      "elk.layered.mergeEdges": "true", "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+                      "elk.layered.spacing.nodeNodeBetweenLayers": "38", "elk.layered.spacing.edgeNodeBetweenLayers": "22",
+                      "elk.spacing.nodeNode": plain ? "14" : "16"},
+      children: drawn.nodes.map(function (n) {
+        var name = short(n.name, 30), text = wide(name, (plain ? "500" : "600") + " 12px");
+        var count = plain && n.count ? wide(String(n.count), "400 11px") + 5 : 0;
+        boxes[n.id] = {node: n, name: name, count: count ? text + 5 : 0};
+        return {id: n.id, height: plain ? 28 : 42,
+                width: 37 + Math.max(text + count, plain ? 0 : wide(n.says, "400 11px") - 19)};
+      })
     };
-    new ELK().layout(graph).then(function (res) {
+    var known = {}, lines = {}, below = {};
+    graph.children.forEach(function (c) { known[c.id] = c; });
+    var cables = drawn.cables.filter(function (c) { return known[c.a] && known[c.b]; });
+    cables.forEach(function (c) { below[c.a] = true; });
+    // rows > 1: the end devices of one box take turns over that many rows, their cables passing between the boxes above
+    // through an invisible point (one wide switch would otherwise make the map too wide to read)
+    function layout(rows) {
+      var points = [], edges = [], turns = {};
+      lines = {};
+      cables.forEach(function (c, i) {
+        var from = c.a, drop = below[c.b] ? 0 : (turns[c.a] = (turns[c.a] || 0) + 1) % rows;
+        for (var step = 0; step <= drop; step++) {
+          var last = step === drop, to = last ? c.b : "." + i + "." + step, id = "e" + i + "." + step;
+          if (!last) { points.push({id: to, width: 1, height: 1}); }
+          lines[id] = {cable: c, last: last};
+          edges.push({id: id, sources: [from], targets: [to]});
+          from = to;
+        }
+      });
+      return new ELK().layout({id: "root", layoutOptions: graph.layoutOptions, edges: edges,
+                               children: graph.children.map(function (c) { return {id: c.id, width: c.width, height: c.height}; }).concat(points)});
+    }
+    layout(1).then(function (res) {
+      var fits = frame.clientWidth / (res.width + 20);
+      return fits > 0.8 ? res : layout(Math.min(4, Math.ceil(0.9 / fits)));
+    }).then(function (res) {
+      if (mine !== turn) { return; }             // switched again meanwhile
+      while (svg.firstChild) { svg.removeChild(svg.firstChild); }
       map = {x: -10, y: -10, w: res.width + 20, h: res.height + 20};
       seen = "";
       refit();
       el("style", {}, svg, SVG_CSS);
-      var edgeLayer = el("g", {}, svg), nodeLayer = el("g", {}, svg), labelLayer = el("g", {}, svg);
-      var byId = {}, dropCount = {};
-      edges.forEach(function (e) { byId[e.id] = e.link; });
+      var edgeLayer = el("g", {}, svg), labelLayer = el("g", {}, svg), nodeLayer = el("g", {}, svg);
+      function weight(e) { var c = lines[e.id].cable; return (c.down ? 2 : 0) + c.load; }
+      (res.edges || []).sort(function (a, b) { return weight(a) - weight(b); });    // on a shared trunk the worst one shows
       (res.edges || []).forEach(function (e) {
-        var link = byId[e.id], s = (e.sections || [])[0];
+        var line = lines[e.id], c = line.cable, s = (e.sections || [])[0];
         if (!s) { return; }
         var pts = [s.startPoint].concat(s.bendPoints || []).concat([s.endPoint]);
-        el("polyline", {points: pts.map(function (p) { return p.x + "," + p.y; }).join(" "),
-                        "class": "edge " + speedClass(link.speed) + loadClass(link.load || 0) + (link.up ? "" : " down")
-                                 + (link.standby ? " standby" : "") + (link.lag ? " bundle" : "")}, edgeLayer);
-        // Label each cable on its last leg (the drop into its own device): every device has its own
-        // drop, so labels never pile up on the shared horizontal runs.
-        var end = pts[pts.length - 1];
-        var stack = (dropCount[link.b] = (dropCount[link.b] || 0) + 1) - 1;   // several cables into one box: stagger
-        var text = (link.a_port || "·") + " ⇄ " + (link.b_port || "·") + " · " + speedText(link.speed)
-                   + (link.patch ? " · " + link.patch : "") + (link.lag ? " · " + link.lag : "")
-                   + (link.standby && link.up ? " · standby" : "")
-                   + (link.bps >= 1e6 ? " · " + rateText(link.bps) : "");
-        el("text", {x: end.x + 6, y: end.y - 12 - stack * 14, "class": "el"}, labelLayer, text);
+        function path(dx, dy) {
+          return pts.map(function (p, k) { return (p.x + dx) + "," + (p.y + (k < pts.length - 1 ? dy : line.last ? 0 : 1)); }).join(" ");
+        }
+        if (c.spare && !plain) { el("polyline", {points: path(6, -5), "class": "edge spare"}, edgeLayer); }   // beside its main cable
+        el("polyline", {points: path(0, 0),
+                        "class": "edge" + (plain ? "" : " d") + (c.wireless ? " wifi" : " " + speedClass(c.speed)
+                                 + loadClass(c.load) + (c.down ? " down" : ""))}, edgeLayer);
+        // on the last leg, the drop into the box: every box has its own, so labels never pile up on the shared trunk
+        var text = plain ? c.short : c.text, end = pts[pts.length - 1];
+        if (!text || !line.last) { return; }
+        var w = wide(text, "500 11px") + 8, y = end.y - 10;
+        el("rect", {x: end.x - w / 2, y: y - 7, width: w, height: 14, "class": "lb"}, labelLayer);
+        el("text", {x: end.x, y: y + 4, "class": "el" + (c.down ? " bad" : "")}, labelLayer, text);
       });
       (res.children || []).forEach(function (c) {
-        var n = nodes[c.id], box = geometry[c.id];
-        var g = el("g", {transform: "translate(" + c.x + "," + c.y + ")", style: "cursor:pointer"}, nodeLayer);
-        var tip = [n.name, n.type || n.kind, n.model, n.ip, n.mac].filter(Boolean).join(" · ");
-        if (n.behind.length) { tip += "\nbehind: " + n.behind.join(", "); }
-        el("title", {}, g, tip);
-        g.setAttribute("data-group", n.group || "other");
-        el("rect", {width: c.width, height: c.height, rx: 8, "class": "node k-" + n.kind}, g);
-        // its type at a glance: a bar in the group's colour down the left edge, the type's icon, a chip with the type
-        var h = c.height;
-        el("path", {d: "M8,0 A8,8 0 0 0 0,8 V" + (h - 8) + " A8,8 0 0 0 8," + h + " Z", fill: n.color || "var(--t-other)"}, g);
-        var glyph = el("g", {transform: "translate(15,6) scale(0.6)", fill: "none", stroke: n.color || "var(--t-other)",
-                             "stroke-width": 2.4, "stroke-linecap": "round", "stroke-linejoin": "round"}, g);
+        var box = boxes[c.id], n = box && box.node;
+        if (!n) { return; }                      // a point a cable passes through
+        var g = el("g", {transform: "translate(" + c.x + "," + c.y + ")", style: "cursor:pointer", tabindex: "0", role: "button",
+                         "aria-label": [n.name, n.says].filter(Boolean).join(", "), "data-node": n.id, "data-group": n.group}, nodeLayer);
+        el("title", {}, g, [n.name].concat(n.facts).join(" · "));
+        el("rect", {width: c.width, height: c.height, rx: 7, "class": "node"}, g);
+        if (!plain) { el("path", {d: "M7,0 H" + (c.width - 7), stroke: n.color, "stroke-width": 3, "stroke-linecap": "round"}, g); }
+        var glyph = el("g", {transform: "translate(8," + (plain ? 7 : 7.5) + ") scale(0.58)", fill: "none", stroke: n.color,
+                             "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round"}, g);
         glyph.innerHTML = n.icon || "";
-        el("text", {x: 34, y: 19, "class": "nm"}, g, short(n.name, Math.floor((c.width - 34) / 8)));
-        var type = n.type || n.kind;
-        var chip = el("rect", {x: 14, y: 25, height: 15, rx: 7.5, fill: n.color || "var(--t-other)", "fill-opacity": 0.16,
-                               stroke: n.color || "var(--t-other)", "stroke-opacity": 0.7}, g);
-        var label = el("text", {x: 21, y: 36, "class": "tc"}, g, type);
-        var chipW = Math.ceil((label.getComputedTextLength ? label.getComputedTextLength() : 0) || type.length * 6.2) + 14;
-        chip.setAttribute("width", chipW);
-        var more = n.behind.length ? "  +" + n.behind.length + " behind" : "";
-        var sub = short([n.model ? n.model.split(" ")[0] : "", n.ip].filter(Boolean).join(" · "),
-                        Math.floor((c.width - 20 - chipW) / 6.2) - more.length) + more;
-        el("text", {x: 20 + chipW, y: 36, "class": "sub"}, g, sub);
-        if (box.face) {
-          var used = {};
-          ends[c.id].forEach(function (p) { if (p.cell) { used[p.port] = true; } });
-          // Downlinks get a stub from the port square to the bottom edge (drawn first, under the squares); the uplink meets the top edge
-          // straight above its (outlined) port - a stub there would run through the box's title.
-          ends[c.id].forEach(function (p) {
-            if (!p.cell || p.side !== "SOUTH") { return; }
-            el("line", {x1: p.cx, y1: p.cell.y + PH, x2: p.cx, y2: c.height, "class": "stub"}, g);
-          });
-          box.face.ports.forEach(function (p) {
-            var cell = p.at;
-            var cls = "fc" + (p.cage ? " cage" : p.up ? " up " + speedClass(p.speed) : "") + (used[p.name] && !p.cage ? " used" : "");
-            var r = el("rect", {x: cell.x, y: cell.y, width: PS, height: PH, rx: 2, "class": cls}, g);
-            el("title", {}, r, p.name + (p.up ? " · " + speedText(p.speed) : " · down"));
-            el("text", {x: cell.x + PS / 2, y: cell.y + 11.5, "class": "fn" + (p.up && !p.cage ? " on" : "")}, g, p.cage ? p.label.replace("SFP ", "S") : p.label);
-          });
-        } else {
-          (c.ports || []).forEach(function (p) {
-            el("rect", {x: p.x, y: p.y, width: p.width, height: p.height, "class": "pt"}, g);
-            var info = portLabel[p.id];
-            if (info && info.label && info.side === "SOUTH") {
-              el("text", {x: p.x + 4, y: p.y - 3, "text-anchor": "middle", "class": "pl"}, g, short(info.label.replace(/^Port /, "p"), 6));
-            }
-          });
-        }
-        g.addEventListener("click", function () {
-          var plate = document.getElementById("fp-" + c.id);
-          var behind = document.getElementById("behind-" + c.id);
-          var smooth = {behavior: window.lanxangReduced && lanxangReduced() ? "auto" : "smooth"};
-          if (plate) { showView("faceplates"); plate.open = true; plate.scrollIntoView(smooth); }
-          else if (behind) { behind.open = true; behind.scrollIntoView(smooth); }
+        el("text", {x: 27, y: plain ? 18.5 : 19, "class": "nm" + (plain ? "" : " b")}, g, box.name);
+        if (box.count) { el("text", {x: 27 + box.count, y: 18.5, "class": "sub"}, g, n.count); }
+        if (!plain) { el("text", {x: 9, y: 34, "class": "sub"}, g, n.says); }
+        if (n.id === picked) { g.classList.add("sel"); }
+        g.addEventListener("click", function () { pick(n.id); });
+        g.addEventListener("keydown", function (event) {
+          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pick(n.id); }
         });
       });
     }).catch(function (error) { say("Diagram layout failed: " + error); });
+  }
+  function setLook(name) {
+    section.dataset.look = name;
+    document.querySelectorAll(".look button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.look === name)); });
+  }
+  if (section && drawn) {
+    try { if (localStorage.getItem("lanxang-map-look") === "detailed") { setLook("detailed"); } } catch (e) {}
+    document.querySelectorAll(".look button").forEach(function (button) {
+      button.addEventListener("click", function () {
+        setLook(button.dataset.look);
+        try { localStorage.setItem("lanxang-map-look", button.dataset.look); } catch (e) {}
+        drawMap();
+      });
+    });
+    section.querySelectorAll(".map-tree button").forEach(function (row) {
+      row.addEventListener("click", function () { pick(row.dataset.node, row); });
+    });
+    // boxes are sized to their text, so the page's font has to be there first
+    var font = document.fonts && document.fonts.load ? document.fonts.load("500 12px Lexend") : Promise.resolve();
+    font.then(drawMap, drawMap);
   }
 
   // Legend: pick one device type out on the map (the rest fade); the same chip again shows everything.
@@ -716,13 +733,6 @@ def _speed_class(speed):
     return "s10g" if speed >= 10000 else "s25" if speed >= 2500 else "s1g" if speed >= 1000 else "s100"
 
 
-def _speed_text(speed):
-
-    if not speed:
-        return "?"
-    return f"{speed / 1000:g}G" if speed >= 1000 else f"{speed}M"
-
-
 def _ago(taken_at, now):
 
     minutes = int((now - taken_at).total_seconds() // 60)
@@ -831,28 +841,14 @@ def _layout(name, ports, back, panels):
     return layout
 
 
-def _fit(label, room=3):
-    """The map's port squares hold three characters: a longer label is cut ("IPMI" -> "IP…"); the square's
-    tooltip keeps the whole name."""
-
-    return label if len(label) <= room else label[:room - 1] + "\u2026"
-
-
-def faces(snapshot, raw, panels=None, layouts=None):
+def _ports_in_use(snapshot, raw, panels=None, layouts=None):
+    """{node id: (in use, all)} for the map, counted like the panels' titles."""
 
     out = {}
     for node_id, name, ports, back in _boxes(snapshot, raw, layouts):
-        layout = _layout(name, ports, back, panels or {})
-        short = short_labels([cell["name"] for cell in layout["ports"] if not cell.get("extra")]) \
-            if back is not None and name not in (panels or {}) else {}
-        for cell in layout["ports"]:
-            if cell.get("extra"):
-                cell["label"] = _fit(cell["label"])
-            elif cell["name"] in short:            # enp5s0 / enp6s0 would both be "0"; the tooltip keeps the name
-                cell["label"] = ("SFP " + _fit(short[cell["name"]], 2) if cell["cage"]   # drawn "S" + label
-                                 else _fit(short[cell["name"]]))
-        out[node_id] = layout
-
+        if back is None:
+            sockets = [cell for cell in _layout(name, ports, back, panels or {})["ports"] if not cell["cage"]]
+            out[node_id] = (sum(1 for cell in sockets if cell["up"]), len(sockets))
     return out
 
 
@@ -913,7 +909,7 @@ def _faceplates(snapshot, raw, panels=None, layouts=None):
                     cell.update(up=link["up"], speed=link["speed"])
                 cell = {**cell, "label": cell["name"]}
             state_text = ("not seen" if cell.get("seen") is False else "added by hand" if cell.get("extra") and not link
-                          else _speed_text(cell["speed"]) if cell["up"] else "down")
+                          else speed_text(cell["speed"]) if cell["up"] else "down")
             tip = " · ".join(filter(None, [cell["name"], state_text, other,
                                            f"{link['patch']} {link['label']}".strip() if link else ""]))
             # Positioned like the front panel: x in port columns, row 0 = top (odd ports on rack switches).
@@ -1011,7 +1007,7 @@ def _port_detail(cell, other, link, poe, info, issues):
     if cell["cage"]:
         return [("Port", f'{cell["name"]} SFP cage'), ("Shares", f'{cell["name"]} with the RJ45 port (combo)')]
     pairs = [("Port", f'Port {cell["label"]}' + (f" \u2192 {other}" if other else "")),
-             ("Status", _speed_text(cell["speed"]) if cell["up"] else "down"),
+             ("Status", speed_text(cell["speed"]) if cell["up"] else "down"),
              ("Connected", other or "nothing Lanxang can name")]
     if link and link.get("bps") is not None:
         load = f' ({link["load"] * 100:.0f}% of the link)' if link.get("load") is not None else ""
@@ -1118,19 +1114,19 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
     for name, source in sources.items():
         state = "ok" if source["ok"] else "stale" if source["stale"] else "error"
         detail = source["error"] or source["note"] or "ok"
-        chips.append(f'<span class="chip {state}" title="{_esc(detail)}">{_esc(name)}'
-                     f'{" · stale" if state == "stale" else ""}{" · " + _esc(source["note"]) if source["note"] else ""}</span>')
+        chips.append((state == "ok", f'<span class="chip {state}" title="{_esc(detail)}">{_esc(name)}'
+                     f'{" · stale" if state == "stale" else ""}{" · " + _esc(source["note"]) if source["note"] else ""}</span>'))
 
     warnings = "".join(f"<li>{_esc(warning)}</li>" for warning in snapshot["warnings"])
     notes = "".join(f"<li>{_esc(note)}</li>" for note in snapshot.get("notes") or [])
-    data = json.dumps({"nodes": [{**node, **box_style(node)} for node in snapshot["nodes"]], "links": snapshot["links"],
-                       "faces": faces(snapshot, latest.get("raw") or {}, faceplates, layouts),
+    drawn = drawing(snapshot, _ports_in_use(snapshot, latest.get("raw") or {}, faceplates, layouts))
+    data = json.dumps({"map": drawn,
                        **_editor_data(snapshot, latest.get("raw") or {}, faceplates, layouts, devices)}).replace("<", "\\u003c")
 
     rows = "".join(
         f'<tr><td data-label="Switch">{_esc(row["switch"])}</td><td data-label="Port">{_esc(row["port"])}</td><td data-label="Device">{type_icon(row["node"]) if row["node"] else ""}{_esc(row["device"])}</td>'
         f'<td data-label="Device port">{_esc(row["device_port"])}</td><td class="{"" if row["up"] else "down"}" data-label="Link">'
-        f'{_esc(_speed_text(row["speed"]) if row["up"] else "down")}</td><td data-label="Patch">{_esc(row["patch"])}</td>'
+        f'{_esc(speed_text(row["speed"]) if row["up"] else "down")}</td><td data-label="Patch">{_esc(row["patch"])}</td>'
         f'<td class="rate" data-label="Traffic (24 h)">{_spark((history or {}).get((row["switch"], row["port"]), []), row["speed"])}'
         f'{_esc(traffic.text(row["bps"])) if row["bps"] is not None else ""}</td>'
         f'<td data-label="Label">{_esc(row["label"])}</td><td data-label="Source">{_esc(row["via"])}</td></tr>'
@@ -1140,7 +1136,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
     panels = "".join(
         f'<tr><td data-label="Panel port">{_esc(panel["panel"])}-{panel["port"]:02d}</td><td data-label="Label">{_esc(panel["label"])}</td>'
         f'<td data-label="Switch port">{_esc(panel["switch"])} {_esc(panel["switch_port"])}</td><td data-label="Device">{type_icon(by_name[panel["device"]]) if panel["device"] in by_name else ""}{_esc(panel["device"])}</td>'
-        f'<td data-label="Link">{_esc(_speed_text(panel["speed"]) if panel["up"] else "down")}</td></tr>'
+        f'<td data-label="Link">{_esc(speed_text(panel["speed"]) if panel["up"] else "down")}</td></tr>'
         for panel in snapshot["panels"])
     panel_html = (f'<div class="table-wrap"><table class="portmap stack"><thead><tr><th>Panel port</th><th>Label</th><th>Switch port</th>'
                   f'<th>Device</th><th>Link</th></tr></thead><tbody>{panels}</tbody></table></div>' if panels else
@@ -1152,26 +1148,21 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
 
     taken = latest["taken_at"]
     body = (
-        f'<div class="cab-head">{refresh}<span class="when">Refreshed '
-        f'<time datetime="{_esc(taken.isoformat())}Z">{_esc(_ago(taken, now))}</time></span>{"".join(chips)}</div>'
+        '<div class="cab-head"><div class="views seg" role="group" aria-label="View"><button type="button" data-view="faceplates" '
+        'aria-pressed="true">Panels</button><button type="button" data-view="diagram" aria-pressed="false">Map</button></div>'
+        f'<span class="cab-sum">{_esc(_summary(snapshot, latest.get("raw") or {}))} · refreshed '
+        f'<time datetime="{_esc(taken.isoformat())}Z">{_esc(_ago(taken, now))}</time></span>'
+        f'{"".join(chip for ok, chip in chips if not ok)}{refresh}</div>'
         '<p id="msg"></p>'
         + suggestion_banner(suggested)
-        + (f'<ul class="warn">{warnings}</ul>' if warnings else "")
-        + (f'<ul class="notes">{notes}</ul>' if notes else "")
-        + '<div class="cab-head"><span class="cab-sum">' + _esc(_summary(snapshot, latest.get("raw") or {})) + '</span>'
-        '<div class="views seg" role="group" aria-label="View"><button type="button" data-view="faceplates" '
-        'aria-pressed="true">Panels</button><button type="button" data-view="diagram" aria-pressed="false">'
-        'Map</button></div></div>'
-        f'<section id="faceplates"><h2>Panels</h2><div class="lay-bar"><button type="button" id="new-box">New box</button>'
+        + (f'<ul class="warn">{warnings}</ul>' if warnings else "") +
+        f'<section id="faceplates" aria-label="Panels"><div class="lay-bar"><button type="button" id="new-box">New box</button>'
         '<span class="when">for a machine that can\'t report its ports (a NAS, a printer)</span></div><div id="new-box-host"></div>'
         f'{_faceplates(snapshot, latest.get("raw") or {}, faceplates, layouts)}</section>'
-        + '<section id="diagram" hidden><h2>Map</h2>'
-        '<div class="legend"><span><i style="background:var(--muted)"></i>100M</span>'
-        '<span><i style="background:var(--blue)"></i>1G</span><span><i style="background:var(--teal)"></i>2.5G</span>'
-        '<span><i style="background:var(--purple)"></i>10G</span><span>thick orange = over half full, red = over 80%</span><span>dashed = down</span><span>dotted grey = standby</span>'
-        '<span>click a box for its ports, or what is behind it</span>'
-        '<button id="wiring-export" type="button">Export SVG</button></div>'
-        + legend(snapshot["nodes"]) +
+        + '<section id="diagram" aria-label="Map" data-look="simple" hidden><div class="map-head">'
+        '<div class="look seg" role="group" aria-label="How much the map shows"><button type="button" data-look="simple" '
+        'aria-pressed="true">Simple</button><button type="button" data-look="detailed" aria-pressed="false">Detailed</button></div>'
+        '<span class="when">Pick a device to see its cable and traffic.</span></div>'
         '<div class="frame" tabindex="0" role="region" aria-label="Cabling map: drag to move it, Ctrl+wheel or + and - to zoom, 0 to fit">'
         '<div class="map-tools" role="group" aria-label="Map zoom">'
         '<button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>'
@@ -1180,8 +1171,13 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         '<button type="button" data-zoom="actual" aria-label="Actual size, 100%">100%</button>'
         '<button type="button" data-zoom="full" aria-label="Full screen" hidden>Full screen</button></div>'
         '<svg id="wiring-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>'
+        '<p class="map-info" id="map-info" aria-live="polite"></p>'
+        + tree(drawn) + key(drawn)
+        + '<div class="d-only">' + legend(drawn["nodes"]) + '</div>'
+        '<button id="wiring-export" type="button">Export SVG</button>'
         + behind_list(snapshot["nodes"]) +
         f'<script type="application/json" id="wiring-data">{data}</script></section>'
+        + (f'<ul class="notes">{notes}</ul>' if notes else "")
         + _health(snapshot) +
         '<section id="portmap"><h2>Port map</h2><div class="cab-tools">'
         '<input id="portmap-filter" type="search" placeholder="Filter: device, port, label…" aria-label="Filter port map">'
@@ -1190,6 +1186,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
         f'<th>Link</th><th>Patch</th><th>Traffic (24 h)</th><th>Label</th><th>Source</th></tr></thead><tbody>{rows}</tbody></table></div></section>'
         f'<section id="patch"><h2>Patch panels</h2>{panel_html}</section>'
         f'<section id="changes"><h2>Changes since the previous scan</h2>{change_html}</section>'
+        + (f'<p class="when">Read from: {" ".join(chip for ok, chip in chips if ok)}</p>' if any(ok for ok, _ in chips) else "")
     )
 
     return render_page("Cabling", CABLING_STYLE + body + DIAGRAM_SCRIPT + EDITOR_SCRIPT, active="cabling")

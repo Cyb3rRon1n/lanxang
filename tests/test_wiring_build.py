@@ -60,7 +60,8 @@ def test_infrastructure_links():
     snap = _build()
     names = {n["id"]: n for n in snap["nodes"]}
     assert any(n["kind"] == "wan" for n in snap["nodes"])
-    assert "mesh-ap" not in {n["name"] for n in snap["nodes"]}                 # wireless uplink: hidden
+    assert "mesh-ap" not in {n["name"] for n in snap["nodes"]}                 # no cable: listed apart
+    assert [(ap["name"], names[ap["parent"]]["name"]) for ap in snap["wireless"]] == [("mesh-ap", "ap-express")]
     express = _link(snap, "gateway", "Port 4")[0]
     assert names[express["b"]]["name"] == "ap-express" and express["b_port"] == "Port 2" and express["speed"] == 2500
     core = _link(snap, "gateway", "Port 1")[0]
@@ -326,3 +327,17 @@ def test_behind_details_carry_each_devices_type_and_inventory_link():
     assert detail[("iPhone", 10)] == detail[("iPhone", 11)] == ("Phone or tablet", "media")   # same name, two devices
     assert detail[("desk", 12)] == ("Computer", "computer")
     assert len(box["behind_detail"]) == 5 and "behind_macs" not in box
+
+
+def test_access_points_joined_over_wifi_chain_and_count_their_devices():
+    def ap(n, uplink):
+        return {"mac": f"02:00:00:00:00:{n:02x}", "name": f"mesh-{n}", "type": "uap",
+                "last_uplink": {"type": "wireless", "uplink_mac": uplink}}
+
+    far, near, lost = ap(0x21, "02:00:00:00:00:20"), ap(0x20, "02:00:00:00:00:03"), ap(0x22, "02:00:00:00:00:99")
+    unifi = parse_unifi([*DEVICES, far, near, lost], CLIENTS)
+    unifi["everyone"] = [{"wifi": {"ap": "mesh-32"}}, {"wifi": {"ap": "ap-express"}}, {"wifi": None}, {}]
+    snap = build_wiring([SWITCH], unifi, INVENTORY, CABLING)
+    assert [(a["name"], a["wifi"]) for a in snap["wireless"]] == [("mesh-ap", 0), ("mesh-32", 1), ("mesh-33", 0)]
+    assert snap["wireless"][2]["parent"] == snap["wireless"][1]["id"]       # found although UniFi listed it first
+    assert next(n for n in snap["nodes"] if n["name"] == "ap-express").get("wifi") in (1, None)

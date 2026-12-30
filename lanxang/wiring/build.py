@@ -22,7 +22,7 @@ Heuristics, each with a known ceiling:
 """
 
 import re
-from collections import deque
+from collections import Counter, deque
 
 from lanxang.devices import KIND_GROUPS, KIND_NAMES
 from lanxang.wiring import is_virtual_mac, normalize_mac
@@ -123,6 +123,22 @@ def server_macs(servers):
     return {mac: owner for mac, owner in owners.items() if mac not in clash}
 
 
+def _wireless(devices, by_mac, on_wifi):
+    """Access points that reach the network over Wi-Fi (a mesh), each with the box it joined, nearest first."""
+
+    out, known = [], dict(by_mac)
+    waiting = [device for device in devices if (device["uplink"] or {}).get("type") == "wireless"]
+    while True:
+        ready = [device for device in waiting if device["uplink"].get("mac") in known]
+        if not ready:                              # done, or the rest joined something UniFi doesn't list
+            return out
+        for device in ready:
+            waiting.remove(device)
+            known[device["mac"]] = f"u:{device['mac']}"
+            out.append({"id": f"u:{device['mac']}", "name": device["name"], "ip": device["ip"], "mac": device["mac"],
+                        "parent": known[device["uplink"]["mac"]], "wifi": on_wifi[device["name"]]})
+
+
 def build_wiring(switches, unifi, devices, cabling, servers=None):
 
     unifi = unifi or {"devices": [], "clients": []}
@@ -217,7 +233,8 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
         links.append(link)
         return link
 
-    # --- UniFi devices (wireless-uplinked ones are hidden: this is the wired map) ---
+    # --- UniFi devices (one that joins over Wi-Fi has no cable: it is listed apart, in "wireless") ---
+    on_wifi = Counter((client.get("wifi") or {}).get("ap") for client in unifi.get("everyone") or [])
     unifi_by_id, by_mac, port_macs = {}, {}, {}
     gateway = None
 
@@ -225,7 +242,9 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
         if (device["uplink"] or {}).get("type") == "wireless":
             continue
         node_id = f"u:{device['mac']}"
-        add_node(node_id, device["name"], device["role"], device["ip"], device["mac"])
+        node = add_node(node_id, device["name"], device["role"], device["ip"], device["mac"])
+        if device["role"] == "ap" and "everyone" in unifi:
+            node["wifi"] = on_wifi[device["name"]]
         unifi_by_id[node_id], by_mac[device["mac"]] = device, node_id
         for port, info in device["ports"].items():
             port_info[(node_id, port)] = _port_info(info)
@@ -478,4 +497,5 @@ def build_wiring(switches, unifi, devices, cabling, servers=None):
         node["group"] = KIND_GROUPS[kind] if known else GROUPS.get(node["kind"], "other")
 
     return {"nodes": [node for node_id, node in nodes.items() if node_id in used], "links": links,
-            "panels": panels, "warnings": warnings, "notes": notes, "loops": loops, "unread": unread}
+            "panels": panels, "warnings": warnings, "notes": notes, "loops": loops, "unread": unread,
+            "wireless": _wireless(unifi["devices"], by_mac, on_wifi)}

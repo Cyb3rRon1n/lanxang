@@ -5,6 +5,24 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.5.0 - 2026-12-30
+
+### Added
+
+- The cabling map has a **Simple / Detailed** switch, and the page remembers your choice. Simple is an icon and a name per
+  device, with a speed only where a cable isn't the usual one. Detailed adds what each device is, ports in use, every
+  cable's speed and spare cables.
+- Pick a device on the map for its switch port, speed and current traffic, with links to its page and ports.
+- Access points that join over Wi-Fi (a UniFi mesh) are on the map, on a dashed line to the access point they joined, and
+  access points show how many devices are on their Wi-Fi.
+- On phones the map is a list you can read, indented the way things are plugged in, instead of a shrunken picture.
+
+### Changed
+
+- Smaller boxes, and cables from one switch share a line instead of running side by side. A row too wide for the screen
+  becomes two. Port squares are only in the Panels view now.
+- The Cabling page starts with the map or panels: the notes and data sources moved below them.
+
 ## 2.4.0 - 2026-12-29
 
 ### Changed
