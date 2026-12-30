@@ -72,6 +72,15 @@ def own_db(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_test_alert_thread(monkeypatch):
+    """`posture watch` answers Setup's test alerts from a thread that never ends: it would outlive the test, on that
+    test's fake clock."""
+
+    from lanxang.alerts import remote_test
+    monkeypatch.setattr(remote_test, "serve", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def chat_flag_reset(monkeypatch):
     """The web server sets lanxang.web.render.AI_ON per request; put it back so one test's server can't hide the
     chat from the next test's pages."""

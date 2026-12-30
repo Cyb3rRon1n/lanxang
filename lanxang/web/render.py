@@ -270,6 +270,27 @@ body.chat-collapsed:has(.shell.docked) .app > .hbar { right:calc(44px + 32px); }
   .page-head { padding-right:0; }
   .page { padding:16px; }
 }
+@media (max-width: 600px) {   /* phones: a slim top bar; the main tabs stay in reach at the bottom */
+  .side { flex-wrap:nowrap; padding:4px 8px; gap:0; }
+  .side .brand { padding:6px 8px; font-size:1rem; } .side .brand svg { width:24px; height:24px; }
+  .side .foot { flex-wrap:nowrap; }
+  .side .foot > :is(a, button:not(.side-toggle)), .side .foot form button { display:flex; align-items:center; justify-content:center;
+    min-width:40px; min-height:40px; padding:0; }
+  body.chat-collapsed .app #chat-fab { display:none; }   /* Chat is in the top bar; floating, it covers the page */
+  .side .foot > :is(a, button) .ic, .side .foot form .ic { margin:0; width:18px; height:18px; }
+  .side .hbar .icon-btn { min-width:40px; min-height:40px; text-align:center; }
+  .side .foot .lbl { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .side .tabs { display:none; } .subnav { display:block; margin:0 0 12px; } .page { padding-top:12px; }
+  .subnav .seg a { display:inline-flex; align-items:center; min-height:36px; }
+  .side nav.main > ul { flex-wrap:nowrap; gap:0; }
+  .side nav.main > ul > li { display:block; flex:1 1 0; min-width:0; }
+  .side nav.main > ul > li > a { display:flex; flex-direction:column; align-items:center; gap:2px; width:100%; min-height:48px;
+    padding:6px 0 5px; font-size:min(.6875rem, 3.5vw); line-height:1.2; }
+  .side nav.main .ic { margin:0; width:20px; height:20px; }
+  .side nav.main { position:fixed; left:0; right:0; bottom:0; z-index:8; padding:4px; background:var(--nav-bg); }
+  .app { padding-bottom:60px; } html { scroll-padding-bottom:72px; }   /* nothing ends up behind the tabs */
+}
+@media (max-width: 350px) { .side .brand small { display:none; } }
 """
 
 PAGE_STYLE += SHELL_STYLE

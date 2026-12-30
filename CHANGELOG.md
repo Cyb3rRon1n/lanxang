@@ -5,6 +5,14 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.4.0 - 2026-12-29
+
+### Changed
+
+- On phones the menu takes half the space it did. The main tabs sit at the bottom of the screen and stay in reach while
+  you scroll; the top is one slim bar. A section's pages (Devices, Coverage, Cabling) are under the page title. Chat opens
+  from the top bar, so the floating Chat button no longer covers the page. Tablets and computers look the same as before.
+
 ## 2.3.2 - 2026-12-29
 
 ### Fixed

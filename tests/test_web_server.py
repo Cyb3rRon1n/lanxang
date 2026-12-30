@@ -542,3 +542,13 @@ def test_an_id_too_large_for_the_database_is_not_found():
 
     for path in ("/api/devices/99999999999999999999999", "/api/alerts/99999999999999999999999/ack"):
         assert api.handle("POST", path, {}) == (404, {"error": "not found"})
+
+
+def test_phones_get_the_main_tabs_at_the_bottom_and_the_section_tabs_in_the_page():
+
+    from lanxang.web.render import SHELL_STYLE, render_page
+
+    phone = SHELL_STYLE.split("@media (max-width: 600px)")[1]
+    assert ".side nav.main { position:fixed;" in phone and ".side .tabs { display:none; } .subnav { display:block;" in phone
+    html = render_page("Devices", "", active="devices")
+    assert html.count('href="/coverage"') == 2 and '<nav class="subnav"' in html        # sidebar and page
