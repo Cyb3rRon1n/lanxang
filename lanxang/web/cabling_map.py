@@ -85,8 +85,9 @@ def _facts(node, names, into):
     return [text for text in out if text]
 
 
-def drawing(snapshot, ports=None):
-    """{"nodes", "cables", "usual"}. ports: {node id: (in use, all)} for boxes whose ports Lanxang reads."""
+def drawing(snapshot, ports=None, drives=None):
+    """{"nodes", "cables", "usual"}. ports: {node id: (in use, all)} for boxes whose ports Lanxang reads; drives: {server
+    name in lower case: link to its drives}."""
 
     usual = usual_speed(snapshot["links"])
     names = {node["id"]: node["name"] for node in snapshot["nodes"]}
@@ -105,14 +106,14 @@ def drawing(snapshot, ports=None):
                       "group": node.get("group") or "other", **box_style(node), "count": count or "",
                       "says": _says(node, out_of.get(node["id"]), (ports or {}).get(node["id"]), powered),
                       "facts": _facts(node, names, links), "device_id": node.get("device_id"),
-                      "behind": len(node["behind"])})
+                      "behind": len(node["behind"]), "drives": (drives or {}).get(node["name"].lower())})
     for ap in snapshot.get("wireless") or []:
         node = {"kind": "ap", "type": "Wi-Fi access point", "group": "network", "behind": [], **ap}
         names[ap["id"]] = ap["name"]
         nodes.append({"id": ap["id"], "name": ap["name"], "type": node["type"], "group": "network", **box_style(node),
                       "count": ap.get("wifi") or "", "says": _says(node, None, None, False),
                       "facts": [*_facts(node, names, []), f'joined over Wi-Fi to {names.get(ap["parent"], "another access point")}'],
-                      "device_id": None, "behind": 0})
+                      "device_id": None, "behind": 0, "drives": None})
 
     return {"nodes": nodes, "cables": cables(snapshot, usual), "usual": usual}
 

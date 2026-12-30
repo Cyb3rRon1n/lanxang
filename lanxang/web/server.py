@@ -288,6 +288,28 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
         else:
             self._redirect(next_path, cookie=result)
 
+    def _drives(self, storage):
+        """The drives picture for Servers; "" when it fails, so it can't take the page down."""
+
+        try:
+            from lanxang.web.drives import load_bays, render_all
+            return render_all(storage["servers"], load_bays(), load_config().health)
+        except Exception as error:
+            self.log_error("servers: drives failed: %r", error)
+            return ""
+
+    def _drive_hosts(self, query):
+        """{server name in lower case: link to its drives} for the cabling map."""
+
+        try:
+            from lanxang.web.drives import bay_drives, slug
+            scan = query.latest_event_payload("lanxang.proxmox.scan.completed")
+            servers = build_storage([], {}, {}, scan, query.latest_topology())["servers"]
+            return {host.lower(): "/overview#" + slug(host) for host, node in servers if len(bay_drives(node)) > 1}
+        except Exception as error:
+            self.log_error("cabling: drives failed: %r", error)
+            return {}
+
     def _host_history(self, query, topology):
         """24 h of host and Proxmox node usage for the Overview meters; {} when there is none (optional data)."""
 
@@ -496,7 +518,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             body = render_overview_page(query.latest_environment(), query.latest_analysis(),
                                         render_hosts_summary(home["hosts"], home["storage"], home["topology"],
                                                              self._host_history(query, home["topology"]),
-                                                             self._updates()))
+                                                             self._updates(), self._drives(home["storage"])))
         elif path == "/access":
             from datetime import timedelta
             settings = load_config()
@@ -601,7 +623,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
                                        faceplates=load_cabling(wiring.cabling_file)["faceplates"],
                                        suggested=suggest.current(),
                                        history=traffic.history(WiringStore().engine), layouts=layouts.load(),
-                                       devices=InventoryStore().devices())
+                                       devices=InventoryStore().devices(), drives=self._drive_hosts(query))
         elif path == "/chat":
             prefill = ""
             query_string = self.path.partition("?")[2]

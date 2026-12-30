@@ -132,7 +132,71 @@ def discover_node_storage(client, node_name):
             pass                                  # health and wear from the list are still worth showing
         result["disks"].append(row)
 
+    for pool in result["zfs"]:
+        try:
+            pool.update(pool_members(client.nodes(node_name).disks.zfs(pool["name"]).get(), disks, result["disks"]))
+        except Exception:
+            pass                                  # the pool's health and size are still worth showing
+
     return result
+
+
+LOST = ("FAULTED", "UNAVAIL", "OFFLINE", "REMOVED")
+
+NOT_DATA = ("logs", "cache", "spares", "special", "dedup")       # groups beside the pool's own data drives
+
+
+def _same_disk(leaf, disk):
+    """Whether a pool member's name (/dev/sda1, or /dev/disk/by-id/ata-<model>_<serial>-part1) is this disk."""
+
+    dev = disk.get("devpath") or ""
+    if dev and leaf.startswith(dev) and re.fullmatch(r"(p\d+)?" if dev[-1].isdigit() else r"\d*", leaf[len(dev):]):
+        return True
+    name = re.sub(r"-part\d+$", "", leaf)
+    if name == disk.get("by_id_link"):
+        return True
+    serial, wwn = disk.get("serial") or "", str(disk.get("wwn") or "")
+    return bool(serial and name.endswith("_" + serial)) or bool(wwn.startswith("0x") and name.endswith("wwn-" + wwn))
+
+
+def pool_members(status, disks, rows):
+    """
+    Proxmox's /disks/zfs/{pool} tree -> {"drives", "lost", "gone", "lose", "rebuilding"}, and each disk's row gets its
+    "pool" and "state". lose = how many more drives can fail without losing data: the weakest group's number, None
+    while it can't be told. gone = the names of members the server doesn't list as a disk any more.
+    """
+
+    found = {"drives": 0, "lost": 0, "gone": [], "rebuilding": "in progress" in str(status.get("scan") or "")
+             and "resilver" in str(status.get("scan"))}
+    spare = []
+
+    def leaves(node):
+        return [leaf for child in node["children"] for leaf in leaves(child)] if node.get("children") else [node]
+
+    def note(leaf, data):
+        lost = leaf.get("state") in LOST
+        at = next((i for i, disk in enumerate(disks) if _same_disk(str(leaf.get("name") or ""), disk)), None)
+        if at is not None:
+            rows[at].update(pool=status.get("name"), state=leaf.get("state") if data else "ONLINE")
+        elif lost and data:
+            found["gone"].append(re.sub(r"-part\d+$", "", str(leaf.get("name") or "")).rsplit("/", 1)[-1])
+        if data:
+            found["drives"] += 1
+            found["lost"] += lost
+
+    for top in status.get("children") or []:
+        data = top.get("name") not in NOT_DATA
+        for leaf in leaves(top):
+            note(leaf, data)
+        for group in (top.get("children") or [] if data else []):
+            members = group.get("children") or []
+            # a member being replaced (replacing-0, spare-0) still counts while one of its drives works
+            lost = sum(all(leaf.get("state") in LOST for leaf in leaves(member)) for member in members)
+            parity = re.match(r"(?:raidz|draid)(\d)", str(group.get("name")))
+            spare.append((int(parity.group(1)) if parity else len(members) - 1 if members else 0) - lost)
+
+    found["lose"] = max(0, min(spare)) if spare and not found["rebuilding"] else None
+    return found
 
 
 # SMART attribute ids: temperature, and the counters that only go up as a disk goes bad.

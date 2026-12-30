@@ -5,6 +5,17 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.6.0 - 2026-12-30
+
+### Added
+
+- **Drives picture** on Servers: each Proxmox server's bays with a tile per drive (temperature, life left, colour of its
+  pool), how full each pool is and how many more drives can fail before data is lost. A failed drive turns red; one the
+  server no longer reports stays in its bay marked *Not seen*. Pick a drive for its model, serial and bad sectors.
+- Drag the corner of the box to make it smaller or larger; everything in it scales and the page remembers the size.
+- **Change bay order** matches the tiles to your real bays once. Until then they show serial numbers.
+- The cabling map links a server to its drives.
+
 ## 2.5.0 - 2026-12-30
 
 ### Added
