@@ -5,6 +5,13 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.9.1 - 2026-12-30
+
+### Changed
+
+- The cabling map keeps the same layout in Simple, Detailed and Ports: every box has the same place and row, so switching
+  only changes how much is shown. Boxes on a switch stand in the order of its ports, and the phone list follows the same order.
+
 ## 2.9.0 - 2026-12-30
 
 ### Added
