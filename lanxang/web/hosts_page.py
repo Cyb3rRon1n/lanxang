@@ -155,12 +155,13 @@ def render_updates(rows, now=None):
             f'<p>{_esc(line)} <a href="/updates">Open Updates →</a></p></section>')
 
 
-def render_hosts_summary(hosts, storage, topology, history=None, updates=None):
+def render_hosts_summary(hosts, storage, topology, history=None, updates=None, drives=""):
     """
     hosts: home_page.build_hosts() output; storage: build_storage() output;
     topology: KnowledgeQueries().latest_topology() or None;
     history: build_history()'s output, or None for meters without lines;
-    updates: lanxang.updates.overview()'s rows, or None when update status is off.
+    updates: lanxang.updates.overview()'s rows, or None when update status is off;
+    drives: drives.render_all()'s picture of the servers' bays.
     """
 
     boxes = "".join(_host_box(row, history) for row in hosts["rows"]) or '<p class="muted">No host data yet.</p>'
@@ -173,7 +174,7 @@ def render_hosts_summary(hosts, storage, topology, history=None, updates=None):
     return (HOSTS_STYLE + ask_chips(HOSTS_CHIPS) + _counts(topology, guests)
             + f'<div class="hgrid">{boxes}'
             + (f'<section class="hbox"><h2>Storage &amp; RAID</h2>{store}</section>' if store else "")
-            + "</div>"
+            + "</div>" + drives
             + '<section class="hbox chipset" id="containers"><h2>' + ("Containers and Proxmox guests" if guests else "Containers on this host")
             + "</h2>" + (_container_chips(topology)
                or '<p class="muted">No container snapshot yet.</p>')

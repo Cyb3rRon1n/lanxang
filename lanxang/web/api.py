@@ -248,6 +248,10 @@ def _handle(method, path, body, user):
         if path.startswith("/api/advisor/"):
             from lanxang.web.advisor_page import handle_post
             return handle_post(path, body) or NOT_FOUND
+        if path == "/api/drives/bays":
+            from lanxang.knowledge.queries import KnowledgeQueries
+            from lanxang.web.drives import handle_post
+            return handle_post(body, (KnowledgeQueries().latest_event_payload("lanxang.proxmox.scan.completed") or {}).get("nodes") or [])
         if path in ("/api/cabling/layout", "/api/cabling/layout/delete"):
             return _cabling_layout(path, body)
         if path.startswith("/api/settings/"):

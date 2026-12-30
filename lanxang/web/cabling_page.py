@@ -301,6 +301,7 @@ DIAGRAM_SCRIPT = r"""
     }
     var smooth = {behavior: window.lanxangReduced && lanxangReduced() ? "auto" : "smooth"};
     if (n.device_id) { add("a", "Device page").href = "/devices/" + n.device_id; }
+    if (n.drives) { add("a", "Drives").href = n.drives; }
     var plate = document.getElementById("fp-" + id), behind = document.getElementById("behind-" + id);
     if (plate) {
       var ports = add("button", "Ports");
@@ -1092,7 +1093,7 @@ def _summary(snapshot, raw):
 
 
 def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, suggested=(), history=None, layouts=None,
-                        devices=None):
+                        devices=None, drives=None):
 
     if not enabled:
         body = ('<p class="muted">The cabling map is off. Add a managed switch or a UniFi console on the '
@@ -1119,7 +1120,7 @@ def render_cabling_page(latest, changes, enabled, now=None, faceplates=None, sug
 
     warnings = "".join(f"<li>{_esc(warning)}</li>" for warning in snapshot["warnings"])
     notes = "".join(f"<li>{_esc(note)}</li>" for note in snapshot.get("notes") or [])
-    drawn = drawing(snapshot, _ports_in_use(snapshot, latest.get("raw") or {}, faceplates, layouts))
+    drawn = drawing(snapshot, _ports_in_use(snapshot, latest.get("raw") or {}, faceplates, layouts), drives)
     data = json.dumps({"map": drawn,
                        **_editor_data(snapshot, latest.get("raw") or {}, faceplates, layouts, devices)}).replace("<", "\\u003c")
 

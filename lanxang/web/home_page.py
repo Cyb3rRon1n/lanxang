@@ -225,8 +225,9 @@ def build_storage(arrays, usage, feeds, pve_scan, topology=None, health=None, na
         rows.append({"name": nas.get("name") or "NAS", "detail": "can't read it — see Setup", "warn": True})
 
     state = "unknown" if not rows else ("warn" if any(r["warn"] for r in rows) else "ok")
+    servers = [(pve_host if pve_host and len(nodes) == 1 else node["name"], node) for node in nodes]
 
-    return {"rows": rows, "state": state}
+    return {"rows": rows, "state": state, "servers": servers}
 
 
 def _disk_rows(host, disks, health=None):
