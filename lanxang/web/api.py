@@ -248,6 +248,10 @@ def _handle(method, path, body, user):
         if path.startswith("/api/advisor/"):
             from lanxang.web.advisor_page import handle_post
             return handle_post(path, body) or NOT_FOUND
+        if path == "/api/servers/expected":
+            from lanxang.knowledge.queries import KnowledgeQueries
+            from lanxang.web.hosts_page import handle_expected
+            return handle_expected(body, KnowledgeQueries().latest_topology())
         if path == "/api/drives/bays":
             from lanxang.knowledge.queries import KnowledgeQueries
             from lanxang.web.drives import handle_post

@@ -157,8 +157,7 @@ def test_hosts_summary_meters_storage_and_container_chips():
     from lanxang.web.hosts_page import render_hosts_summary
     html = render_hosts_summary(build_hosts(TOPOLOGY, LOCAL, PVE), {"rows": [{"name": "md0", "detail": "ok", "warn": False}]}, TOPOLOGY)
     assert "media-server" in html and "pve-host" in html and 'style="width:25%"' in html
-    assert "Storage &amp; RAID" in html and "media (3)" in html and "Proxmox guests (2)" in html
-    assert 'class="dot down"' in html and 'data-ask="What is using the most CPU' in html
+    assert "<h2>Storage</h2>" in html and "<h3>media</h3>" in html and 'id="guests"' in html
 
 
 def test_home_attention_lists_new_sign_in_places():

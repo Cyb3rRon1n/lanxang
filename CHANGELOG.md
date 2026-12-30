@@ -5,6 +5,22 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.7.0 - 2026-12-30
+
+### Added
+
+- **Servers starts with what needs a look**: stopped or unhealthy containers, storage from 85% full, failing uptime checks,
+  waiting security updates and restarts, each with a link to where you deal with it. One line when all is well.
+- **This is expected** on a container you stopped on purpose hides it from that list. It still shows if it crashes or turns
+  unhealthy, and *Tell me again* in the container list undoes it.
+- Machines on the Updates page that have uptime checks get a card too: how many of their services answer.
+
+### Changed
+
+- Servers is about half as long: small cards, other storage beside the drives picture, and containers, Proxmox guests and
+  the raw snapshot folded away. Pick a container's name to ask about it; the Ask button beside each one is gone.
+
+
 ## 2.6.0 - 2026-12-30
 
 ### Added

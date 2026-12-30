@@ -288,6 +288,27 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
         else:
             self._redirect(next_path, cookie=result)
 
+    def _servers(self, hosts):
+        """The Servers page's extra machines, failing checks and what was marked fine; {} when it can't be read."""
+
+        try:
+            from lanxang.alerts import AlertStore
+            from lanxang.monitoring.uptime import UptimeStore
+            from lanxang.web.hosts_page import load_expected, machine_rows
+            settings, now, store = load_config(), utcnow(), UptimeStore()
+            results = {}
+            for check in settings.uptime.checks:
+                recent = store.recent(check.name, max(1, settings.uptime.fail_after))
+                if recent and now - recent[0][0] < timedelta(minutes=10):       # older: the checks aren't running
+                    results[check.name] = not any(ok for _, ok, _ in recent)
+            quiet = {rule["key"] for rule in AlertStore().quiet(now) if rule["key"]} - {"*"}
+            return {"machines": machine_rows(settings, lambda c: results.get(c.name), [r["name"] for r in hosts["rows"]]),
+                    "down": [name for name, down in results.items() if down],
+                    "expected": load_expected(), "muted": quiet.__contains__}
+        except Exception as error:
+            self.log_error("servers: machines failed: %r", error)
+            return {}
+
     def _drives(self, storage):
         """The drives picture for Servers; "" when it fails, so it can't take the page down."""
 
@@ -518,7 +539,8 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             body = render_overview_page(query.latest_environment(), query.latest_analysis(),
                                         render_hosts_summary(home["hosts"], home["storage"], home["topology"],
                                                              self._host_history(query, home["topology"]),
-                                                             self._updates(), self._drives(home["storage"])))
+                                                             self._updates(), self._drives(home["storage"]),
+                                                             **self._servers(home["hosts"])))
         elif path == "/access":
             from datetime import timedelta
             settings = load_config()

@@ -76,6 +76,8 @@ If both a token and a password are configured, the token is used.
 
 Read access (the built-in `PVEAuditor` role) is enough for `lanxang proxmox scan`. `lanxang proxmox restart <vmid>` needs additional power-management permission on top of that — confirmed against a real Proxmox instance, granting the built-in `PVEVMUser` role (which includes `VM.PowerMgmt`) at path `/` is enough. If the token has **Privilege Separation** enabled (Proxmox's default), that permission has to be granted to the token identity itself (`user@realm!tokenid`), not just the user — see [Deployment](deployment/index.md) for the exact gotcha and fix.
 
+**Servers page:** the first box lists what needs a look. A container that stopped cleanly is listed until you pick **This is expected** (saved as `servers.expected` in `inventory/`; *Tell me again* in the container list undoes it); ones started on demand and problems you muted on Alerts are left out. Machines from `updates.hosts` get a card when an `uptime.checks` target uses their address or the check's name contains theirs.
+
 **Drives picture:** Servers shows a server's drives in their bays when it has two or more (NVMe drives are listed as *inside*). Each tile has the drive's temperature and life left, and a bottom edge in its pool's colour. *Can lose 2* means two more drives of that pool can fail without losing data; while a pool is rebuilding no number is shown. No server reports which bay a drive is in, so tiles show the end of the serial number until you press **Change bay order**: pick a drive, then the bay it belongs in, set how many bays there are and how many per row, and save. A drive the server no longer reports stays in its bay as *Not seen*, so you know which one to pull; check the serial on the label first. Drag the corner to resize the box, double-click it for the normal size. The order is saved in `inventory/` with the other settings from the web page.
 
 ## `intelligence`
@@ -640,7 +642,7 @@ Setup card shows the exact lines for it. On each machine, as root:
    `useradd --system --create-home --shell /bin/sh lanxang-updates` (sshd runs the forced command through the
    user's shell, so it can't be `nologin`)
 2. Install the script of the Lanxang version you run (the Setup card shows this line with the right one):
-   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.6.0/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
+   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.7.0/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
 3. Add Lanxang's key to `~lanxang-updates/.ssh/authorized_keys` (mode 600, owned by that user), pinned to the script
    with a forced command, so the key can run nothing else - no shell, no forwarding:
    ```

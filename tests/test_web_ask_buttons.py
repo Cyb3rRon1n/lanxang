@@ -136,4 +136,5 @@ def test_container_chips_ask_about_health_or_why_not_running(monkeypatch):
     assert 'data-ask="Why is sick unhealthy?"' in page
     assert 'data-ask="Why is a&quot;&lt;i&gt; exited?"' in page and "<i>" not in page
     monkeypatch.setattr(render, "AI_ON", False)
-    assert "ask-item\"" not in render_hosts_summary({"rows": []}, {"rows": []}, topology)
+    page = render_hosts_summary({"rows": []}, {"rows": []}, topology)
+    assert "data-ask" not in page and "sick" in page

@@ -197,7 +197,7 @@ def build_storage(arrays, usage, feeds, pve_scan, topology=None, health=None, na
         rows.append({"name": a["name"], "detail": detail, "warn": bad})
 
     for label, u in (usage or {}).items():
-        rows.append({"name": label, "detail": f"{round(u.percent)}% of {_size(u.total)}",
+        rows.append({"name": label, "full": round(u.percent), "detail": f"{round(u.percent)}% of {_size(u.total)}",
                      "warn": u.percent >= WARN_PERCENT})
 
     for name, feed in (feeds or {}).items():
@@ -218,9 +218,9 @@ def build_storage(arrays, usage, feeds, pve_scan, topology=None, health=None, na
         for pool in node.get("zfs", []):
             pct = round((pool.get("alloc") or 0) / pool["size"] * 100) if pool.get("size") else 0
             size = f" · {pct}% of {_size(pool['size'])}" if pool.get("size") else ""
-            rows.append({"name": f"{host} {pool['name']}", "detail": f"{pool['health']}{size}",
+            rows.append({"name": f"{host} {pool['name']}", "full": pct, "server": host, "detail": f"{pool['health']}{size}",
                          "warn": pool["health"] not in ("ONLINE", "NORMAL") or pct >= WARN_PERCENT})
-        rows.extend(_disk_rows(host, node.get("disks") or [], health))
+        rows.extend({**row, "server": host} for row in _disk_rows(host, node.get("disks") or [], health))
     if nas and nas.get("error"):
         rows.append({"name": nas.get("name") or "NAS", "detail": "can't read it — see Setup", "warn": True})
 
@@ -249,7 +249,7 @@ def _disk_rows(host, disks, health=None):
         parts.append(f"warmest {max(temps)}°C")
     if lives:
         parts.append(f"lowest life left {min(lives)}%")
-    rows = [{"name": f"{host} disks", "detail": " · ".join(parts), "warn": bool(bad)}]
+    rows = [{"name": f"{host} disks", "detail": " · ".join(parts), "warn": bool(bad), "summary": True}]
     for disk, found in bad:
         title, detail = next(iter(found.values()))
         rows.append({"name": f"{host} {disk.get('dev') or '?'}", "detail": f"{title} · {detail}", "warn": True})
