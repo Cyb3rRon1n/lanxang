@@ -656,3 +656,69 @@ def test_page_keeps_the_buttons_while_some_still_wait(stores):
     jobs.restart_now(settings, store, NOW, hosts=["nas"])
     html = render_updates_page(settings, overview(settings, NOW), store.recent(), NOW + timedelta(minutes=1))
     assert "Restart now is on until" in html and 'id="u-ready"' in html and 'id="u-now-what"' in html
+
+
+def _restarting_job(now, state="restarting", host="media"):
+
+    store = jobs.JobStore()
+    job = store.create(host, ["linux-image"], True, "me", now)
+    store.move(job["id"], ("approved",), now, state=state, restart_at=now)
+    return store, job
+
+
+def test_services_down_during_an_approved_restart_stay_quiet_until_it_should_be_back(temp_db):
+    from lanxang.alerts import AlertStore
+    from lanxang.monitoring.uptime import UptimeStore, run
+
+    settings, uptime, sent = _settings(), UptimeStore(temp_db), []
+    settings.uptime.checks = [UptimeCheck(name="Media", target="http://192.0.2.10:8096/"),
+                              UptimeCheck(name="Other", target="192.0.2.99:22")]
+    up = {"Media": True, "Other": True}
+    names = {c.target: c.name for c in settings.uptime.checks}
+
+    def at(minute):
+        run(settings, uptime, NOW + timedelta(minutes=minute), send=sent.append,
+            check=lambda target, timeout: (up[names[target]], 5, "" if up[names[target]] else "refused"))
+        return [a["title"] for a in AlertStore(temp_db).listing(NOW + timedelta(minutes=minute))["open"]]
+
+    at(0)
+    store, job = _restarting_job(NOW + timedelta(minutes=1))
+    up["Media"] = False
+    at(2), at(3)
+    assert at(4) == [] and sent == []
+    up["Media"] = True                                        # back while the job still checks it: nothing to say
+    assert at(5) == [] and sent == []
+
+    up["Media"] = up["Other"] = False                         # another machine isn't covered
+    at(6), at(7)
+    assert at(8) == ["Other is down"] and len(sent) == 1
+
+    store.move(job["id"], ("restarting",), NOW, state="needs_attention")      # it didn't come back: listed again
+    assert set(at(9)) == {"Other is down", "Media is down"}
+
+
+def test_a_service_that_failed_before_the_restart_still_counts(temp_db):
+    from lanxang.monitoring.uptime import UptimeStore, run
+
+    settings, sent = _settings(), []
+    settings.uptime.checks = [UptimeCheck(name="Media", target="192.0.2.10:8096")]
+    fail = lambda target, timeout: (False, None, "refused")
+    run(settings, UptimeStore(temp_db), NOW, check=fail, send=sent.append)
+    _restarting_job(NOW + timedelta(seconds=30))
+    for minute in (1, 2, 3):
+        run(settings, UptimeStore(temp_db), NOW + timedelta(minutes=minute), check=fail, send=sent.append)
+    assert len(sent) == 1 and "Media is down" in sent[0]
+
+
+def test_links_that_dropped_with_an_approved_restart_are_not_a_cable_problem(temp_db):
+    from lanxang.wiring.scan import _without_restarts
+    from lanxang.wiring.store import WiringStore
+
+    snapshot = {"nodes": [{"id": "d:1", "name": "Media server", "ip": "192.0.2.10"}, {"id": "d:2", "name": "tv", "ip": ""}],
+                "health": [{"kind": "flap", "attached": "Media server"}, {"kind": "speed", "attached": "Media server"},
+                           {"kind": "crc", "attached": "Media server"}, {"kind": "flap", "attached": "tv"}, {"kind": "flap"}]}
+    kept = lambda scan: [(i["kind"], i.get("attached")) for i in _without_restarts(_settings(), WiringStore(), snapshot, scan)]
+    assert len(kept(NOW)) == 5
+    _restarting_job(NOW, state="done")
+    assert kept(NOW + timedelta(minutes=5)) == [("crc", "Media server"), ("flap", "tv"), ("flap", None)]
+    assert len(kept(NOW + timedelta(hours=1))) == 5           # a link that drops later is news again

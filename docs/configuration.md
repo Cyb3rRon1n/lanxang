@@ -636,7 +636,7 @@ Setup card shows the exact lines for it. On each machine, as root:
    `useradd --system --create-home --shell /bin/sh lanxang-updates` (sshd runs the forced command through the
    user's shell, so it can't be `nologin`)
 2. Install the script of the Lanxang version you run (the Setup card shows this line with the right one):
-   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.3.0/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
+   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.3.1/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
 3. Add Lanxang's key to `~lanxang-updates/.ssh/authorized_keys` (mode 600, owned by that user), pinned to the script
    with a forced command, so the key can run nothing else - no shell, no forwarding:
    ```
@@ -843,7 +843,7 @@ Problems send one alert to every `notify:` channel and another when they clear. 
 `lanxang ports check` (run by lanxang-scan after every device scan) looks at three things, all read-only:
 
 - **LAN devices:** a plain TCP connect to about 25 common service ports (SSH, telnet, web, file sharing, remote desktop, VNC, databases, camera streams, MQTT, printers) on every device that is online, within your scan subnets. It never sends data or logs in.
-- **This host:** sockets listening for other machines (loopback-only ones are left out).
+- **This host:** sockets listening for other machines (loopback-only ones are left out). Ports the system hands out at random (Linux: 32768-60999) are listed on the device page but never alert: every restart of a program brings new ones.
 - **The router:** port forwards and the UPnP switch from the UniFi console when `wiring.unifi` is set, and the standard UPnP port-mapping list that most home routers answer (only the default gateway is asked).
 
 The first run learns what is normal and sends nothing. After that every newly open port sends one alert (risky ones such as telnet, SMB, remote desktop or databases say so), a new port forward or UPnP mapping alerts as "opened to the internet", and UPnP being switched on alerts. A port that closes and opens again later doesn't alert twice. Each device and inside port that a forward reaches is its own alert, so **This is expected** (or Mute) on one covers only that device and port when it opens again. Tailscale asks the router for a new outside port every time it reconnects; those mappings (UDP to port 41641, or named by Tailscale) alert once per device as "Tailscale opened a port to the internet", not on every reconnect. Each device's page lists its open ports; the Security tab (Exposure)'s **Public exposure** tab shows the router's forwards, UPnP and the latest new ports.
@@ -916,7 +916,7 @@ notify:
   apprise:                           # 100+ more services, see the Apprise wiki
     - tgram://bottoken/ChatID
   signal:                            # signal-cli-rest-api
-    url: http://signal-cli:8080
+    url: http://127.0.0.1:8080       # its published port, not the container's name (see below)
     number: "+15551234567"
     recipients: ["+15559876543"]
 ```
@@ -927,7 +927,7 @@ notify:
 | `webhooks` | list of URLs | `discord.com/api/webhooks/...` and `hooks.slack.com/...` get their own format; any other URL gets `{"title", "text", "source": "lanxang"}` as JSON |
 | `email` | `host`, `port` (587), `starttls` (true), `user`, `password`, `sender`, `to` | Port 465 uses implicit TLS. Put the password in `.env` as `LANXANG_SMTP_PASSWORD` rather than here |
 | `apprise` | list of [Apprise URLs](https://github.com/caronc/apprise/wiki) | Telegram, Pushover, Gotify, Matrix, Teams and more. Needs the `apprise` package — the Docker image has it; with pip, `pip install "lanxang[alerts]"` |
-| `signal` | `url`, `number`, `recipients` | Through [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api). `recipients` can be numbers or group IDs |
+| `signal` | `url`, `number`, `recipients` | Through [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api). `recipients` can be numbers or group IDs. With Docker Compose, alerts are sent by `lanxang-scan`, which uses the host's own network: publish the port on the host (`127.0.0.1:8080:8080`) and use that address. A container name such as `http://signal-cli:8080` doesn't work there |
 
 Beside the channels: `timezone` (the alert time zone, an IANA name; UTC when empty) for `quiet_hours` and the
 summaries, `weekly_summary` (true) and `daily_summary` (`"HH:MM"`, empty = off) - see

@@ -534,3 +534,11 @@ def test_the_old_triage_address_opens_the_same_list_on_devices(running_server):
     _seed_device()
     status, body = _get(running_server + "/triage")                  # urllib follows the redirect
     assert status == 200 and 'id="attention"' in body and "<title>Lanxang — Devices" in body
+
+
+def test_an_id_too_large_for_the_database_is_not_found():
+
+    from lanxang.web import api
+
+    for path in ("/api/devices/99999999999999999999999", "/api/alerts/99999999999999999999999/ack"):
+        assert api.handle("POST", path, {}) == (404, {"error": "not found"})

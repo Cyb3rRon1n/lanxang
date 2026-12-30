@@ -31,7 +31,7 @@ CARDS = {
     "signal": ("Signal", "Alerts as Signal messages, sent through a signal-cli-rest-api container linked to a phone "
                "number you own.", [
                    Field("url", "signal-cli-rest-api address", "text", ("notify", "signal", "url"),
-                         hint="http://signal-cli:8080"),
+                         hint="http://127.0.0.1:8080"),
                    Field("number", "Send from (the linked number)", "text", ("notify", "signal", "number"),
                          hint="+15550100"),
                    Field("recipients", "Send to (numbers or group ids, comma separated)", "list",
@@ -551,6 +551,7 @@ def _secrets_for_new_place(card, body, config):
 def _test(card, body):
 
     from lanxang import notify
+    from lanxang.alerts import remote_test
 
     if card == "switches" and local.locked(("wiring", "switches")):    # test the config file's switch by name
         config, environ = load_config(), dict(os.environ)
@@ -647,6 +648,10 @@ def _test(card, body):
             return False, "Enter the address."
         return True, "Looks right. Save it, then try the button on an alert or a device."
     alerts = config.notify
+
+    def send(channel):
+        return remote_test.send({channel: alerts.model_dump(mode="json")[channel]}, notify.test_text(config.display))
+
     if card == "summary":
         if not alerts.daily_summary:
             return False, "Enter a time like 08:00."
@@ -655,25 +660,31 @@ def _test(card, body):
     if card == "signal":
         if not (alerts.signal.url and alerts.signal.number and alerts.signal.recipients):
             return False, "Enter the address, the number it sends from and at least one recipient."
-        ok, error = notify.send_signal(alerts.signal, notify.test_text(config.display))
+        ok, error = send("signal")
         if not ok:
-            return False, f"Couldn't send: {error}"
+            return False, (f"Couldn't send: {error}. Alerts are sent from this machine's own network, so a container's "
+                           "name doesn't work here: publish its port and use an address like http://127.0.0.1:8080.")
         return True, f"Sent to {plural(len(alerts.signal.recipients), 'recipient')} — check Signal."
     if card == "ntfy":
         if not (alerts.ntfy.url and alerts.ntfy.topic):
             return False, "Enter the server and topic."
-        notify.send_ntfy(alerts.ntfy, notify.test_text(config.display))
+        ok, error = send("ntfy")
+        if not ok:
+            return False, f"Couldn't send: {error}"
         return True, f"Sent — it should appear on every device subscribed to {alerts.ntfy.topic}."
     if card == "webhooks":
         if not alerts.webhooks:
             return False, "Enter at least one webhook URL."
-        for url in alerts.webhooks:
-            notify.send_webhook(url, notify.test_text(config.display))
+        ok, error = send("webhooks")
+        if not ok:
+            return False, f"Couldn't send: {error}"
         return True, f"Sent to {len(alerts.webhooks)} webhook{'s' * (len(alerts.webhooks) != 1)}."
     if card == "email":
         if not (alerts.email.host and alerts.email.to):
             return False, "Enter the SMTP server and at least one address to send to."
-        notify.send_email(alerts.email, notify.test_text(config.display))
+        ok, error = send("email")
+        if not ok:
+            return False, f"Couldn't send: {error}"
         return True, f"Sent to {', '.join(alerts.email.to)} — check the inbox (and spam)."
 
     return _test_ai(config, environ)

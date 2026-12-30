@@ -7,7 +7,9 @@ Open-port watch (lanxang ports check, every lanxang-scan pass). Three read-only 
   LAN       a TCP connect to ~25 common service ports on every device that is
             online right now (in the ARP table). Connect and close - nothing is
             sent, nothing logged in to, only the scan subnets.
-  host      sockets listening on this machine for other machines (not loopback)
+  host      sockets listening on this machine for other machines (not loopback);
+            ports the system hands out at random are listed but never alert,
+            since every restart of a program brings new ones
 
 The first run learns what is normal and stays quiet. After that each newly
 open port alerts once; a port that closes and reopens later does not, since
@@ -57,6 +59,7 @@ def _open(ip, port, timeout):
 def probe(ips, ports, timeout=0.5, check=_open):
     """{ip: sorted open ports} for every ip, by plain TCP connect."""
 
+    ips = list(dict.fromkeys(ips))
     pairs = [(ip, port) for ip in ips for port in ports]
     with ThreadPoolExecutor(max_workers=64) as pool:
         results = pool.map(lambda pair: check(pair[0], pair[1], timeout), pairs)
@@ -88,6 +91,19 @@ def host_listeners(connections=None):
         ports.add(conn.laddr.port)
 
     return sorted(ports)
+
+
+RANDOM_PORTS = (32768, 60999)        # Linux's default range
+
+
+def random_ports(read):
+    """(first, last) of the ports this machine gives a program that asks for "any free port"."""
+
+    try:
+        first, last = map(int, read("/proc/sys/net/ipv4/ip_local_port_range").split())
+        return first, last
+    except (OSError, ValueError):
+        return RANDOM_PORTS
 
 
 # --- router: UPnP IGD ------------------------------------------------------
@@ -222,13 +238,16 @@ def assess(previous, current):
     state = {"learned": True, "devices": devices}
 
     listeners = current.get("listeners")
-    known = set((previous.get("listeners") or {}).get("known") or [])
+    first, last = current.get("random_ports") or RANDOM_PORTS
+    known = {port for port in (previous.get("listeners") or {}).get("known") or [] if not first <= port <= last}
     if listeners is not None:
+        random = [port for port in listeners if first <= port <= last]
+        listeners = [port for port in listeners if port not in random]
         new = [port for port in listeners if port not in known]
         if new and previous.get("listeners") and not learning:
             texts.append(f"**🔓 New listening port on {current.get('host') or 'the Lanxang host'}**\n"
                          + "\n".join(f"• {port_label(port)}" for port in new))
-        state["listeners"] = {"open": listeners, "known": sorted(known | set(listeners))}
+        state["listeners"] = {"open": listeners, "random": random, "known": sorted(known | set(listeners))}
     else:
         state["listeners"] = previous.get("listeners")
 
@@ -279,6 +298,22 @@ def _local_ips():
             if address.family == socket.AF_INET}
 
 
+def _owners(devices, arp):
+    """{ip: device}: who has each address now. Devices no longer seen keep their last address, which the router may
+    have given to another: the one whose MAC answers there has it, else the one seen last."""
+
+    owners = {}
+    for device in devices:
+        ip = device.get("ip")
+        if ip not in arp:
+            continue
+        macs = {str(s.get("external_id")).lower() for s in device.get("sightings") or []}
+        rank = (arp[ip] in macs, str(device.get("last_seen") or ""))
+        if ip not in owners or rank > owners[ip][0]:
+            owners[ip] = (rank, device)
+    return {ip: device for ip, (_, device) in owners.items()}
+
+
 def run(settings, store, devices, now, *, read=None, check=_open, listeners=host_listeners, exposure=None,
         upnp=upnp_mappings, local_ips=_local_ips, send=None, snmp=None):
     """
@@ -295,13 +330,13 @@ def run(settings, store, devices, now, *, read=None, check=_open, listeners=host
     route = read("/proc/net/route")
     networks = [ipaddress.ip_network(net, strict=False) for net in (settings.scan.subnets or parse_route(route) or [])]
     arp, mine = parse_arp(read("/proc/net/arp")), local_ips()
-    online = {d["id"]: d for d in devices if d.get("ip") and d["ip"] in arp and d["ip"] not in mine
-              and any(ipaddress.ip_address(d["ip"]) in net for net in networks)}
+    online = {d["id"]: d for ip, d in _owners(devices, arp).items() if ip not in mine
+              and any(ipaddress.ip_address(ip) in net for net in networks)}
 
     ports = sorted(set(COMMON_PORTS) | set(config.extra_ports))
     found = probe([d["ip"] for d in online.values()], ports, config.port_timeout, check)
     current = {"devices": {str(i): {"name": d["name"], "ip": d["ip"], "open": found[d["ip"]]} for i, d in online.items()},
-               "host": socket.gethostname()}
+               "host": socket.gethostname(), "random_ports": random_ports(read)}
 
     try:
         current["listeners"] = listeners()
@@ -344,7 +379,8 @@ def run(settings, store, devices, now, *, read=None, check=_open, listeners=host
             send(text)
         elif notify.configured(settings.notify):
             notify.send(settings.notify, text)
-    state.update(checked_at=now.isoformat(timespec="minutes"), forwards_source=source, probed=len(online))
+    state.update(checked_at=now.isoformat(timespec="minutes"), forwards_source=source, probed=len(online),
+                 host_ips=sorted(mine))
     if config.snmp_discovery:                     # which devices speak SNMPv3 (Setup suggests adding them)
         from lanxang.devices.snmpprobe import discover
         try:

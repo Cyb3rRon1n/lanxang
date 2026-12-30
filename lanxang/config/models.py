@@ -115,7 +115,7 @@ class ScanConfig(BaseModel):
 
 
 class SignalNotifyConfig(BaseModel):
-    # signal-cli-rest-api, e.g. http://signal-cli:8080. Empty url = no alerts.
+    # signal-cli-rest-api, e.g. http://127.0.0.1:8080 (its published port). Empty url = no alerts.
     url: str = ""
     number: str = ""
     recipients: list[str] = []

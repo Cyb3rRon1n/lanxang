@@ -650,8 +650,10 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             if device is None:
                 self._send(404, "text/plain; charset=utf-8", "Not found")
                 return
-            ports = (((PostureStore().statuses().get("ports") or {}).get("detail") or {})
-                     .get("devices") or {}).get(str(device_id))
+            watched = (PostureStore().statuses().get("ports") or {}).get("detail") or {}
+            ports = (watched.get("devices") or {}).get(str(device_id))
+            if watched.get("listeners") and device["ip"] in (watched.get("host_ips") or []):      # this machine itself
+                ports = {**watched["listeners"], "ip": device["ip"]}
             from lanxang.wiring import suggest
             suggestion = next((s for s in suggest.current(devices) if s["device_id"] == device_id), None)
             try:                    # the same suggested name, kind and clues the Devices list shows

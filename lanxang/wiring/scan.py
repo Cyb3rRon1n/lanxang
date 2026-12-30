@@ -8,6 +8,7 @@ clicks (or a click during a CLI run in the same process) from overlapping.
 import logging
 import os
 import threading
+from datetime import timedelta
 
 from lanxang.alerts import Text
 from lanxang.wiring import WiringError, normalize_mac, traffic
@@ -112,6 +113,22 @@ def _send(settings, text, send, store=None):
         notify.send(settings.notify, text)
 
 
+def _without_restarts(settings, store, snapshot, last_scan):
+    """The health list without the dropped or slow links of machines Lanxang restarted since the last scan (or just
+    before it: a restart takes a few minutes)."""
+
+    from lanxang.updates.jobs import JobStore, restarts
+
+    if not settings.updates.hosts:
+        return snapshot["health"]
+    hosts = [host for host, *_ in restarts(settings, last_scan - timedelta(minutes=15),
+                                           JobStore(getattr(store, "engine", None)))]
+    addresses, names = {h.host for h in hosts}, {h.name for h in hosts}
+    names |= {node.get("name") for node in snapshot.get("nodes") or [] if node.get("ip") in addresses}
+
+    return [i for i in snapshot["health"] if i["kind"] not in ("flap", "speed") or i.get("attached") not in names]
+
+
 def run_scan(settings, store, devices, env=None, now=None, collect=collect_switch, fetch=fetch_unifi, send=None):
 
     if not _LOCK.acquire(blocking=False):
@@ -163,6 +180,8 @@ def run_scan(settings, store, devices, env=None, now=None, collect=collect_switc
         snapshot["health"] = name_attached(assess(raw, [h["raw"] for h in history], stale), snapshot)
         if previous and stale:      # a switch not read this time keeps its open problems (no "healthy again", no re-alert)
             snapshot["health"] += [i for i in previous[0]["snapshot"].get("health") or [] if i["device"] in stale]
+        if previous:
+            snapshot["health"] = _without_restarts(settings, store, snapshot, previous[0]["taken_at"])
         snapshot["poe"] = poe_ports(raw)
         taken_at = now or utcnow()
         if previous:                                # per-port traffic since the last scan, for the map and graphs

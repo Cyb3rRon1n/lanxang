@@ -11,6 +11,7 @@ one machine at a time, the Lanxang host last, and never while a job needs attent
 """
 
 import json
+import logging
 import re
 import secrets
 from datetime import datetime, time, timedelta, timezone
@@ -22,6 +23,8 @@ from sqlalchemy.orm import Session
 from lanxang.database import initialize_database
 from lanxang.database.engine import engine
 from lanxang.database.models import UpdateJobRecord
+
+log = logging.getLogger(__name__)
 
 OPEN = ("approved", "installing", "waiting_window", "restarting", "needs_attention")
 CANCELLABLE = ("approved", "waiting_window")             # nothing is running on the machine for these
@@ -303,6 +306,20 @@ def _when(moment, settings):
     from lanxang.alerts.quiet import local
 
     return f"{local(moment, settings.notify.timezone):%H:%M}"
+
+
+def restarts(settings, since, store=None):
+    """[(host, restart_at, still restarting)] for the machines Lanxang itself restarted since `since`: what goes down
+    with them is expected. A machine that doesn't come back is this module's own alert (needs_attention)."""
+
+    try:
+        jobs = (store or JobStore()).recent()
+    except Exception as error:                   # not sure = nothing is expected: the alerts go out
+        log.warning("couldn't read the restarts: %s", error)
+        return []
+    hosts = {host.name: host for host in settings.updates.hosts}
+    return [(hosts[job["host"]], job["restart_at"], job["state"] == "restarting") for job in jobs
+            if job["restart_at"] and job["restart_at"] >= since and job["host"] in hosts]
 
 
 def _restart(settings, job, host, now, store, *, call, check, from_states):

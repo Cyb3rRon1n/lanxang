@@ -498,3 +498,19 @@ def test_signal_set_in_the_config_file_shows_on_and_read_only(env, isolated_cwd)
                                                "    number: '+15550100'\n    recipients: ['+15550100']\n")
     card = render_settings_page().split('id="signal"')[1].split("</section>")[0]
     assert "set in lanxang.yaml" in card and "1 recipient" in render_settings_page()
+
+
+def test_a_signal_test_that_fails_says_which_address_works(env, monkeypatch):
+    monkeypatch.setattr("lanxang.notify.send_each", lambda config, text: [("signal", False, "Name or service not known")])
+    status, data = handle_post("/api/settings/signal/test", {"url": "http://signal-cli:8080", "number": "+15550100",
+                                                             "recipients": "+15550101"})
+    assert status == 400 and "Name or service not known" in data["error"] and "http://127.0.0.1:8080" in data["error"]
+
+
+def test_the_config_file_is_parsed_once_for_the_whole_page_and_again_after_an_edit(env, isolated_cwd, monkeypatch):
+    path, reads, original = isolated_cwd / "lanxang.yaml", [], local._read_yaml
+    path.write_text("nas:\n  enabled: true\n")
+    monkeypatch.setattr(local, "_read_yaml", lambda p, strict=False: reads.append(p) or original(p, strict))
+    assert all(local.locked(("nas", "enabled")) for _ in range(20)) and len(reads) == 1
+    path.write_text("ups:\n  enabled: true\n  name: rack\n")
+    assert not local.locked(("nas", "enabled")) and local.locked(("ups", "name"))
