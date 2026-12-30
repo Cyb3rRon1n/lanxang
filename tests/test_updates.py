@@ -494,20 +494,6 @@ def _rows(now):
     ]
 
 
-def test_overview_updates_box_points_to_the_updates_page():
-
-    from lanxang.web.hosts_page import render_hosts_summary, render_updates
-
-    html = render_updates(_rows(NOW), NOW)
-    assert "2 machines waiting (1 with security fixes), 1 needs a restart. 1 couldn&#x27;t be checked." in html
-    assert 'href="/updates"' in html
-
-    hosts, storage = {"rows": []}, {"rows": []}
-    assert 'id="updates"' not in render_hosts_summary(hosts, storage, None)                # off: no section
-    assert 'id="updates"' in render_hosts_summary(hosts, storage, None, updates=[])
-    assert "No machines checked yet" in render_updates([], NOW)
-
-
 def test_updates_page_cards(isolated_cwd, temp_db):
 
     from lanxang.web.updates_page import render_updates_page

@@ -149,7 +149,7 @@ def test_home_storage_card_shows_the_nas():
         "pools": [{"name": "volume 1", "health": "NORMAL", "size": 4 * 10**12, "alloc": 10**12}],
         "disks": [{"dev": "Drive 1", "type": "hdd", "health": "PASSED", "temp": 36}]}}
     rows = build_storage([], {}, {}, None, nas=detail)["rows"]
-    assert rows[0] == {"name": "nas volume 1", "detail": "NORMAL · 25% of 4.0 TB", "warn": False}
+    assert rows[0] == {"name": "nas volume 1", "detail": "NORMAL · 25% of 4.0 TB", "warn": False, "full": 25, "server": "nas"}
     assert rows[1]["name"] == "nas disks" and "all healthy" in rows[1]["detail"]
     broken = build_storage([], {}, {}, None, nas={"name": "nas", "error": "No answer", "info": {}})
     assert broken["state"] == "warn" and broken["rows"][-1]["detail"] == "can't read it — see Setup"

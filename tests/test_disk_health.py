@@ -88,7 +88,7 @@ def test_home_storage_card_sums_disks_and_lists_problem_ones():
                                                          _disk(dev="/dev/sdc", serial="S3", life=5)]}]}
     rows = build_storage([], {}, {}, scan)["rows"]
     assert rows[0] == {"name": "pve disks", "detail": "3 disks · 1 needs a look · warmest 48°C · lowest life left 5%",
-                       "warn": True}
+                       "warn": True, "server": "pve", "summary": True}
     assert rows[1]["name"] == "pve /dev/sdc" and "worn out" in rows[1]["detail"]
     healthy = build_storage([], {}, {}, {"nodes": [{"name": "pve", "disks": [_disk()]}]})
     assert healthy["state"] == "ok" and "all healthy" in healthy["rows"][0]["detail"]

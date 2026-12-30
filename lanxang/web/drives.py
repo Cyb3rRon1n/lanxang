@@ -346,7 +346,7 @@ document.querySelectorAll(".dv").forEach(function (box) {
 
   // drag the corner: the width changes and everything inside follows it
   function size(px, keep) {
-    box.style.width = px ? Math.max(300, Math.min(box.parentNode.clientWidth, px)) + "px" : "";
+    box.style.width = px ? Math.max(300, Math.min((box.closest(".dzone") || box.parentNode).clientWidth, px)) + "px" : "";
     if (keep) { try { if (px) { localStorage.setItem(store, box.offsetWidth); } else { localStorage.removeItem(store); } } catch (e) {} }
   }
   try { size(+localStorage.getItem(store) || 0); } catch (e) {}
