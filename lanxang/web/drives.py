@@ -118,7 +118,7 @@ def trouble(disk, health):
     found = problems(disk, health, was_hot=True)
     for kind, level, word in (("failed", "bad", "Failing"), ("worn", "watch", "Worn"), ("hot", "watch", "Hot")):
         if kind in found:
-            return level, word, " ".join(found[kind])
+            return level, word, ": ".join(found[kind])
     return "", "", ""
 
 
@@ -165,9 +165,10 @@ def _bay(number, drive_key, disk, colours, health, picked):
     if disk:
         state, word, sentence = trouble(disk, health)
         life = disk.get("life") if disk.get("type") != "hdd" else None
-        numbers = [f'{disk["temp"]}°C' if disk.get("temp") is not None else "", f"{life}% life" if life is not None else ""]
-        body = (f'<span>{_esc((disk.get("model") or "Drive").split(" ")[0])} {_esc(size(disk.get("size")))}</span>'
-                + (f"<strong>{_esc(word)}</strong>" if word else f'<span>{_esc(" · ".join(filter(None, numbers)))}</span>'))
+        temp = f'{disk["temp"]}°C' if disk.get("temp") is not None else ""
+        body = (f'<span>{_esc((disk.get("model") or "Drive").split(" ")[0])}</span>'
+                f'<span>{_esc(" · ".join(filter(None, [size(disk.get("size")), temp])))}</span>'
+                + (f"<strong>{_esc(word)}</strong>" if word else f"<span>{life}% life</span>" if life is not None else ""))
     else:
         state, word, sentence = "bad", "Not seen", f"The server no longer reports the drive that was here (serial {drive_key})."
         body = f"<span>{_esc(drive_key[-6:])}</span><strong>Not seen</strong>"
@@ -237,7 +238,7 @@ DRIVES_STYLE = """
 <style>
 .dv { container-type:inline-size; position:relative; box-sizing:border-box; width:700px; min-width:300px; max-width:100%; margin:0 0 16px;
   background:var(--surface); border:1px solid var(--line); border-radius:12px; }
-.dv .dbody { font-size:clamp(.625rem, 1.72cqw, 1.4rem); padding:1.1em 1.3em; line-height:1.4; }
+.dv .dbody { font-size:clamp(.625rem, 1.72cqw, 1.4rem); padding:1.1em 1.3em 1.7em; line-height:1.4; }
 .dv h2 { margin:0 0 .6em; padding:0; border:0; font-size:1.3em; } .dv h2 span { font-weight:400; font-size:.85em; }
 .dv h2 .bad { color:var(--bad-text); } .dv h2 .watch { color:var(--warn-text); }
 .dpools { display:grid; gap:.5em; margin:0 0 .9em; }

@@ -202,7 +202,13 @@ KnowledgeStore().save_environment(environment)
 KnowledgeStore().save_event(LanxangEvent("lanxang.proxmox.scan.completed", "proxmox", {"nodes": [
     {"name": "pve1", "status": "online", "cpu": 0.07, "mem": 17 * 2**30, "maxmem": 64 * 2**30,
      "disk": 310 * 2**30, "maxdisk": 960 * 2**30,
-     "zfs": [{"name": "rpool", "health": "ONLINE", "size": 1800 * 10**9, "alloc": 620 * 10**9}]}]}))
+     "zfs": [{"name": "rpool", "health": "ONLINE", "size": 1800 * 10**9, "alloc": 620 * 10**9},
+             {"name": "tank", "health": "ONLINE", "size": 24000 * 10**9, "alloc": 15100 * 10**9, "drives": 6, "lost": 0, "lose": 2}],
+     "disks": [{"dev": "/dev/nvme0n1", "type": "nvme", "model": "Example NVMe", "size": 2000 * 10**9, "serial": "DEMON1",
+                "health": "PASSED", "life": 97, "temp": 44, "bad": 0, "pool": "rpool", "state": "ONLINE"}]
+              + [{"dev": f"/dev/sd{c}", "type": "ssd", "model": "Example SSD", "size": 4000 * 10**9, "serial": f"DEMOSSD{i}",
+                  "health": "PASSED", "life": 99 - 2 * i, "temp": 33 + i, "bad": 0, "pool": "tank", "state": "ONLINE"}
+                 for i, c in enumerate("abcdef")]}]}))
 
 posture = PostureStore()
 nas.run(settings, posture, now - timedelta(minutes=2), send=lambda text: None, get=lambda config: {

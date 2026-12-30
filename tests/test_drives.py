@@ -76,7 +76,7 @@ def _tiles(html):
 def test_healthy_server_shows_serials_until_the_bays_are_ordered():
     html = render_drives("attic", _node())
     assert "all 5 healthy" in html and "4 drives · can lose 2" in html and "88% full" in html
-    assert "Example 2 TB" in html and "Inside: Board NVMe 512 GB" in html and 'id="drives-attic"' in html
+    assert "<span>Example</span><span>2 TB · 35°C</span><span>99% life</span>" in html and "Inside: Board NVMe 512 GB" in html and 'id="drives-attic"' in html
     assert [t[2] for t in _tiles(html)] == ["…RIAL0", "…RIAL1", "…RIAL2", "…RIAL3"] and "Put them in the order" in html
     assert [t[1] for t in _tiles(html) if "sel" in t[0]] == ["SERIAL3"]              # the most worn is picked
     html = render_drives("attic", _node(), {"order": ["SERIAL2", "", "SERIAL0", "SERIAL1"], "columns": 2})
