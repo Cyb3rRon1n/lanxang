@@ -18,7 +18,8 @@ from lanxang.proxmox.discovery import BAD_SECTOR_IDS, pool_members
 SOURCE = "machine-drives"
 LIFE_IDS = (202, 231, 233, 177, 173)        # attributes whose normalised value is an SSD's life left, best first
 OLD = timedelta(hours=2)                    # the helper writes every 15 minutes: older means it stopped
-KEEP = ("model", "health", "life", "bad", "crc", "type")          # a sleeping drive keeps what it last said
+GONE_AFTER, FORGET_AFTER = timedelta(minutes=20), timedelta(days=7)    # a pool that isn't there any more
+KEEP = ("serial", "model", "health", "life", "bad", "crc", "type")          # a sleeping drive keeps what it last said
 
 
 def _dict(value):
@@ -59,6 +60,7 @@ def _disk(block, smart):
     return {"dev": _text(block.get("path") or f'/dev/{block.get("name")}'), "type": kind, "size": _int(block.get("size")),
             "model": _text(smart.get("model_name") or smart.get("scsi_model_name") or block.get("model")).replace("_", " "),
             "serial": _text(smart.get("serial_number") or block.get("serial")),
+            "block_serial": _text(block.get("serial")),        # what lsblk calls it: a USB case may give its own number
             "health": {True: "PASSED", False: "FAILED"}.get(passed, ""), "life": None if kind == "hdd" else life,
             "temp": _int(_dict(smart.get("temperature")).get("current")),
             "bad": sum(counts) if counts else _int(nvme.get("media_errors")), "crc": raw(199),
@@ -86,12 +88,14 @@ def _arrays(blocks, disks, details):
     pools = []
     for name, md in sorted(_dict(details).items()):
         md = _dict(md)
+        if str(md.get("metadata")) in ("external:imsm", "external:ddf"):
+            continue                              # motherboard RAID: only a holder for the real array, never active itself
         members = [i for i, block in enumerate(blocks) if any(b.get("name") == name for b in _below(block))]
         level, total = _text(md.get("level")), int(md["disks"]) if str(md.get("disks") or "").isdigit() else len(members)
         lost = int(md["degraded"]) if str(md.get("degraded") or "").isdigit() else 0
         spare = {"raid1": total - 1, "raid4": 1, "raid5": 1, "raid6": 2, "raid10": 1}.get(level, 0)
         rebuilding = md.get("sync") in ("recover", "reshape")
-        broken = md.get("state") in ("broken", "inactive", "clear")
+        broken = md.get("state") in ("broken", "inactive", "clear") or level in ("raid1", "raid4", "raid5", "raid6") and lost > spare
         size, used = _space([b for i in members for top in _below(blocks[i]) if top.get("name") == name
                              for b in [top, *_below(top)]])
         pools.append({"name": name, "health": "BROKEN" if broken else "DEGRADED" if lost else "ONLINE", "size": size or None,
@@ -153,6 +157,9 @@ def parse(name, data):
     smart = _dict(data.get("smart"))
     blocks = [b for b in _list(data["lsblk"].get("blockdevices")) if b.get("type") == "disk" and _int(b.get("size"))
               and re.match(r"(sd[a-z]+|nvme\d+n\d+)$", str(b.get("name")))][:96]
+    paths = set()                                 # a multipath drive is listed once per path to it
+    blocks = [b for b in blocks if not (mpath := {c.get("name") for c in _below(b) if c.get("type") == "mpath"}) & paths
+              and not paths.update(mpath)]
     disks = [_disk(block, _dict(smart.get(block["name"]))) for block in blocks]
     pools = _arrays(blocks, disks, data.get("md")) + _zpools(data, blocks, disks)
     for block, disk in zip(blocks, disks):
@@ -163,13 +170,21 @@ def parse(name, data):
             "smart": data.get("smartctl") is True, "disks": disks, "zfs": pools}
 
 
-def _remember(node, before):
-    """A drive left asleep, or one that didn't answer, keeps the numbers it last gave (never its temperature)."""
+def _remember(node, before, now):
+    """A drive left asleep, or one that didn't answer, keeps the numbers it last gave (never its temperature). A pool
+    that isn't there any more stays: MISSING after a while, forgotten after a week."""
 
-    last = {d.get("serial"): d for d in _list(_dict(before).get("disks")) if d.get("serial")}
+    here = {pool["name"] for pool in node["zfs"]}
+    for pool in _list(_dict(before).get("zfs")):
+        since = datetime.fromisoformat(pool.get("missing_since") or now.isoformat())
+        if pool["name"] not in here and now - since < FORGET_AFTER:
+            node["zfs"].append({**pool, "missing_since": since.isoformat(),
+                                "health": "MISSING" if now - since >= GONE_AFTER else pool["health"]})
+
+    last = {d.get("block_serial") or d.get("serial"): d for d in _list(_dict(before).get("disks")) if d.get("serial")}
     for disk in node["disks"]:
         if not disk["health"]:
-            old = last.get(disk["serial"]) or {}
+            old = last.get(disk["block_serial"]) or {}
             disk.update({key: old[key] for key in KEEP if old.get(key) not in (None, "")})
     return node
 
@@ -202,7 +217,7 @@ def run(settings, store, now, *, fetch=None, statuses=None, send=None):
         answers = list(pool.map(one, asked))
     machines = {}
     for name, node in answers:
-        node = _remember(node, previous.get(name)) if node else previous.get(name)
+        node = _remember(node, previous.get(name), now) if node else previous.get(name)
         if node:
             machines[name] = node
 
@@ -214,9 +229,11 @@ def run(settings, store, now, *, fetch=None, statuses=None, send=None):
             if not ok:
                 found.append(issue("pool", key, f"{name} {pool['name']} is {pool['health']}",
                                    "a drive may have failed or dropped out", href="/overview"))
-            if not ok and was.get(pool["name"]) in (None, "ONLINE"):
-                texts.append((key, f"**💽 {name}: {pool['name']} is {pool['health']}**\n• a drive may have failed or dropped "
-                              "out - check it and keep your backups current"))
+            if not ok and was.get(pool["name"]) != pool["health"]:        # a second time when it gets worse
+                texts.append((key, f"**💽 {name}: {pool['name']} is {pool['health']}**\n• " + (
+                    "the machine no longer lists it - check it, or ignore this if you removed it (forgotten in a week)"
+                    if pool["health"] == "MISSING" else
+                    "a drive may have failed or dropped out - check it and keep your backups current")))
             elif ok and was.get(pool["name"]) not in (None, "ONLINE"):
                 texts.append((key, f"**✅ {name}: {pool['name']} is healthy again**"))
     report(SOURCE, found, now, store)
@@ -227,7 +244,7 @@ def run(settings, store, now, *, fetch=None, statuses=None, send=None):
                 send(message)
             elif notify.configured(settings.notify):
                 notify.send(settings.notify, message)
-    disks.run(settings, store, now, list(machines.values()), source="machine-disks", send=send)
+    disks.run(settings, store, now, list(machines.values()), source="machine-disks", hosts=[h.name for h in asked], send=send)
     store.set_status(SOURCE, not found, {"checked_at": now.isoformat(timespec="seconds"), "machines": machines}, now)
     return machines
 

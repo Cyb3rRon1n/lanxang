@@ -185,7 +185,7 @@ def pool_members(status, disks, rows):
             found["lost"] += lost
 
     for top in status.get("children") or []:
-        data = top.get("name") not in NOT_DATA
+        data = top.get("name") == status.get("name") or top.get("name") not in NOT_DATA     # a pool may be named "cache"
         for leaf in leaves(top):
             note(leaf, data)
         for group in (top.get("children") or [] if data else []):

@@ -19,7 +19,7 @@
 #     | sudo sh -s -- --read-key '...' --apply-key '...'
 set -eu
 [ -z "${LANXANG_TEST_BIN:-}" ] || PATH=$LANXANG_TEST_BIN
-REF=v2.9.1                               # this release (a test keeps it equal to lanxang.__version__)
+REF=v2.9.2                               # this release (a test keeps it equal to lanxang.__version__)
 BASE=https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/$REF/tools
 read_key='' apply_key='' remove='' from='' drives='' remove_drives=''
 

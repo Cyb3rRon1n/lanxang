@@ -63,7 +63,7 @@ STYLE = """<style>
 .uwin { display:flex; flex-direction:column; gap:6px; font-size:.8125rem; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
 .uwin-times { display:flex; gap:12px; flex-wrap:wrap; } .uwin input[type=time] { padding:4px 6px; }
 .unote textarea { width:100%; font-size:.8125rem; } .unote .u-actions { margin-top:6px; }
-button.link { background:none; border:0; color:var(--accent); padding:2px 4px; cursor:pointer; text-decoration:underline; }
+button.link { background:none; border:0; color:var(--accent); padding:2px 4px; cursor:pointer; text-decoration:underline; max-width:100%; white-space:normal; text-align:left; }
 .urest { border:1px solid var(--line); border-radius:10px; padding:14px 18px; background:var(--surface); margin:0 0 18px; max-width:900px; }
 .urest h2 { margin:0 0 4px; font-size:1.1rem; } .urest .why { font-size:.875rem; color:var(--muted); margin:4px 0; }
 .urest .why.bad { color:var(--red); } .urest .uwait .why { margin:0; font-size:.8125rem; } .urest .u-actions { margin-top:8px; }

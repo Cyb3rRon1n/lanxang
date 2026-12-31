@@ -143,7 +143,7 @@ def run(settings, store, now, *, get=fetch, send=None, force=False):
     found = []
     for host, entry in entries.items():
         if entry["level"] in ALERTING:
-            title = _text(host, entry, settings.display).split("\n", 1)[0].strip("*")
+            title = _text(host, entry, settings.display).split("\n", 1)[0].replace("**", "")
             found.append(issue("cert", host, title.split(" ", 1)[1], entry["error"] or f"expires {_date(entry['expires'], settings.display)}",
                                href="/posture"))
         elif entry["level"] == "unreachable":

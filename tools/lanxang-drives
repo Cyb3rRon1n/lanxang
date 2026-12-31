@@ -22,7 +22,7 @@ lines() {                               # stdin -> a JSON list of strings, at mo
                                                   printf "%s\"%s\"", (NR > 1 ? ", " : ""), $0 }'
 }
 
-word() { cat "$1" 2>/dev/null | tr -dc 'A-Za-z0-9_.-'; }
+word() { cut -d' ' -f1 "$1" 2>/dev/null | tr -dc 'A-Za-z0-9_.:-'; }     # only the first word: a growing array says "5 (4)"
 
 smart() {                               # smart <drive>: smartctl's own JSON, or nothing
     out=$(run smartctl --json=c -n standby -i -H -A "$1")
@@ -55,9 +55,9 @@ for dir in "$R"/sys/block/md*/md; do
     [ -d "$dir" ] || continue
     name=${dir%/md}
     [ "$first" = 1 ] || printf ', '
-    printf '"%s": {"level": "%s", "disks": "%s", "degraded": "%s", "sync": "%s", "state": "%s"}' "${name##*/}" \
+    printf '"%s": {"level": "%s", "disks": "%s", "degraded": "%s", "sync": "%s", "state": "%s", "metadata": "%s"}' "${name##*/}" \
         "$(word "$dir/level")" "$(word "$dir/raid_disks")" "$(word "$dir/degraded")" "$(word "$dir/sync_action")" \
-        "$(word "$dir/array_state")"
+        "$(word "$dir/array_state")" "$(word "$dir/metadata_version")"
     first=0
 done
 printf '}, "zpool_list": [%s], "zpool_status": [%s]}\n' "$(run zpool list -Hp -o name,size,alloc,health | lines)" \

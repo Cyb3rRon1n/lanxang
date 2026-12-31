@@ -139,6 +139,7 @@ def test_run_end_to_end_and_pages(temp_db):
 
     router = build_posture(store, NOW)["router"]
     assert router["forwards"] is None and "New open port" in router["recent"][0]["text"]
+    assert "**" not in router["recent"][0]["text"]
     page = _open_ports(state["devices"]["7"])
     assert "23 (telnet)" in page and "80 (web)" in page
     assert "Not checked yet" in _open_ports(None)

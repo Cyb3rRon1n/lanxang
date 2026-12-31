@@ -183,13 +183,16 @@ def _bay(number, drive_key, disk, colours, health, picked):
             f'<i class="led"></i><b class="bn">{_esc(name)}</b>{body}</button>')
 
 
-def _status(shown, extra, health):
+def _status(shown, extra, health, pools=()):
 
     levels = [trouble(d, health)[0] for d in [*(d for _, _, d in shown if d), *extra]]
     bad = levels.count("bad") + sum(1 for _, k, d in shown if k and not d)
     watch = levels.count("watch")
     if bad:
         return "bad", f'{plural(bad, "drive")} need{"s" if bad == 1 else ""} replacing or checking'
+    hurt = [pool for pool in pools if pool.get("health") not in ("ONLINE", None)]
+    if hurt:
+        return "bad", f'{hurt[0]["name"]} is {str(hurt[0]["health"]).lower()}'
     if watch:
         return "watch", f'{plural(watch, "drive")} to watch'
     return "", f"all {len(levels)} healthy" if len(levels) > 1 else "healthy"
@@ -202,7 +205,7 @@ def render_drives(host, node, saved=None, health=None):
 
     if not node.get("disks"):
         return ""
-    small = len(bay_drives(node)) < 2
+    small = len(bay_drives(node)) < 2 and not saved and not any(p.get("lost") or p.get("gone") for p in node.get("zfs") or [])
     hide = ' style="display:none"' if small else ""
     health = health or HealthConfig()
     shown, inside = bays(node, saved), [d for d in node["disks"] if d.get("type") == "nvme"]
@@ -219,7 +222,7 @@ def render_drives(host, node, saved=None, health=None):
         return {"bad": 0, "watch": 1}.get(state, 2), 100 if life is None else life
 
     picked = min((entry for entry in shown if entry[1]), key=rank)[1]
-    level, status = _status(shown, inside, health)
+    level, status = _status(shown, inside, health, pools)
     board = "; ".join(" · ".join(filter(None, [
         f'{d.get("model") or "drive"} {size(d.get("size"))}', f'{d["temp"]}°C' if d.get("temp") is not None else "",
         f'{d["life"]}% life' if d.get("life") is not None else "", trouble(d, health)[1]])) for d in inside)
