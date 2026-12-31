@@ -46,8 +46,9 @@ def problems(disk, health, was_hot=False):
     return found
 
 
-def run(settings, store, now, nodes, host_names=None, *, source="disks", send=None):
-    """Check every disk on every node. Status source 'disks' in the posture store; returns the saved detail."""
+def run(settings, store, now, nodes, host_names=None, *, source="disks", hosts=None, send=None):
+    """Check every disk on every node. Status source 'disks' in the posture store; returns the saved detail. hosts: every
+    node there should be, when that is known - the disks of any other are forgotten, not kept as "not read"."""
 
     from lanxang import notify
     from lanxang.alerts import allowed, issue, report
@@ -98,7 +99,7 @@ def run(settings, store, now, nodes, host_names=None, *, source="disks", send=No
     # a node whose disk list didn't come back (API blip, node down): keep its disks as they were, problems still open
     read = {node.get("name") for node in nodes if node.get("disks")}
     for key, before in old.items():
-        if key in seen or key.partition(":")[0] in read:
+        if key in seen or key.partition(":")[0] in read or hosts is not None and key.partition(":")[0] not in hosts:
             continue
         seen[key] = before
         for kind in before.get("problems") or []:

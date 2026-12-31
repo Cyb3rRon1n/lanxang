@@ -644,7 +644,7 @@ Setup card shows the exact lines for it. On each machine, as root:
    `useradd --system --create-home --shell /bin/sh lanxang-updates` (sshd runs the forced command through the
    user's shell, so it can't be `nologin`)
 2. Install the script of the Lanxang version you run (the Setup card shows this line with the right one):
-   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.9.1/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
+   `curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.9.2/tools/lanxang-update-status | sudo install -m 755 /dev/stdin /usr/local/bin/lanxang-update-status`
 3. Add Lanxang's key to `~lanxang-updates/.ssh/authorized_keys` (mode 600, owned by that user), pinned to the script
    with a forced command, so the key can run nothing else - no shell, no forwarding:
    ```
@@ -657,7 +657,7 @@ this part is separate and off until you turn it on per machine: tick **Also show
 *Set it up again*), or run this on a machine that is already set up:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.9.1/tools/lanxang-updates-setup.sh | sudo sh -s -- --drives
+curl -fsSL https://raw.githubusercontent.com/Cyb3rRon1n/lanxang/v2.9.2/tools/lanxang-updates-setup.sh | sudo sh -s -- --drives
 ```
 
 It installs `smartmontools` if it is missing, `/usr/local/sbin/lanxang-drives` and a systemd timer that runs it every 15
@@ -665,7 +665,7 @@ minutes. The script takes no input and changes nothing: it reads the drives, Lin
 answer to a file only Lanxang's user can read. Lanxang fetches that file at each scan with the key it already has. Sleeping
 drives are not woken; they keep their last known numbers. A Proxmox server that Lanxang already reads through its API
 isn't read twice. The disk alerts under `health` cover these drives too, with one more when connection errors go up
-(usually a cable or slot, at most once a day), and one when an array or pool is degraded. Turn it off with
+(usually a cable or slot, at most once a day), and one when an array or pool is degraded, gets worse or disappears (one you removed on purpose is forgotten after a week). Turn it off with
 `--remove-drives` in the same command.
 
 The script also reports the machine's graphics cards, their memory and RAM, so Setup's AI assistant card can suggest

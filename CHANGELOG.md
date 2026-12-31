@@ -5,6 +5,24 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.9.2 - 2026-12-31
+
+### Changed
+
+- Home and Servers → Uptime open faster: a month of checks is counted from an index.
+- On phones the switches (Simple / Detailed, 24 hours / 7 days ...) are taller, so they are easier to hit.
+
+### Fixed
+
+- Linux drives: an array that gets worse after its first alert is reported again, and one that lost more drives than it can
+  stand says BROKEN. An array or pool that disappears is reported (after 20 minutes, forgotten after a week).
+- Linux drives: alerts of a machine you removed or renamed go away with it; a sleeping USB drive keeps its serial number;
+  motherboard RAID holders, multipath drives and arrays that are being grown are read correctly.
+- The drives card never says *healthy* while an array on it is degraded.
+- A ZFS pool named `cache`, `log` or `spare` shows its failed drives.
+- Alert titles for new open ports had stray `**` in them.
+- Servers → Updates was wider than a phone's screen.
+
 ## 2.9.1 - 2026-12-30
 
 ### Changed

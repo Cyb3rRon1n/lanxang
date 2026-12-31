@@ -282,6 +282,7 @@ body.chat-collapsed:has(.shell.docked) .app > .hbar { right:calc(44px + 32px); }
   .side .foot .lbl { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .side .tabs { display:none; } .subnav { display:block; margin:0 0 12px; } .page { padding-top:12px; }
   .subnav .seg a { display:inline-flex; align-items:center; min-height:36px; }
+  .seg > a, .seg > button { min-height:36px; }
   .side nav.main > ul { flex-wrap:nowrap; gap:0; }
   .side nav.main > ul > li { display:block; flex:1 1 0; min-width:0; }
   .side nav.main > ul > li > a { display:flex; flex-direction:column; align-items:center; gap:2px; width:100%; min-height:48px;

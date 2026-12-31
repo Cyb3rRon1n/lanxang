@@ -221,3 +221,12 @@ def test_a_port_that_isnt_http_is_down_not_a_crash():
     server.close()
 
     assert ok is False and ms is None and detail
+
+
+def test_a_month_of_checks_is_counted_from_the_index(temp_db):
+    from sqlalchemy import text
+
+    UptimeStore(temp_db)
+    with temp_db.connect() as connection:
+        plan = str(connection.execute(text("EXPLAIN QUERY PLAN SELECT count(*), sum(ok) FROM uptime WHERE name = 'a' AND checked_at >= '2026'")).all())
+    assert "COVERING INDEX ix_uptime_name_time_ok" in plan

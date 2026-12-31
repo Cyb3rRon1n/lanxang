@@ -282,7 +282,7 @@ def assess(previous, current):
                      "by themselves")
     state["upnp"] = upnp if upnp is not None else previous.get("upnp")
 
-    recent = [{"text": text.split("\n", 1)[0].strip("*"), "detail": text} for text in texts]
+    recent = [{"text": text.split("\n", 1)[0].replace("**", ""), "detail": text} for text in texts]
     state["recent"] = (recent + (previous.get("recent") or []))[:RECENT_MAX]
 
     return texts, state
@@ -368,7 +368,7 @@ def run(settings, store, devices, now, *, read=None, check=_open, listeners=host
     for text in texts:
         title, _, rest = text.partition("\n")
         device_id = getattr(text, "device_id", None)
-        report_event("ports", title.strip("*").split(" ", 1)[1], now, store, detail=rest.strip(),
+        report_event("ports", title.replace("**", "").split(" ", 1)[1], now, store, detail=rest.strip(),
                      href=f"/devices/{device_id}" if device_id else "/devices", device_id=device_id,
                      key=getattr(text, "key", ""))
     texts = [text for text in texts if allowed(store, text, now)]

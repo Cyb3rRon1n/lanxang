@@ -13,6 +13,7 @@ from lanxang.config.models import HealthConfig, LanxangConfig
 from lanxang.monitoring import disks, machine_drives
 from lanxang.monitoring.machine_drives import parse, zpool_tree
 from lanxang.posture.store import PostureStore
+from lanxang.proxmox.discovery import pool_members
 from lanxang.updates.collect import UpdateError, read_drives
 from lanxang.web.drives import render_all, render_drives
 from lanxang.web.home_page import build_storage
@@ -50,7 +51,7 @@ def _data(level="raid5", degraded="0", state="clean", sync="idle", **more):
 def test_helper_prints_json_and_leaves_sleeping_drives_asleep(tmp_path):
     root, bin_ = tmp_path / "root", tmp_path / "bin"
     bin_.mkdir()
-    for tool in ("cat", "tr", "awk", "date"):
+    for tool in ("cat", "cut", "tr", "awk", "date"):
         (bin_ / tool).symlink_to(shutil.which(tool))
     stubs = {"timeout": 'shift; exec "$@"', "lsblk": 'echo \'{"blockdevices": []}\'',
              "zpool": 'if [ "$1" = list ]; then printf "tank\\t100\\t40\\tONLINE\\n"; else printf "  pool: tank\\n\\t\\"odd\\\\\\\\\\n"; fi',
@@ -64,11 +65,13 @@ def test_helper_prints_json_and_leaves_sleeping_drives_asleep(tmp_path):
         (root / "sys/block" / name / "size").write_text(f"{size}\n")
     (root / "sys/block/md0/md").mkdir(parents=True)
     (root / "sys/block/md0/md/level").write_text("raid0\n")
+    (root / "sys/block/md0/md/raid_disks").write_text("5 (4)\n")
+    (root / "sys/block/md0/md/metadata_version").write_text("external:imsm\n")
     result = subprocess.run(["/bin/sh", str(ROOT / "tools/lanxang-drives")], capture_output=True, text=True, timeout=30,
                             env={"LANXANG_TEST_ROOT": str(root), "LANXANG_TEST_BIN": str(bin_)})
     data = json.loads(result.stdout)
     assert result.stderr == "" and set(data["smart"]) == {"sda", "sdb"}        # sdb through its USB case; sdc said nonsense
-    assert data["md"] == {"md0": {"level": "raid0", "disks": "", "degraded": "", "sync": "", "state": ""}}
+    assert data["md"] == {"md0": {"level": "raid0", "disks": "5", "degraded": "", "sync": "", "state": "", "metadata": "external:imsm"}}
     assert data["zpool_list"] == ["tank\t100\t40\tONLINE"] and data["zpool_status"][1] == '\t"odd\\'
     asked = (tmp_path / "asked").read_text()
     assert "sdd" not in asked and all("-n standby" in line for line in asked.splitlines())
@@ -104,7 +107,7 @@ def test_an_array_becomes_a_pool():
 @pytest.mark.parametrize("level, degraded, state, sync, health, lose", [
     ("raid0", "", "clean", "", "ONLINE", 0), ("raid0", "", "broken", "", "BROKEN", 0), ("raid1", "0", "clean", "idle", "ONLINE", 2),
     ("raid5", "1", "clean", "idle", "DEGRADED", 0), ("raid6", "1", "clean", "recover", "DEGRADED", None),
-    ("raid5", "0", "active", "check", "ONLINE", 1)])
+    ("raid5", "0", "active", "check", "ONLINE", 1), ("raid5", "2", "clean", "idle", "BROKEN", 0)])
 def test_array_states(level, degraded, state, sync, health, lose):
     pool = parse("box", _data(level, degraded, state, sync))["zfs"][0]
     assert (pool["health"], pool["lose"]) == (health, lose)
@@ -225,3 +228,74 @@ def test_picture_small_card_old_reading_and_many_bad_sectors():
     node["disks"][0]["bad"], node["disks"][1]["asleep"] = 693, True
     html = render_all([("box", node)], {}, HealthConfig())
     assert "1 drive to watch" in html and "693 so far - copy what matters" in html and "asleep" in html and "29 so far" in html
+
+
+# --- what goes wrong later
+
+def _watch(temp_db):
+    store, sent = PostureStore(temp_db), []
+
+    def once(data, minutes=0, settings=None):
+        return machine_drives.run(settings or _settings(), store, NOW + timedelta(minutes=minutes), fetch=lambda host: json.dumps(data),
+                                  statuses={"box": STATUSES["box"]}, send=sent.append)
+    return store, sent, once
+
+
+def test_an_array_that_gets_worse_is_said_again(temp_db):
+    _, sent, once = _watch(temp_db)
+    for degraded in ("0", "1", "1", "2", "2"):
+        once(_data(degraded=degraded))
+    assert [t.split("\n")[0] for t in sent] == ["**💽 box: md0 is DEGRADED**", "**💽 box: md0 is BROKEN**"]
+
+
+def test_an_array_that_vanishes_is_said_once_and_forgotten_after_a_week(temp_db):
+    _, sent, once = _watch(temp_db)
+    once(_data())
+    assert once(_data(md={}), 15)["box"]["zfs"][0]["health"] == "ONLINE" and not sent           # one odd read says nothing
+    for minutes in (40, 55, 70):
+        assert once(_data(md={}), minutes)["box"]["zfs"][0]["health"] == "MISSING"
+    assert len(sent) == 1 and "md0 is MISSING" in sent[0]
+    assert once(_data(md={}), 60 * 24 * 8)["box"]["zfs"] == [] and len(sent) == 1
+
+
+def test_a_sleeping_drive_in_a_usb_case_keeps_its_identity(temp_db):
+    store, sent, once = _watch(temp_db)
+    awake, asleep = _data(), _data()
+    awake["smart"]["sda"] |= {"serial_number": "REAL", "smart_status": {"passed": False}}
+    asleep["smart"]["sda"] = {"power_mode": {"name": "STANDBY"}}
+    for data in (awake, asleep, awake, asleep):
+        assert once(data)["box"]["disks"][0]["serial"] == "REAL"
+    assert len(sent) == 1 and store.statuses()["machine-disks"]["detail"]["disks"]["box:REAL"]["problems"] == ["failed"]
+
+
+def test_a_machine_that_is_taken_off_the_list_takes_its_alerts_with_it(temp_db):
+    store, _, once = _watch(temp_db)
+    failing = _data()
+    failing["smart"]["sda"]["smart_status"]["passed"] = False
+    once(failing)
+    assert store.statuses()["machine-disks"]["ok"] is False
+    once(failing, 15, LanxangConfig())
+    assert store.statuses()["machine-disks"]["ok"] is True and machine_drives.nodes(store.statuses(), NOW) == []
+
+
+def test_motherboard_raid_holder_and_multipath_drives():
+    data = _data(lsblk={"blockdevices": [_block(n, [{"name": "mpatha", "type": "mpath"}]) for n in ("sda", "sdb")] + [_block("sdc")]})
+    data["md"] = {"md127": {"level": "", "disks": "0", "state": "inactive", "metadata": "external:imsm"}}
+    node = parse("box", data)
+    assert node["zfs"] == [] and [d["dev"] for d in node["disks"]] == ["/dev/sda", "/dev/sdc"]
+
+
+def test_a_pool_named_cache_still_shows_its_failed_drive():
+    rows = [{}, {}]
+    found = pool_members({"name": "cache", "children": [{"name": "cache", "children": [{"name": "mirror-0", "children": [
+        {"name": "/dev/sda1", "state": "ONLINE"}, {"name": "/dev/sdb1", "state": "FAULTED"}]}]}]},
+        [{"devpath": "/dev/sda"}, {"devpath": "/dev/sdb"}], rows)
+    assert (found["drives"], found["lost"], rows[1]["state"]) == (2, 1, "FAULTED")
+
+
+def test_card_never_says_healthy_over_a_degraded_array():
+    node = parse("box", _data(degraded="1"))
+    assert "md0 is degraded" in render_drives("box", node) and "healthy" not in render_drives("box", node)
+    node["disks"], saved = node["disks"][:1], {"order": ["S-sda", "S-sdb"], "columns": 2}
+    html = render_drives("box", node, saved)
+    assert 'class="dv small"' not in html and "Not seen" in html

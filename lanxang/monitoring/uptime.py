@@ -126,7 +126,8 @@ class UptimeStore:
                     total, good = session.execute(select(func.count(), func.sum(UptimeRecord.ok.cast(Integer)))
                                                   .where(where, UptimeRecord.checked_at >= now - span)).one()
                     uptime[label] = round(100 * (good or 0) / total, 2) if total else None
-                rows = session.scalars(select(UptimeRecord).where(where, UptimeRecord.checked_at >= now - WINDOWS[0][1])
+                rows = session.execute(select(UptimeRecord.checked_at, UptimeRecord.ok, UptimeRecord.ms, UptimeRecord.detail)
+                                       .where(where, UptimeRecord.checked_at >= now - WINDOWS[0][1])
                                        .order_by(UptimeRecord.checked_at)).all()
                 failure = session.scalars(select(UptimeRecord).where(where, UptimeRecord.ok.is_(False))
                                           .order_by(UptimeRecord.checked_at.desc()).limit(1)).first()
