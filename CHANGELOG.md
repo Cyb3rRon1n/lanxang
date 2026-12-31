@@ -5,6 +5,14 @@ Docker image is published as `ghcr.io/cyb3rron1n/lanxang:<version>` for every re
 
 ## Unreleased
 
+## 2.10.0 - 2026-12-31
+
+### Added
+
+- Servers shows CPU, memory and system disk for every Linux machine on the Updates page, with their last 24 hours, and
+  Trends charts them. Read at every scan with the key Lanxang already has. Machines set up before this version need the
+  status script once more: **Set it up again** on the machine's card in Updates, or the setup command with `--drives`.
+
 ## 2.9.2 - 2026-12-31
 
 ### Changed

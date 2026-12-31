@@ -210,6 +210,7 @@ def parse(text):
         "newest_kernel": _text(data.get("newest_kernel")),
         "hardware": parse_hardware(data.get("hardware")),
         "ports": parse_ports(data.get("ports")),
+        "now": data.get("now") is True,                     # it answers "now" (lanxang.monitoring.machine_load)
         "drives": data.get("drives") is True,               # the drives helper is there (lanxang.monitoring.machine_drives)
     }
 
@@ -251,10 +252,11 @@ def check_ssh(host, timeout=TIMEOUT, run=subprocess.run):
         return None, str(failure)
 
 
-def read_drives(host, timeout=30, run=subprocess.run):
-    """What the drives helper last wrote on a machine, as text. Raises UpdateError when it can't be read."""
+def read_word(host, word, timeout=30, run=subprocess.run):
+    """What a machine's status script answers to one word: "drives" (what the drives helper last wrote) or "now" (how
+    busy it is), as text. Raises UpdateError when it can't be read."""
 
-    text, error = _ask(host, [SCRIPT, "drives"], timeout, run)
+    text, error = _ask(host, [SCRIPT, word], timeout, run)
     if error:
         raise UpdateError(error)
     return text

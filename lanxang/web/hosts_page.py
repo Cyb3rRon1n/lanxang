@@ -104,11 +104,12 @@ def _host_box(row, history=None):
             f'{_esc(row["name"])}</h2>{body}</section>')
 
 
-def machine_rows(settings, latest_down, known):
+def machine_rows(settings, latest_down, known, load=None):
     """
-    Cards for the machines Lanxang only knows from their uptime checks: {"name", "detail", "problems"}. A machine is one
+    Cards for the machines Lanxang only knows from their uptime checks and the Updates page: {"name", "detail", "problems"}. A machine is one
     from the Updates page; its checks are those on its address or with its name in theirs. latest_down(check) -> True,
     False, or None when there is no recent result. known: names that already have a card.
+    load: machine_load.latest().
     """
 
     out, taken = [], {name.lower() for name in known}
@@ -119,10 +120,13 @@ def machine_rows(settings, latest_down, known):
                   if re.search(rf"(^|//|@){re.escape(host.host)}(:|/|$)", c.target) or host.name.lower() in c.name.lower()]
         results = [(c.name, latest_down(c)) for c in checks]
         results = [(name, down) for name, down in results if down is not None]
-        if results:
+        node = (load or {}).get(host.name.lower()) or {}
+        if results or node:
             up = sum(not down for _, down in results)
-            out.append({"name": host.name, "cpu": None, "mem": None, "disk": None,
-                        "detail": f"{up} of {plural(len(results), 'service')} answering",
+            percent = {"cpu": _pct(node.get("cpu"), 1), "mem": _pct(node.get("mem"), node.get("maxmem")),
+                       "disk": _pct(node.get("disk"), node.get("maxdisk"))}
+            out.append({"name": host.name, **{key: None if value is None else round(value) for key, value in percent.items()},
+                        "detail": f"{up} of {plural(len(results), 'service')} answering" if results else "",
                         "problems": [name for name, down in results if down]})
     return out
 

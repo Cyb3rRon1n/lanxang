@@ -368,7 +368,9 @@ def _updates_refresh():
     try:
         from lanxang.monitoring.machine_drives import run as drives_run
         drives_run(settings, PostureStore(), utcnow())
-    except Exception as error:                          # the drives picture never fails the refresh
-        print(f"lanxang.web.api: reading drives failed: {error!r}", file=sys.stderr)
+        from lanxang.monitoring.machine_load import run as load_run
+        load_run(settings, utcnow())
+    except Exception as error:                          # drives and readings never fail the refresh
+        print(f"lanxang.web.api: reading the machines failed: {error!r}", file=sys.stderr)
 
     return 200, {"ok": True, "machines": len(rows), "failed": sorted(name for name, row in rows.items() if row["error"])}

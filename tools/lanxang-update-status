@@ -9,6 +9,7 @@
 # cabling map labels the server end of a cable with).
 # drives: whether the drives helper (lanxang-drives, a root timer) has written what it found here; asked for with the
 # word "drives" as the command, this prints that file and nothing else.
+# now: this version also answers the word "now": how busy the machine is (CPU share over one second, memory, root disk).
 # Read-only and needs no root: it reads the package manager's own caches and logs and never refreshes them, so the
 # counts are as fresh as the machine's own daily refresh (cache_age_hours says how fresh).
 #
@@ -26,6 +27,16 @@ export LC_ALL
 DRIVES=$R/var/lib/lanxang-drives/drives.json
 case "${SSH_ORIGINAL_COMMAND:-${1:-}}" in     # compared with this one word, never run
     drives|*" drives") if [ -r "$DRIVES" ]; then cat "$DRIVES"; else echo '{}'; fi; exit 0 ;;
+    now|*" now")
+        # bytes; cpu 0..1 from two looks at the kernel's counters; memory in use = what programs can't have; disk as df counts
+        ticks() { awk '/^cpu / { print $2 + $3 + $4 + $7 + $8 + $9, $5 + $6 }' "$R/proc/stat" 2>/dev/null; }
+        before=$(ticks); sleep 1
+        printf '{"cpu": %s, ' "$(echo "$before $(ticks)" | awk '{ t = $3 + $4 - $1 - $2; if (NF == 4 && t > 0) printf "%.3f", ($3 - $1) / t; else printf "null" }')"
+        awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (t && a != "") printf "\"mem\": %.0f, \"maxmem\": %.0f, ", (t - a) * 1024, t * 1024 }' \
+            "$R/proc/meminfo" 2>/dev/null
+        disk=$(timeout 10 df -Pk / 2>/dev/null | awk 'NR == 2 && $3 + $4 > 0 { printf "\"disk\": %.0f, \"maxdisk\": %.0f, ", $3 * 1024, ($3 + $4) * 1024 }')
+        printf '%s"at": %s}\n' "$disk" "$(date +%s)"
+        exit 0 ;;
 esac
 CORE="kernel kernel-core kernel-rt glibc linux-firmware systemd dbus dbus-broker dbus-daemon gnutls openssl-libs"
 [ -w "${HOME:-/nonexistent}" ] || HOME=${TMPDIR:-/tmp}     # dnf keeps per-user state under $HOME
@@ -340,4 +351,5 @@ ram=$(awk '/^MemTotal:/ { print int($2 / 1024) }' $R/proc/meminfo 2>/dev/null)
 printf '"hardware": {"gpus": %s, "ram_mb": %s, "arch": %s}, ' "$(gpu_list)" "$(json_num "$ram")" \
     "$(json_str "$(uname -m 2>/dev/null)")"
 printf '"drives": %s, ' "$([ -r "$DRIVES" ] && echo true || echo false)"
+printf '"now": true, '
 printf '"ports": %s}\n' "$(port_list)"

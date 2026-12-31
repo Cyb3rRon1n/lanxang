@@ -196,7 +196,7 @@ def run(settings, store, now, *, fetch=None, statuses=None, send=None):
     from lanxang.alerts import allowed, issue, report
     from lanxang.monitoring import disks
     from lanxang.updates import UpdateStore
-    from lanxang.updates.collect import read_drives
+    from lanxang.updates.collect import read_word
 
     previous = _dict(_dict((store.statuses().get(SOURCE) or {}).get("detail")).get("machines"))
     hosts = settings.updates.hosts if settings.updates.enabled else []
@@ -209,7 +209,7 @@ def run(settings, store, now, *, fetch=None, statuses=None, send=None):
 
     def one(host):
         try:
-            return host.name, parse(host.name, json.loads((fetch or read_drives)(host)))
+            return host.name, parse(host.name, json.loads((fetch(host) if fetch else read_word(host, "drives"))))
         except Exception:                         # not reachable now: what it last said stays
             return host.name, None
 

@@ -12,6 +12,7 @@ from lanxang.database.models import (
 
 
 HOST_SAMPLE = "lanxang.host.sample"
+SAMPLES = (HOST_SAMPLE, "lanxang.machine.sample")
 
 
 class KnowledgeQueries:
@@ -40,7 +41,7 @@ class KnowledgeQueries:
             if only:
                 rows = rows.filter(EventRecord.event_type.in_(list(only)))
             elif not samples:
-                rows = rows.filter(EventRecord.event_type != HOST_SAMPLE)
+                rows = rows.filter(EventRecord.event_type.not_in(SAMPLES))
             return (
                 rows
                 .order_by(
