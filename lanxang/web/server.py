@@ -41,6 +41,7 @@ from lanxang.access.store import AccessStore
 from lanxang.web.access_page import WINDOWS as ACCESS_WINDOWS, render_access_page
 from lanxang.web.home_page import (build_hosts, build_storage, build_vitals, day_states, interesting_events, parse_mdstat,
                                  render_home_page, scan_state, setup_steps, since_window, storage_trend, weak_wifi)
+from lanxang.monitoring import machine_load
 from lanxang.monitoring.machine_drives import nodes as machine_nodes
 from lanxang.web.posture_page import render_posture_page
 from lanxang.web.graph import build_graph
@@ -303,7 +304,8 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
                 if recent and now - recent[0][0] < timedelta(minutes=10):       # older: the checks aren't running
                     results[check.name] = not any(ok for _, ok, _ in recent)
             quiet = {rule["key"] for rule in AlertStore().quiet(now) if rule["key"]} - {"*"}
-            return {"machines": machine_rows(settings, lambda c: results.get(c.name), [r["name"] for r in hosts["rows"]]),
+            return {"machines": machine_rows(settings, lambda c: results.get(c.name), [r["name"] for r in hosts["rows"]],
+                                             machine_load.latest(KnowledgeQueries().latest_event_payload(machine_load.EVENT), now)),
                     "down": [name for name, down in results.items() if down],
                     "expected": load_expected(), "muted": quiet.__contains__}
         except Exception as error:
@@ -345,8 +347,10 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             node_set = {n["name"] for _, p in scans for n in p.get("nodes", [])}
             names = {next(iter(node_set)): lan[pve]} if len(node_set) == 1 and pve in lan else {}    # as /trends
             samples = query.events_since(["lanxang.host.sample"], since)
+            here = topology.get("host") or "this host"
+            machines = machine_load.without(query.events_since([machine_load.EVENT], since), [here, *node_set, *names.values()])
 
-            return build_history(samples, scans, topology.get("host") or "this host", names)
+            return build_history(samples, scans + machines, here, names)
         except Exception as error:
             self.log_error("overview: history failed: %r", error)
             return {}
@@ -601,6 +605,8 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             # a single-node install is the LAN host at the Proxmox address - show the name people use (as on Home)
             names = {next(iter(node_set)): lan[pve]} if len(node_set) == 1 and pve in lan else {}
             samples = query.events_since(["lanxang.host.sample"], since)
+            here = topology.get("host") or "this host"
+            machines = machine_load.without(query.events_since([machine_load.EVENT], since), [here, *node_set, *names.values()])
             longer = None
             if max(len(samples), len(scans)) < MIN_POINTS:    # too little here: does a longer window have enough?
                 for key in [k for k in TREND_WINDOWS if TREND_WINDOWS[k] > TREND_WINDOWS[window]]:
@@ -615,7 +621,7 @@ class LanxangWebHandler(BaseHTTPRequestHandler):
             history = ((samples, scans) if window == full else
                        (query.events_since(["lanxang.host.sample"], start),
                         query.events_since(["lanxang.proxmox.scan.completed"], start)))
-            body = render_trends_page(samples, scans, window, now, topology.get("host") or "this host", names, longer,
+            body = render_trends_page(samples, scans + machines, window, now, here, names, longer,
                                       history)
         elif path == "/map":
             topology = query.latest_topology()

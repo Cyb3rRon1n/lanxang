@@ -17,7 +17,7 @@ def test_version():
     result = runner.invoke(app, ["version"])
 
     assert result.exit_code == 0
-    assert "2.9.2" in result.output
+    assert "2.10.0" in result.output
 
 
 def test_status():

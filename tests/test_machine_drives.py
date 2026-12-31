@@ -14,7 +14,7 @@ from lanxang.monitoring import disks, machine_drives
 from lanxang.monitoring.machine_drives import parse, zpool_tree
 from lanxang.posture.store import PostureStore
 from lanxang.proxmox.discovery import pool_members
-from lanxang.updates.collect import UpdateError, read_drives
+from lanxang.updates.collect import UpdateError, read_word
 from lanxang.web.drives import render_all, render_drives
 from lanxang.web.home_page import build_storage
 
@@ -203,9 +203,9 @@ def test_read_drives_asks_for_one_word(monkeypatch, isolated_cwd):
     def ran(args, **_):
         seen.append(args)
         return SimpleNamespace(returncode=0, stdout="{}", stderr="")
-    assert read_drives(host, run=ran) == "{}" and seen[0][-2:] == ["/usr/local/bin/lanxang-update-status", "drives"]
+    assert read_word(host, "drives", run=ran) == "{}" and seen[0][-2:] == ["/usr/local/bin/lanxang-update-status", "drives"]
     with pytest.raises(UpdateError, match="refused"):
-        read_drives(host, run=lambda *a, **k: SimpleNamespace(returncode=255, stdout="", stderr="refused"))
+        read_word(host, "drives", run=lambda *a, **k: SimpleNamespace(returncode=255, stdout="", stderr="refused"))
 
 
 # --- the pages

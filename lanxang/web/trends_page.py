@@ -142,14 +142,16 @@ def render_trends_page(samples, scans, window, now, host_name="this host", node_
             + _chart("Hottest sensor", [("temp", s("temp"))], since, now, unit="°C", thresholds=(80, 90))
             + "</div></section>") if samples else ""
 
-    node_points = {}
+    node_points, plain = {}, set()                   # plain: a Linux machine, not a Proxmox server
     guests = {}
     for t, p in scans:
         for n in p.get("nodes", []):
             if "maxmem" not in n:
                 continue
+            if n.get("machine"):
+                plain.add(n["name"])
             d = node_points.setdefault(n["name"], {"cpu": [], "mem": [], "disk": []})
-            d["cpu"].append((t, (n.get("cpu") or 0) * 100))
+            d["cpu"].append((t, n["cpu"] * 100 if n.get("cpu") is not None else None))
             d["mem"].append((t, _pct(n.get("mem"), n.get("maxmem"))))
             d["disk"].append((t, _pct(n.get("disk"), n.get("maxdisk"))))
         for g in p.get("guests", []):
@@ -160,7 +162,8 @@ def render_trends_page(samples, scans, window, now, host_name="this host", node_
             d["mem"].append((t, _pct(g.get("mem"), g.get("maxmem"))))
 
     node_names = node_names or {}
-    nodes = "".join(f'<section class="tcard"><h2>{_esc(node_names.get(name, name))} (Proxmox)</h2><div class="tgrid">'
+    title = lambda name: node_names.get(name, name) + ("" if name in plain else " (Proxmox)")
+    nodes = "".join(f'<section class="tcard"><h2>{_esc(title(name))}</h2><div class="tgrid">'
                     + _chart("CPU", [("CPU", d["cpu"])], since, now) + _chart("RAM", [("RAM", d["mem"])], since, now)
                     + _chart("Root disk", [("disk", d["disk"])], since, now) + "</div></section>"
                     for name, d in node_points.items())

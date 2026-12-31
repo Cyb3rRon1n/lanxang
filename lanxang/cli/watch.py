@@ -142,6 +142,8 @@ def _scan_extras(settings, store):
             from lanxang.monitoring.machine_drives import run as drives_run
             from lanxang.posture.store import PostureStore
             drives_run(settings, PostureStore(), utcnow())      # every scan, only where the drives helper is
+            from lanxang.monitoring.machine_load import run as load_run
+            load_run(settings, utcnow())
         except Exception as error:                      # update checks never stop the other checks
             console.print(f"[yellow]Update check failed: {error}[/yellow]")
 

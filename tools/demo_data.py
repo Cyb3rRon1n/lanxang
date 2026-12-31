@@ -32,6 +32,7 @@ uptime:
     - {name: Photos, target: "https://photos.example.org"}
     - {name: Media, target: "https://media.example.org"}
     - {name: Files, target: "192.0.2.12:445"}
+updates: {enabled: true, hosts: [{name: mini, host: 192.0.2.14}]}
 """)
 
 # Maker names by MAC prefix (the IEEE oui.csv format); the prefixes are invented for this demo.
@@ -149,6 +150,9 @@ while not (DEGRADED or WIDE) and tick < now - timedelta(minutes=45):    # ~50 s;
         "cpu": round(8 + 6 * (tick.hour in range(18, 23)) + k % 5, 1), "mem": round(41 + k % 7 / 2, 1),
         "disk": round(37 + hours / 168, 1), "temp": 46 + k % 4, "storage": {"tank": round(43.75 + hours / 336, 2)}},
         timestamp=tick))
+    KnowledgeStore().save_event(LanxangEvent("lanxang.machine.sample", "updates", {"at": tick.isoformat(), "nodes": [
+        {"name": "mini", "status": "online", "machine": True, "cpu": 0.09 + k % 6 / 60, "mem": (7 + k % 3 / 2) * 2**30,
+         "maxmem": 32 * 2**30, "disk": 540 * 10**9, "maxdisk": 960 * 10**9}]}, timestamp=tick))
     if tick.minute == 0:
         KnowledgeStore().save_event(LanxangEvent("lanxang.proxmox.scan.completed", "proxmox", {"nodes": [
             {"name": "pve1", "status": "online", "cpu": 0.05 + k % 4 / 100, "mem": (16 + k % 3) * 2**30,
@@ -170,6 +174,8 @@ for i, minutes in enumerate((30, 20, 10)):
 inventory.record_run("proxmox", guests, now=now - timedelta(minutes=10))
 
 # pve1 reports its ports over the Updates script (two onboard, a two-port card), so it gets a back panel.
+UpdateStore().save("mini", "ssh", {"os": "Debian GNU/Linux 13", "package_manager": "apt", "pending": 0, "packages": [], "security": 0,
+                                   "reboot_required": False, "auto_updates": "security", "cache_age_hours": 3, "now": True, "drives": True}, "", now)
 UpdateStore().save("pve1", "ssh", {"ports": [
     {"name": name, "mac": mac("Dell", 11) if name == "eno1" else f"02:00:5e:00:53:{n:02x}", "perm_mac": None,
      "speed": 1000 if name == "eno1" else None, "up": name == "eno1", "bus": bus, "master": None, "master_mac": None}
